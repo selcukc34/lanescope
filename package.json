@@ -11,8 +11,8 @@
     "packages/*"
   ],
   "scripts": {
-    "lint": "eslint .",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint . && node scripts/check-package-boundaries.mjs && node scripts/check-tracked-files.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
     "package": "npm run package -w lanescope",

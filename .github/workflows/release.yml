@@ -54,6 +54,11 @@ jobs:
   ci:
     name: CI
     needs: check-version
+    # The secret scan job in ci.yml reads the pull request commits; a called
+    # workflow gets no more permissions than this job gives it.
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   release:

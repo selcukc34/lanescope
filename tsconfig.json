@@ -1,0 +1,9 @@
+{
+  // Type-checks the repository's own TypeScript (script tests, root configs).
+  // Each package has its own tsconfig.json.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["scripts", "vitest.config.ts"]
+}

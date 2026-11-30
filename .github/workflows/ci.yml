@@ -15,6 +15,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Personal-account repository: no GITLEAKS_LICENSE needed. Findings
+      # fail the job; PR comments are off so the token stays read-only.
+      - name: Scan commits for secrets
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+
   build:
     name: Lint, test, build, package
     runs-on: ubuntu-latest
@@ -31,9 +53,17 @@ jobs:
           node-version: 22
           cache: npm
 
+      # One install at the root for every workspace package.
       - name: Install dependencies
         run: npm ci
 
+      # Fails when git tracks a file that must never be in this public
+      # repository (.twx, local/, keys, .env, stray .zip, large files).
+      # `npm run lint` runs it too; this step shows it on its own.
+      - name: Tracked-file guard
+        run: node scripts/check-tracked-files.mjs
+
+      # ESLint, the package boundary check and the tracked-file guard.
       - name: Lint
         run: npm run lint
 

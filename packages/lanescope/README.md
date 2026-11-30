@@ -409,19 +409,19 @@ A Bob process imported into BAW 8.6.6 and exported again shows `gateway-uncondit
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and pull request flow. Security issues: [SECURITY.md](SECURITY.md).
+Lanescope lives in `packages/lanescope/` of the [lanescope repository](https://github.com/selcukc34/lanescope), an npm workspace. See [CONTRIBUTING.md](https://github.com/selcukc34/lanescope/blob/main/CONTRIBUTING.md) for the branch and pull request flow. Security issues: [SECURITY.md](https://github.com/selcukc34/lanescope/blob/main/SECURITY.md).
 
 ### Build
 
-Requires Node.js 20 or later.
+Requires Node.js 20 or later. Run these from the repository root:
 
 ```sh
-npm install
-npm run build   # type-check, then bundle into dist/
-npm test        # run unit tests (vitest)
-npm run lint    # eslint
-npm run watch   # rebuild on change
-npm run package # production build, then lanescope-<version>.vsix
+npm ci                        # install every workspace package
+npm run build                 # type-check, then bundle into packages/lanescope/dist/
+npm test                      # run unit tests (vitest)
+npm run lint                  # eslint and the repository checks
+npm run watch -w lanescope    # rebuild on change
+npm run package               # production build, then packages/lanescope/lanescope-<version>.vsix
 ```
 
 ### Test fixtures
@@ -429,15 +429,15 @@ npm run package # production build, then lanescope-<version>.vsix
 The repository holds no IBM BAW exports: `.twx` files can contain customer processes and IBM toolkit content, so `.gitignore` keeps them out.
 
 - The TWX readers are tested in every run against a small synthetic export that the tests build in memory (`test/syntheticTwx.ts`).
-- Tests against real BAW 8.6.6 exports read them from `test/fixtures/local/`, under the file names listed in `test/localFixtures.ts`. When a file is missing, the tests that need it are skipped, so CI runs without them.
+- Tests against real BAW 8.6.6 exports read them from `local/fixtures/` at the repository root, under the file names listed in `test/localFixtures.ts`. When a file is missing, the tests that need it are skipped, so CI runs without them.
 
 ### Run from source
 
-1. Open this folder in VS Code or IBM Bob.
-2. Press **F5** (launch configuration "Run Extension"). This builds the extension and opens an Extension Development Host window.
+1. Open the repository root folder in VS Code or IBM Bob.
+2. Press **F5** (launch configuration "Run Lanescope"). This builds the extension and opens an Extension Development Host window.
 3. In that window, open the Command Palette and run **Lanescope: Open**.
 
-For manual tests, run `npm run f5:prepare`, then open files from `test/fixtures/local/f5/`: it holds fresh copies of the Bob fixtures (git ignores the folder), so descriptions written or edited while testing never land in the committed fixtures.
+For manual tests, run `npm run f5:prepare`, then open files from `local/f5/`: it holds fresh copies of the Bob fixtures (git ignores `local/`), so descriptions written or edited while testing never land in the committed fixtures.
 
 ### How to test live refresh
 
@@ -445,17 +445,17 @@ For manual tests, run `npm run f5:prepare`, then open files from `test/fixtures/
 
    ```sh
    npm run f5:prepare
-   unzip -o test/fixtures/local/f5/order-delivery-process.zip -d test/fixtures/local/f5/live
+   unzip -o local/f5/order-delivery-process.zip -d local/f5/live
    ```
 
-2. Press **F5**. In the Extension Development Host, open this repository folder, then right-click `test/fixtures/local/f5/live/order-delivery-process.bpmn` and choose **Lanescope: Open**.
+2. Press **F5**. In the Extension Development Host, open the repository root folder, then right-click `local/f5/live/order-delivery-process.bpmn` and choose **Lanescope: Open**.
 3. Zoom in, scroll, and click a task so the side panel shows it.
 4. In a text editor, change the process name (the `name` attribute of `<bpmn:process>`) or a task name, then save. Within a second the diagram redraws, the zoom, scroll position and selection stay, and **Updated hh:mm:ss** changes.
 5. Break the XML (for example, delete a closing `>`) and save. The last good diagram stays and an error banner appears. Undo the change and save: the banner goes away.
 6. Delete the file and re-extract it with the command from step 1. The banner appears while the file is missing, and the diagram comes back after the file is written again.
 7. Close the viewer tab. No further reloads happen (the file watcher is disposed).
 
-All changes go to the copy in `test/fixtures/local/f5/live/`. The committed fixtures in `test/fixtures/bob/` are never modified.
+All changes go to the copy in `local/f5/live/`. The committed fixtures in `packages/lanescope/test/fixtures/synthetic/bob/` are never modified.
 
 ## License
 

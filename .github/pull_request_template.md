@@ -10,7 +10,7 @@
 
 - [ ] `npm run lint && npm test && npm run build` pass locally
 - [ ] Tests cover the change
-- [ ] `CHANGELOG.md` has a line under **Unreleased** (for user-visible changes)
+- [ ] `packages/lanescope/CHANGELOG.md` has a line under **Unreleased** (for user-visible changes)
 - [ ] The extension stays read-only and makes no network requests
 - [ ] No new runtime dependency (or it was agreed in an issue first)
-- [ ] No BAW exports (`.twx`), output derived from them, customer names, endpoints or personal paths are committed
+- [ ] No BAW exports (`.twx`), anything from `local/`, output derived from them, customer names, endpoints or personal paths are committed

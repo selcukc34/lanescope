@@ -1,12 +1,14 @@
 version: 2
 updates:
+  # npm workspaces: the root holds the one package-lock.json; Dependabot
+  # updates the workspace packages' package.json files from here.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
     ignore:
-      # @types/vscode must match engines.vscode in package.json: newer types
+      # @types/vscode must match engines.vscode in packages/lanescope/package.json: newer types
       # would allow APIs that the minimum supported VS Code lacks. Both are
       # raised together by hand.
       - dependency-name: '@types/vscode'

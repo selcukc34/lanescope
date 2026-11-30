@@ -1,30 +1,64 @@
+# --- Private data: never committed ---
+local/
+*.twx
+*.twx.*
+*.zip
+!packages/*/test/fixtures/synthetic/**/*.zip
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+credentials*.json
+secrets*.json
+*.secret
+.npmrc
+# --- Test / tool output ---
+coverage/
+test-results*.json
+junit*.xml
+tw-mock-results*.json
+.tw-mock/
+reports/
+*.log
+# --- Build ---
 node_modules/
 dist/
 out/
-coverage/
-.DS_Store
-
-# Personal agent settings
+*.vsix
+*.tgz
+# --- Personal / editor ---
 CLAUDE.local.md
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
 
-# BAW exports never go to the repo.
-# They can embed customer processes and IBM toolkit content. Keep them on the
-# developer machine under test/fixtures/local/; tests that need them are
-# skipped when the folder is empty.
-*.twx
-*.twx.*
-test/fixtures/twx/
-test/fixtures/local/
+# --- This repository ---
+# All private files and all test output live under local/ at the root (see
+# CLAUDE.md). BAW exports can embed customer processes and IBM toolkit
+# content; tests that need them are skipped when local/fixtures/ is empty.
 
 # Descriptions written next to fixtures while testing (New or Open Process
 # Description). The one committed description is Bob's input for the Order
 # Delivery Process.
-test/fixtures/**/*-description.md
-!test/fixtures/bob/order-delivery-process-description.md
+packages/*/test/fixtures/**/*-description.md
+!packages/lanescope/test/fixtures/synthetic/bob/order-delivery-process-description.md
 
-# Build and test output
-*.vsix
+# Old locations from before the monorepo move, kept as a safety net.
+test/fixtures/twx/
+test/fixtures/local/
 test/output/
-
-# CI test report
+test/fixtures/**/*-description.md
+packages/*/test/fixtures/local/
+packages/*/test/fixtures/twx/
+packages/*/test/output/
 test-results.json
