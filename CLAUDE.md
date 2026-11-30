@@ -13,7 +13,7 @@ npm workspaces; one `package-lock.json` and the dev dependencies at the root, ru
 | Package | Status | What it is | Rules |
 | --- | --- | --- | --- |
 | `packages/lanescope` | released (Open VSX `selcukc.lanescope`) | Read-only VS Code extension that renders IBM BAW processes as BPMN diagrams | [packages/lanescope/CLAUDE.md](packages/lanescope/CLAUDE.md) |
-| `packages/twx-kit` | planned | | |
+| `packages/twx-kit` | in design (raw model types only) | UI-independent reader of `.twx` exports into a raw model, shared by Lanescope and tw-mock | [packages/twx-kit/docs/design.md](packages/twx-kit/docs/design.md) |
 | `packages/tw-mock` | planned | | |
 
 - Packages import each other **by package name only** (e.g. `'twx-kit'`), never by a relative path out of their folder or a `packages/...` path. `scripts/check-package-boundaries.mjs` enforces this.

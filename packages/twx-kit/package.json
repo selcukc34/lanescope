@@ -1,0 +1,23 @@
+{
+  "name": "twx-kit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reads business process exports (.twx) into a plain, UI-independent model. Work in progress.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/twx-kit"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope/tree/main/packages/twx-kit#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run"
+  }
+}
