@@ -13,7 +13,7 @@ import type {
   TwxLoop,
   TwxMapping,
   TwxNode,
-  TwxObject,
+  TwxObjectModel,
   TwxProcess,
   TwxService,
   TwxUca,
@@ -315,7 +315,7 @@ const uca = {
   trigger: { kind: 'scheduled', frequency: '1', minutes: '30' },
 } satisfies TwxUca;
 
-const objects: TwxObject[] = [
+const objects: TwxObjectModel[] = [
   bpd,
   service,
   external,

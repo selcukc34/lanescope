@@ -163,7 +163,7 @@ export interface TwxObjectEntry {
   inArchive: boolean;
 }
 
-/** The export as a whole. Objects are read on demand into TwxObject. */
+/** The export as a whole. Objects are read on demand into TwxObjectModel. */
 export interface TwxArchive {
   /** Path of the file that was read (or a label for in-memory data). */
   path: string;
@@ -191,7 +191,7 @@ export interface TwxPackedToolkit {
 // Objects
 
 /** An object file (objects/<id>.xml) read into the model. */
-export type TwxObject =
+export type TwxObjectModel =
   | TwxProcess
   | TwxService
   | TwxBusinessObject
