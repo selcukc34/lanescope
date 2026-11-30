@@ -51,8 +51,10 @@ export interface TwxRef {
   /** The object id it names, e.g. "1.bebd697e-…" (prefixes removed). */
   id: string;
   /**
-   * The dependency prefix before "/", when the object is in a toolkit
-   * (matches TwxDependency.prefix). Undefined for the export's own objects.
+   * The dependency prefix before "/" (matches TwxDependency.prefix).
+   * Undefined for a bare id or an empty prefix ("/12.…"). An empty prefix
+   * does not prove the object is the app's own (System Data types are written
+   * that way too): the container whose package.xml declares the id owns it.
    */
   toolkitPrefix?: string;
 }
@@ -96,7 +98,9 @@ export interface TwxPackageInfo {
 }
 
 export interface TwxFormat {
-  /** e.g. "8.6.6". */
+  /** e.g. "BPM8600-20231207-195219"; its prefix does not name the release. */
+  buildId?: string;
+  /** e.g. "8.6.6"; with fixPack it names the release ("8.6.6.23020"). */
   buildVersion?: string;
   /** e.g. "23020". */
   fixPack?: string;
@@ -139,6 +143,11 @@ export type TwxObjectKind =
   | 'managedAsset' // 61.
   | 'projectDefaults' // 63.
   | 'trackingGroup' // 14.
+  | 'externalServiceFile' // 6023. (eSArtifact: schema and OpenAPI files of an external service)
+  | 'userAttributeDefinition' // 51.
+  | 'resourceBundleGroup' // 50.
+  | 'uiTheme' // 72.
+  | 'restService' // 2051.
   | 'unknown';
 
 /** One object of the export: declared in package.xml, present as objects/<id>.xml, or both. */
@@ -189,7 +198,21 @@ export type TwxObject =
   | TwxEpv
   | TwxEnvironmentVariableSet
   | TwxUca
+  | TwxManagedAsset
   | TwxUnknownObject;
+
+/**
+ * A managed file (objects/61.*.xml, managedAsset). Server files (assetType
+ * "J", e.g. JavaScript) can declare functions that server scripts call.
+ */
+export interface TwxManagedAsset extends TwxNamed {
+  kind: 'managedAsset';
+  /** assetTypeCode as written: "W" web file, "T" theme bundle, "J" server file. */
+  assetType?: string;
+  mimeType?: string;
+  /** Entry of the payload in the archive: files/<61.id>/<assetUuid>. */
+  path?: string;
+}
 
 /** An object of a kind the model does not read (yet): coach views, participants, ... */
 export interface TwxUnknownObject extends TwxNamed {
@@ -221,7 +244,10 @@ export interface TwxVariable extends TwxNamed {
 
 /** An input or output of a BPD, a service, or an integration operation. */
 export interface TwxParameter extends TwxVariable {
+  /** parameterType 1 or 2 (3, the error a service throws, is not a parameter: its error end event holds the code). */
   direction: 'input' | 'output';
+  /** BPD inputs: pool/inputParameter/isProcessInstanceCorrelator, used to correlate messages to an instance. */
+  correlator?: boolean;
   /** Position in the signature (classic seq); undefined when not written. */
   seq?: number;
 }
@@ -232,6 +258,8 @@ export interface TwxBusinessObject extends TwxNamed {
   /** twClass/type as written. */
   classType?: string;
   isShared?: boolean;
+  /** isShadow: a type an external service generated and hides. */
+  isShadow?: boolean;
   /** Empty for a type without a definition (e.g. a simple type). */
   fields: TwxField[];
 }
@@ -300,9 +328,9 @@ export interface TwxMappedValue {
   mappingMode?: string;
   /**
    * The other side as written, e.g. "tw.inputs.amount"; names the parameter
-   * when the callee is not known. A literal typed in the mapping editor is a
-   * JavaScript string literal ("text") with no mappingMode in 8.6.6; the
-   * ""text"" form with mappingMode "literal" occurs as well.
+   * when the callee is not known. Two literal forms occur: Process
+   * Designer's literal mapping (""text"", mappingMode "literal") and a
+   * JavaScript string written as an expression ("text", no mappingMode).
    */
   counterpart?: string;
   /** evaluatesToTypeRef of the value side, when written: the type the expression yields. */
@@ -581,7 +609,12 @@ export interface TwxMessageDefinition {
 
 export interface TwxGatewayNode extends TwxNodeBase {
   kind: 'gateway';
-  gatewayType: 'exclusive' | 'inclusive' | 'parallel' | 'eventBased';
+  /** Split and join are told apart only by the number of flows. */
+  gatewayType: 'exclusive' | 'inclusive' | 'parallel' | 'eventBased' | 'complex';
+  /** eventBasedGateway@eventGatewayType as written, e.g. "Exclusive". */
+  eventGatewayType?: string;
+  /** eventBasedGateway@instantiate. */
+  instantiate?: boolean;
 }
 
 /** A script task. */
@@ -707,6 +740,12 @@ export interface TwxFlow extends TwxNamed {
   condition?: TwxScript;
   /** True when the source node's `default` names this flow (gateways, and activities and events in BAW). */
   isDefault: boolean;
+  /**
+   * Service flows: the position in which the gateway tests this flow's
+   * condition (classic SwitchCondition/seq, from 1). Undefined for a default
+   * flow and in BPDs, whose conditions have no order.
+   */
+  conditionOrder?: number;
   /** Flows leaving a coach: the boundary event that takes them. */
   coachEvent?: TwxCoachBoundaryEvent;
   visual?: TwxLinkVisual;
@@ -729,7 +768,7 @@ export interface TwxProcess extends TwxNamed {
   epvs: TwxRef[];
   /** Every flow node, nested ones included (parentId names the sub-process). */
   nodes: TwxNode[];
-  /** Every sequence flow, nested ones included, in document order (the order a gateway tests them). */
+  /** Every sequence flow, nested ones included, in document order (a BPD's conditions have no test order). */
   flows: TwxFlow[];
   /** Lanes; undefined when the export has no diagram for the BPD. */
   lanes?: TwxLaneDiagram;
@@ -745,6 +784,7 @@ export type TwxServiceType =
   | 'externalService' // 11 (REST, Web service)
   | 'ucaService' // 9
   | 'deploymentService' // 13
+  | 'heritageHumanService' // 3
   | 'unknown';
 
 /** A service object (objects/1.*.xml). */
@@ -755,6 +795,8 @@ export interface TwxService extends TwxNamed {
   processType?: string;
   /** Classic process/description. */
   description?: HtmlFragment;
+  /** globalUserTask isShadow: the hidden UI BAW generates for an inline user task. */
+  isShadow?: boolean;
   inputs: TwxParameter[];
   outputs: TwxParameter[];
   /** Private variables. */
@@ -763,7 +805,7 @@ export interface TwxService extends TwxNamed {
   epvs: TwxRef[];
   /** Steps; empty when the export holds no BPMN2 model for the service. */
   nodes: TwxNode[];
-  /** Sequence flows in document order (the order a gateway tests them). */
+  /** Sequence flows in document order; the test order of conditions is TwxFlow.conditionOrder. */
   flows: TwxFlow[];
   /** False when the export holds no BPMN2 model for the service (see issues). */
   hasModel: boolean;
@@ -818,7 +860,7 @@ export interface TwxEnvironmentVariable {
   name: string;
   /** defaultValue as written: literal text, not JavaScript; often empty when environmentValues are set. */
   defaultValue?: string;
-  /** envVarTypeId as written. */
+  /** envVarTypeId as written: 2106.0 plain, 2106.11 REST server definition (JSON), 2106.14 REST binding. */
   typeId?: string;
   /** envVarDefault: the value per environment type (development, test, ...). */
   environmentValues?: TwxEnvironmentValue[];
