@@ -76,6 +76,8 @@ export interface TwxIssue {
   objectId?: string;
   /** Element inside that object, e.g. a BPMN2 node id. */
   elementId?: string;
+  /** Local name of the XML element the issue is about, e.g. "complexGateway" for "unknown-child". */
+  element?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +267,11 @@ export type TwxScriptKind =
   /** Condition of a BPD activity (activityExtension/conditionScript). */
   | 'activityCondition'
   /** Script of a UCA message event (ucaMessageEventDefinition/script). */
-  | 'messageEvent';
+  | 'messageEvent'
+  /** Condition of a standard loop (standardLoopCharacteristics/loopCondition). */
+  | 'loopCondition'
+  /** Completion condition of a multi-instance loop (multiInstanceLoopCharacteristics/completionCondition). */
+  | 'completionCondition';
 
 /** JavaScript held by the export. */
 export interface TwxScript {
@@ -416,6 +422,60 @@ export interface TwxPrePost {
   postAssignment?: TwxScript;
 }
 
+/** Activities that can repeat: calls, tasks, script tasks and sub-processes. */
+export interface TwxLoopable {
+  /** standardLoopCharacteristics or multiInstanceLoopCharacteristics; undefined when the activity runs once. */
+  loop?: TwxLoop;
+}
+
+/**
+ * How an activity repeats. Attributes follow BPMN 2.0; not yet seen in a
+ * BAW export (see docs/design.md), so BAW's own settings are kept raw.
+ */
+export type TwxLoop = TwxStandardLoop | TwxMultiInstanceLoop | TwxUnknownLoop;
+
+/** standardLoopCharacteristics: repeat while a condition holds. */
+export interface TwxStandardLoop {
+  kind: 'standard';
+  /** loopCondition. */
+  condition?: TwxScript;
+  /** loopMaximum as written (a number, or an expression in BAW). */
+  maximum?: string;
+  /** testBefore: test the condition before each run (a while loop), not after. */
+  testBefore?: boolean;
+  /** The element's extensionElements, kept whole. */
+  settings?: TwxRawElement;
+}
+
+/** multiInstanceLoopCharacteristics: one run per item of a list, in sequence or in parallel. */
+export interface TwxMultiInstanceLoop {
+  kind: 'multiInstance';
+  /** isSequential; false means the instances run in parallel. */
+  isSequential: boolean;
+  /** loopCardinality: an expression for the number of runs. */
+  cardinality?: string;
+  /** loopDataInputRef: the list the runs iterate over, as written. */
+  inputCollection?: string;
+  /** inputDataItem: the item each run receives (its name, else its id). */
+  inputDataItem?: string;
+  /** loopDataOutputRef, as written. */
+  outputCollection?: string;
+  /** outputDataItem (its name, else its id). */
+  outputDataItem?: string;
+  /** completionCondition: stops the remaining runs when it holds. */
+  completionCondition?: TwxScript;
+  /** behavior as written, e.g. "All". */
+  behavior?: string;
+  /** The element's extensionElements (BAW's multi-instance settings), kept whole. */
+  settings?: TwxRawElement;
+}
+
+/** Loop characteristics of a form not seen before. */
+export interface TwxUnknownLoop {
+  kind: 'unknown';
+  raw: TwxRawElement;
+}
+
 export interface TwxEventNode extends TwxNodeBase, TwxPrePost {
   kind: 'event';
   /** startEvent, endEvent, intermediateCatchEvent, intermediateThrowEvent, boundaryEvent. */
@@ -487,7 +547,7 @@ export interface TwxGatewayNode extends TwxNodeBase {
 }
 
 /** A script task. */
-export interface TwxScriptNode extends TwxNodeBase, TwxPrePost {
+export interface TwxScriptNode extends TwxNodeBase, TwxPrePost, TwxLoopable {
   kind: 'script';
   /** Undefined when the task has no script text. */
   script?: TwxScript;
@@ -499,7 +559,7 @@ export interface TwxScriptNode extends TwxNodeBase, TwxPrePost {
  * A call: a BPD activity that calls a service or a BPD (user tasks and
  * system tasks included), or a service step that calls a nested service.
  */
-export interface TwxCallNode extends TwxNodeBase, TwxPrePost {
+export interface TwxCallNode extends TwxNodeBase, TwxPrePost, TwxLoopable {
   kind: 'call';
   /**
    * extensionElements/activityType as written: "UserTask", "InlineUserTask",
@@ -528,7 +588,7 @@ export interface TwxUserTaskSettings {
 }
 
 /** A BPMN2 task other than a call or a script (userTask, serviceTask, sendTask, ...). */
-export interface TwxTaskNode extends TwxNodeBase {
+export interface TwxTaskNode extends TwxNodeBase, TwxLoopable {
   kind: 'task';
   condition?: TwxScript;
 }
@@ -582,7 +642,7 @@ export interface TwxCoachBoundaryEvent {
 }
 
 /** A sub-process (element subProcess, adHocSubProcess or transaction); its nodes carry its id as parentId. */
-export interface TwxSubProcessNode extends TwxNodeBase {
+export interface TwxSubProcessNode extends TwxNodeBase, TwxLoopable {
   kind: 'subProcess';
   /** triggeredByEvent: an event sub-process. */
   triggeredByEvent: boolean;
@@ -631,7 +691,7 @@ export interface TwxProcess extends TwxNamed {
   epvs: TwxRef[];
   /** Every flow node, nested ones included (parentId names the sub-process). */
   nodes: TwxNode[];
-  /** Every sequence flow, nested ones included. */
+  /** Every sequence flow, nested ones included, in document order (the order a gateway tests them). */
   flows: TwxFlow[];
   /** Lanes; undefined when the export has no diagram for the BPD. */
   lanes?: TwxLaneDiagram;
@@ -665,6 +725,7 @@ export interface TwxService extends TwxNamed {
   epvs: TwxRef[];
   /** Steps; empty when the export holds no BPMN2 model for the service. */
   nodes: TwxNode[];
+  /** Sequence flows in document order (the order a gateway tests them). */
   flows: TwxFlow[];
   /** False when the export holds no BPMN2 model for the service (see issues). */
   hasModel: boolean;

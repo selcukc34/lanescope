@@ -1,6 +1,6 @@
 # twx-kit design
 
-Status: **proposal**. This note goes with the first change to `packages/twx-kit`, which adds the raw model types (`src/model.ts`) and nothing else. No code has moved yet; Lanescope does not use the package.
+Status: **proposal, decisions recorded** (section e). This note goes with the first change to `packages/twx-kit`, which adds the raw model types (`src/model.ts`) and nothing else. No code has moved yet; Lanescope does not use the package.
 
 ## Purpose
 
@@ -30,7 +30,17 @@ twx-kit reads a `.twx` export into a raw model that does not depend on any UI. I
 
 ### Scripts
 
-`TwxScript` has no id of its own: the export gives scripts none. It belongs to the node or flow that holds it, and its `kind` says what it is for (`server`, `clientSide`, `preAssignment`, `postAssignment`, `flowCondition`, `activityCondition`, `messageEvent`). The text is kept exactly as parsed (entities decoded, editor tabs and line ends kept); Lanescope normalises line ends when it converts.
+`TwxScript` has no id of its own: the export gives scripts none. It belongs to the node or flow that holds it, and its `kind` says what it is for (`server`, `clientSide`, `preAssignment`, `postAssignment`, `flowCondition`, `activityCondition`, `messageEvent`, `loopCondition`, `completionCondition`). The text is kept exactly as parsed (entities decoded, editor tabs and line ends kept); Lanescope normalises line ends when it converts.
+
+### Addressing scripts
+
+tw-mock finds a script by three keys: **object** (a BPD or service), **holder** (the node, or the flow for a condition) and **script kind**. Each key is a name with the id as fallback.
+
+- **Object:** by `TwxObjectEntry.name`, else by object id ("1.…", "25.…").
+- **Holder:** a node by its name inside the object, else by its id; a flow condition by the flow's name, by "source node name → target node name", else by the flow id.
+- **Kind:** a holder has at most one script per kind (its script, pre-assignment, post-assignment, condition, loop condition, completion condition), so the kind needs no fallback.
+- **Matching:** names are compared exactly as written (BAW allows trailing spaces and does not keep names unique). A name that matches more than one object or node is an error that lists the candidates' ids; the test must then give the id. A trimmed or case-insensitive match is only offered as a hint in the error, never used silently.
+- **Renames:** a test stores both the name and the id it was written against. When the name no longer matches but the id does, the script runs and tw-mock warns "renamed from A to B". When the id no longer matches (the object was copied or imported again, as the synthetic export's `otherIds` variant shows) but the name does, the script runs and tw-mock warns about the changed id. When neither matches, it is an error.
 
 ### Mappings
 
@@ -39,6 +49,37 @@ The export writes an association only for a mapped parameter. A reader returns t
 ### Diagram data
 
 BPD: the classic `pool > lane > flowObject` gives lanes, heights and node locations relative to the lane; `nodeVisualInfo` gives sizes (and x,y of attached boundary events). Lanes that only the BPMN2 `laneSet` has are added with `source: 'bpmn2'`. Services: `nodeVisualInfo` (absolute) and classic `item/layoutData` / `startPoint/layoutData`. Flow ports are kept as written (`"rightCenter"`). Sub-process diagrams (objects `25.<sub-process id>` with `parentBpdId`) give the sub-process node its own `lanes`, and the nodes inside their `laneId` and `classic` position.
+
+### Loops
+
+Calls, tasks, script tasks and sub-processes have an optional `loop` (`TwxLoop`): `standard` (`loopCondition` as a `loopCondition` script, `loopMaximum`, `testBefore`), `multiInstance` (`isSequential`, `loopCardinality`, `loopDataInputRef` / `inputDataItem`, `loopDataOutputRef` / `outputDataItem`, `completionCondition` as a `completionCondition` script, `behavior`, BAW's `extensionElements` kept whole as `settings`) or `unknown` (kept whole). The element and attribute names follow BPMN 2.0: neither element occurs in the local 8.6.6 exports nor in the synthetic export, so BAW's form is **not verified**. The sample export of decisions 7 and 8 should include a looping activity and a multi-instance activity (sequential and parallel).
+
+### Reader rule: nothing is lost silently
+
+For each element it maps to a node or a flow, a reader handles every child element (and every child of its `extensionElements`) in one of three ways:
+
+1. **Read** into the model.
+2. **Skipped on purpose**, because it is listed in the table below with the reason.
+3. Otherwise **reported**: a `TwxIssue` with code `unknown-child`, the `objectId`, the `elementId` of the node and the child's local name in `element`. Reading goes on.
+
+A child of a process, a sub-process or a service container that is not a known node becomes a `TwxUnknownNode` (kept whole). A test runs the readers over every local export and lists the `unknown-child` issues, so new forms show up instead of disappearing. The issue codes and `element` make it possible to collect unknown forms across many exports.
+
+Elements Lanescope's readers know today but do not read (`NON_FLOW_ELEMENTS` in `activities.ts`, plus extension elements seen in 8.6.6 exports):
+
+| Element | Decision |
+| --- | --- |
+| `documentation`, `ioSpecification`, `dataInput`, `dataOutput`, `laneSet`, `dataObject`, `dataInputAssociation`, `dataOutputAssociation` | Read (documentation, parameters, lanes, variables, mappings). |
+| `inputSet`, `outputSet` | Skipped: they only group the `dataInput` / `dataOutput` elements that are read; nothing of their own. |
+| `standardLoopCharacteristics`, `multiInstanceLoopCharacteristics` | Read into `loop` (new). |
+| `extensionElements` | Read child by child; children not listed here are reported. |
+| `incoming`, `outgoing` | Skipped: they repeat `sourceRef` / `targetRef` of the flows. |
+| `resourceRole` (process and `callActivity`) | Skipped: team and participant routing; participants are out of the first reader (decision 9). |
+| `textAnnotation`, `association` | Skipped: diagram notes with no runtime meaning; Lanescope does not draw them yet (a viewer change may add them to the model later). |
+| `auditing`, `monitoring` | Skipped: BPMN hooks with no meaning for the viewer or the runner; not seen in 8.6.6 exports. |
+| `htmlHeaderTag` | Skipped: HTML head tags of a client-side human service page (coach UI, out of scope). |
+| `property`, `dataObjectReference`, `dataStoreReference`, `group` | **No longer skipped: reported** as `unknown-child` / unknown node. Not seen in 8.6.6 exports, and they could carry data a runner needs. |
+| `saveExecutionContext` (end events), `sequenceFlowImplementation` (flows), `mobileReady`, `exposedAs`, `exposedInApp`, `isEmbedded`, `isShadow` (`globalUserTask`) | Skipped: server and exposure settings with no meaning for the diagram or a test run. |
+| Classic service model (`item`, `link`, `TWComponent`, `jsonData`) | Skipped except `item/layoutData`, `startPoint/layoutData` (positions) and `item/processPrePosts` (pre/post scripts): the rest repeats the BPMN2 model. |
 
 ## a. What moves to twx-kit and what stays in Lanescope
 
@@ -163,6 +204,8 @@ Not read by Lanescope today (or read only in part). Element names are local name
 | `TwxEventNode.endStateId` | Service `endEvent/extensionElements/endStateId` | Not read |
 | `TwxMappedValue.mappingMode`, `counterpart` | `dataInputAssociation` / `dataOutputAssociation` `assignment/extensionElements/mappingMode`, `assignment/to` / `from` | Used, not kept |
 | `TwxUnsupportedMapping.raw`, `TwxUnknownNode.raw`, `TwxEventDefinition` `unknown` | The source element | Dropped with a warning |
+| `TwxLoop` on calls, tasks, script tasks, sub-processes | `standardLoopCharacteristics` / `multiInstanceLoopCharacteristics` (BPMN 2.0 names; not seen in 8.6.6 exports) | Known, skipped silently |
+| `TwxIssue.element`, code `unknown-child` | Any child not read and not on the skip list | Silently dropped |
 | `TwxService.serviceType` for 9, 11, 13 | `process/processType` | Shown as a kind only |
 | `TwxObjectEntry.kind` for every prefix | `META-INF/package.xml` `object@type`, `objects/<prefix>.*` | Only 25, 1, 12, 64 used |
 | `TwxProject.isSystem`, `TwxPackageInfo.format.buildDescription` | `package.xml` | Read, not shown |
@@ -176,28 +219,47 @@ Not read by Lanescope today (or read only in part). Element names are local name
 
 Known differences between versions: none recorded yet.
 
-## e. Open questions
+## e. Decisions
 
-Each has a recommendation; the maintainer decides.
+Decided by the maintainer on the open questions of the first proposal.
 
-1. **Documentation as raw HTML.** Recommended (see above). Alternative: plain text in the model, which is simpler for consumers but loses the original.
-2. **Where the shared low-level helpers go** (zip reading, DOCTYPE guard, `htmlToPlainText`). Recommended: twx-kit, exported under subpaths, imported by Lanescope's Bob and XSD readers. Alternative: a third package (overkill for three files) or copies (drift).
-3. **Reading API.** Recommended: `openTwx(path | bytes, limits)` returns the `TwxArchive` index at once and reads objects lazily (`readObject(id)`, cached), as Lanescope does today; a `readAll()` helper for tw-mock. Alternative: always read everything up front (simpler, slower on large exports with toolkits).
-4. **`notMapped` mappings.** Recommended: a helper that joins a call with the callee's signature adds them; the reader stays one-object-at-a-time. Alternative: the reader adds them when the callee is in the export.
-5. **Parameters and variables written twice** (classic `processParameter` / `processVariable` and BPMN2 `ioSpecification` / `dataObject`). In the local 8.6.6 exports the ids agree for variables in every object and for parameters in 28 of 31. Recommended: one list per object, merged by id; the classic model wins for `seq`, `hasDefault`, `defaultValue`; a mismatch is reported as an issue.
-6. **Script line ends.** Recommended: keep the text exactly as parsed; consumers normalise. Alternative: normalise to LF in the reader (what Lanescope does today).
-7. **UCA triggers.** The meaning of `schedType` and `freqType` values has not been checked against BAW. Until a message-started and a time-started UCA are compared, the reader should return `trigger.kind: 'unknown'` with the raw `schedType`. A synthetic or real sample of each is needed.
-8. **BPD pre- and post-assignments.** Not seen in the local exports: no BPD activity there has one, and every BPMN2 `preAssignmentScript` / `postAssignmentScript` in a service is empty (only the classic `processPrePosts` had a script). An export with non-empty pre/post scripts on a BPD activity and on a service step is needed to confirm the form before tw-mock relies on it.
-9. **Participants (24.\*), inline user tasks (`globalUserTask` inside a BPD's BPMN2 model), coach views (64.\*).** Recommended: out of the first reader; kept as `unknown` objects / nodes. tw-mock stubs user tasks by their declared outputs.
-10. **Toolkit objects.** Today only each packed toolkit's `package.xml` is read. tw-mock may want toolkit services and business objects (beyond System Data). Recommended: later, opt-in; toolkit services are stubbed until then.
-11. **Keeping raw XML of unknown objects.** `TwxUnknownObject.raw` is optional. Recommended: opt-in (coach views and managed assets can be large).
-12. **Package name.** `twx-kit` and `tw-mock` are free on npm today (see the PR). Recommended: keep both, and decide on a scope (e.g. a personal scope) only when publishing.
+1. **Documentation is kept as raw HTML.** Lossless; converting is a presentation choice of each consumer, with `htmlToPlainText` as the shared helper.
+2. **The zip reader, the DOCTYPE guard and `htmlToPlainText` move to twx-kit**, exported under subpaths. One copy of security-relevant code; Lanescope's Bob and XSD readers import them.
+3. **The archive index is read at once, objects lazily** (`readObject(id)`, cached), plus a `readAll()` helper. Fast opening of large exports for the viewer, a full model for the runner.
+4. **`notMapped` entries come from a separate helper** that joins a call with the callee's signature. The reader stays one object at a time.
+5. **Classic and BPMN2 parameter and variable lists are merged by id**; the classic model wins for `seq` and defaults; a mismatch is a `TwxIssue`. Ids agree almost everywhere in 8.6.6 exports, and the classic model holds what BPMN2 lacks.
+6. **Script text is kept exactly as parsed**; consumers convert line ends. Raw means raw.
+7. **UCA triggers stay `unknown` with the raw `schedType`** until checked. The maintainer prepares a synthetic sample app on a local BAW server with a message-started and a time-started UCA.
+8. **Pre- and post-assignments need a sample with non-empty scripts** before tw-mock relies on them: on a BPD activity and on a service step, in the same synthetic sample. The sample should also hold looping and multi-instance activities (see Loops).
+9. **Participants, inline user tasks and coach views are `unknown`** in the first reader. tw-mock stubs user tasks by their declared outputs.
+10. **Toolkit objects are read later, opt-in.** Toolkit services are stubbed until then.
+11. **Raw XML of unknown objects is kept only on request.** Coach views and managed assets can be large.
+12. **Package names `twx-kit` and `tw-mock`**; a scope is decided when publishing.
+
+Also accepted: one `TwxNode` union for BPDs and services (principle 6).
 
 ## Build and publish
 
 For now `package.json` is `"private": true` and `"exports"` points at `src/index.ts`: inside the workspace, esbuild (Lanescope's bundle) and vitest read TypeScript directly, so no build step is needed. Before twx-kit is used outside this repository, a later change adds a build (ESM and type declarations in `dist/`), `"exports"` with `types` and `import` conditions, `"files"`, and a publish workflow, and removes `"private"`.
 
+## Spike: a runner on the raw model
+
+A throw-away spike (not in the repository) filled a `TwxService` by hand from the synthetic export's "Price Order" service and ran it in `node:vm` with a minimal `tw` (`tw.local` built from the inputs, outputs and private variables; `tw.object.listOf` and `new tw.object.<Type>()` stubs; `log.info` / `log.error` collected). The path Start → Compute Total → Call Discount (stubbed) → Has Total? → Priced ran with `amount = 100` (`total` 120) and fell through to the default flow, Unpriced, with `amount = 0`. The types were enough for that run. Findings:
+
+| Finding | Where it belongs |
+| --- | --- |
+| A variable's type is a `TwxRef` to "12.…"; System Data types (Decimal, String, ...) are not in the export, so their names come from a table (`SYSTEM_DATA_TYPES`). | Reader helper: `resolveType(ref)` → system type name, a `TwxBusinessObject`, or unknown. |
+| `new tw.object.<Name>()` needs the business object by the name scripts use; its fields and defaults come from `TwxBusinessObject.fields`. | Reader helper (index by name); building the object is tw-mock's job. |
+| A default value is a JavaScript expression that can use `tw`; it must run in the same context, in declaration order. Variables without a default start as `null`. | tw-mock. |
+| Lists: `isList` tells a list from a single value; what a BAW list offers (`listLength`, ...) is runtime behaviour. | tw-mock. |
+| Inputs, outputs and private variables all live in `tw.local`; an input's default applies only when the caller passes nothing. | tw-mock. |
+| A gateway tests its outgoing flows in document order and takes the default flow when none holds. The model kept the order but did not say so. | Type: JSDoc of `flows` now states document order. |
+| Condition text keeps the editor's tabs ("tw.local.total\t>\t0"); it runs as is. | Nothing to do (decision 6). |
+| Walking the flow needs the outgoing flows of a node and the start event. | Reader helper (`outgoing(nodeId)`, `startNode()`); derivable, no type change. |
+| A nested call was stubbed; the synthetic call has no mappings, so mappings, literals and `notMapped` were not exercised. | Next spike or the synthetic sample. |
+| Scripts use `tw.local`, `tw.object`, `log`; `tw.system`, `tw.epv`, `tw.env` were not exercised but have their data in the model (`TwxEpv`, `TwxEnvironmentVariableSet`). | tw-mock. |
+
 ## f. Next steps
 
-- **Prompt 25: tw-mock spike.** Build a `TwxService` by hand from the synthetic export (no reader yet), run one script task in a Node `vm` context with a minimal `tw` (`tw.local`, `tw.system` stubs), and check that the model holds everything the run needs: script text and kind, variable types and defaults, pre/post assignments, flow conditions and the next step.
+- **Sample export (maintainer):** a synthetic app with message- and time-started UCAs, non-empty pre/post assignments on a BPD activity and a service step, and looping and multi-instance activities, to verify decisions 7 and 8 and the loop form.
 - **Prompt 26 and later: the real move.** `git mv` the files of section a (history kept), split the readers, make Lanescope import `twx-kit` by package name only, keep every Lanescope test green (805 locally today) and the `.vsix` contents unchanged apart from the bundle.

@@ -10,6 +10,7 @@ import type {
   TwxEpv,
   TwxEnvironmentVariableSet,
   TwxEventDefinition,
+  TwxLoop,
   TwxMapping,
   TwxNode,
   TwxObject,
@@ -45,7 +46,10 @@ const archive = {
     { id: '64.00000000-0000-4000-8000-000000000064', name: 'Example View', kind: 'coachView', inArchive: false },
   ],
   packedToolkits: [{ entry: 'toolkits/example.zip' }],
-  issues: [{ code: 'unknown-element', message: 'An element of an unknown form was kept as it is.', objectId: PRICE_ID }],
+  issues: [
+    { code: 'unknown-element', message: 'An element of an unknown form was kept as it is.', objectId: PRICE_ID },
+    { code: 'unknown-child', message: 'Script task "Compute" has a child element that is not read.', objectId: PRICE_ID, elementId: 's:compute', element: 'exampleSetting' },
+  ],
 } satisfies TwxArchive;
 
 const bpd = {
@@ -93,6 +97,14 @@ const bpd = {
         outputs: [],
       },
       condition: { kind: 'activityCondition', text: 'tw.local.amount > 0' },
+      loop: {
+        kind: 'multiInstance',
+        isSequential: false,
+        inputCollection: 'tw.local.orders',
+        inputDataItem: 'order',
+        completionCondition: { kind: 'completionCondition', text: 'tw.local.done' },
+        settings: { name: 'extensionElements', attrs: {}, text: '', children: [] },
+      },
     },
     {
       kind: 'event',
@@ -114,7 +126,16 @@ const bpd = {
       triggeredByEvent: false,
       lanes: { lanes: [{ id: 'sublane:a', name: 'Warehouse', nodeIds: ['n:count'], height: 150, source: 'classic' }] },
     },
-    { kind: 'script', id: 'n:count', name: 'Count', element: 'scriptTask', parentId: 'n:sub', laneId: 'sublane:a', script: { kind: 'server', text: 'tw.local.count = 1;' } },
+    {
+      kind: 'script',
+      id: 'n:count',
+      name: 'Count',
+      element: 'scriptTask',
+      parentId: 'n:sub',
+      laneId: 'sublane:a',
+      script: { kind: 'server', text: 'tw.local.count = 1;' },
+      loop: { kind: 'standard', condition: { kind: 'loopCondition', text: 'tw.local.count < 3' }, maximum: '10', testBefore: true },
+    },
     { kind: 'gateway', id: 'n:gw', name: 'Approved?', element: 'exclusiveGateway', gatewayType: 'exclusive', defaultFlowId: 'f:no' },
     {
       kind: 'event',
@@ -291,6 +312,22 @@ function describeNode(node: TwxNode): string {
   }
 }
 
+/** Every loop kind is handled. */
+function describeLoop(loop: TwxLoop): string {
+  switch (loop.kind) {
+    case 'standard':
+      return loop.testBefore ? 'while' : 'do-while';
+    case 'multiInstance':
+      return loop.isSequential ? 'sequential' : 'parallel';
+    case 'unknown':
+      return loop.raw.name;
+    default: {
+      const never: never = loop;
+      return never;
+    }
+  }
+}
+
 function describeDefinition(d: TwxEventDefinition): string {
   switch (d.kind) {
     case 'timer':
@@ -316,6 +353,8 @@ const badMapping: TwxMapping = { kind: 'mapped' };
 const badGateway: TwxNode = { kind: 'gateway', id: 'g', name: '', element: 'exclusiveGateway', gatewayType: 'exclusive', script: { kind: 'server', text: '' } };
 // @ts-expect-error script kinds are a closed list
 const badScript: TwxNode = { kind: 'script', id: 's', name: '', element: 'scriptTask', script: { kind: 'python', text: '' } };
+// @ts-expect-error a gateway does not loop
+const badLoop: TwxNode = { kind: 'gateway', id: 'g', name: '', element: 'exclusiveGateway', gatewayType: 'exclusive', loop: { kind: 'standard' } };
 // @ts-expect-error an unknown node keeps its source element
 const badUnknown: TwxNode = { kind: 'unknown', id: 'u', name: '', element: 'x' };
 
@@ -324,8 +363,9 @@ describe('raw model types', () => {
     expect(objects.map((o) => o.kind)).toEqual(['bpd', 'service', 'service', 'businessObject', 'epv', 'environmentVariables', 'uca', 'unknown']);
     expect(archive.objects).toHaveLength(3);
     expect([...bpd.nodes, ...service.nodes, ...external.nodes].map(describeNode)).toContain('exclusive gateway');
+    expect(bpd.nodes.flatMap((n) => ('loop' in n && n.loop ? [describeLoop(n.loop)] : []))).toEqual(['parallel', 'while']);
     expect(service.nodes.flatMap((n): TwxEventDefinition[] => (n.kind === 'event' ? n.definitions : [])).map(describeDefinition)).toEqual(['stayOnPage', 'error']);
-    expect([badMapping, badGateway, badScript, badUnknown]).toHaveLength(4);
+    expect([badMapping, badGateway, badScript, badUnknown, badLoop]).toHaveLength(5);
   });
 
   it('is plain JSON: a round trip changes nothing', () => {
