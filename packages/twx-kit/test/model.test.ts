@@ -96,7 +96,9 @@ const bpd = {
         ],
         outputs: [],
       },
-      condition: { kind: 'activityCondition', text: 'tw.local.amount > 0' },
+      condition: { enabled: true, script: { kind: 'activityCondition', text: 'tw.local.amount > 0' } },
+      preAssignments: [{ target: 'tw.local.status', value: '"open"' }],
+      postAssignments: [{ target: 'tw.local.reviewed', value: 'true' }],
       loop: {
         kind: 'multiInstance',
         isSequential: false,
@@ -143,7 +145,17 @@ const bpd = {
       name: 'Notify',
       element: 'intermediateThrowEvent',
       position: 'intermediateThrow',
-      definitions: [{ kind: 'message', uca: { raw: '4.00000000-0000-4000-8000-000000000004', id: '4.00000000-0000-4000-8000-000000000004' }, consumeMessage: true }],
+      definitions: [
+        {
+          kind: 'message',
+          uca: { raw: '4.00000000-0000-4000-8000-000000000004', id: '4.00000000-0000-4000-8000-000000000004' },
+          consumeMessage: true,
+          correlationParameterId: '2055.orderId',
+        },
+      ],
+      outputMappings: [
+        { kind: 'mapped', parameterId: '2055.orderId', value: 'tw.local.orderId', valueType: { raw: 'itm.12.00000000-0000-4000-8000-0000000000d2', id: '12.00000000-0000-4000-8000-0000000000d2' } },
+      ],
     },
     {
       kind: 'unknown',
@@ -261,7 +273,14 @@ const env = {
   kind: 'environmentVariables',
   id: '62.00000000-0000-4000-8000-000000000062',
   name: 'Environment Variables',
-  variables: [{ id: '2025.e', name: 'baseUrl', defaultValue: 'https://example.invalid' }],
+  variables: [
+    {
+      id: '2025.e',
+      name: 'baseUrl',
+      defaultValue: 'https://example.invalid',
+      environmentValues: [{ environmentTypeId: '1', value: 'https://dev.example.invalid' }, { environmentTypeId: '4' }],
+    },
+  ],
 } satisfies TwxEnvironmentVariableSet;
 
 const uca = {

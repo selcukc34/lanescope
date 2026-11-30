@@ -52,7 +52,7 @@ BPD: the classic `pool > lane > flowObject` gives lanes, heights and node locati
 
 ### Loops
 
-Calls, tasks, script tasks and sub-processes have an optional `loop` (`TwxLoop`): `standard` (`loopCondition` as a `loopCondition` script, `loopMaximum`, `testBefore`), `multiInstance` (`isSequential`, `loopCardinality`, `loopDataInputRef` / `inputDataItem`, `loopDataOutputRef` / `outputDataItem`, `completionCondition` as a `completionCondition` script, `behavior`, BAW's `extensionElements` kept whole as `settings`) or `unknown` (kept whole). The element and attribute names follow BPMN 2.0: neither element occurs in the local 8.6.6 exports nor in the synthetic export, so BAW's form is **not verified**. The sample export of decisions 7 and 8 should include a looping activity and a multi-instance activity (sequential and parallel).
+Calls, tasks, script tasks and sub-processes have an optional `loop` (`TwxLoop`): `standard` (`loopCondition` as a `loopCondition` script, `loopMaximum`, `testBefore`), `multiInstance` (`isSequential`, `loopCardinality`, `loopDataInputRef` / `inputDataItem`, `loopDataOutputRef` / `outputDataItem`, `completionCondition` as a `completionCondition` script, `behavior`, BAW's `extensionElements` kept whole as `settings`) or `unknown` (kept whole). The element and attribute names follow BPMN 2.0. **Unverified:** neither element occurs in the local 8.6.6 exports, the synthetic export or the maintainer's sample export (the activity meant to loop has no loop set). What the sample does show: the classic model writes loop settings on **every** activity, as `flowObject/component` children `loopType`, `loopMaximum`, `MIOrdering`, `MIFlowCondition`, `cancelRemainingInstances`; on activities without a loop they hold one set of values (`loopType` 0, `loopMaximum` 1, `MIOrdering` 1, `MIFlowCondition` 0, `cancelRemainingInstances` false). Which `loopType` and `MIOrdering` values mean standard, multi-instance, sequential and parallel is not known yet, so the reader does not read the classic fields until a sample with a standard loop and a sequential and a parallel multi-instance activity is compared against the BPMN2 elements.
 
 ### Reader rule: nothing is lost silently
 
@@ -78,7 +78,15 @@ Elements Lanescope's readers know today but do not read (`NON_FLOW_ELEMENTS` in 
 | `auditing`, `monitoring` | Skipped: BPMN hooks with no meaning for the viewer or the runner; not seen in 8.6.6 exports. |
 | `htmlHeaderTag` | Skipped: HTML head tags of a client-side human service page (coach UI, out of scope). |
 | `property`, `dataObjectReference`, `dataStoreReference`, `group` | **No longer skipped: reported** as `unknown-child` / unknown node. Not seen in 8.6.6 exports, and they could carry data a runner needs. |
-| `saveExecutionContext` (end events), `sequenceFlowImplementation` (flows), `mobileReady`, `exposedAs`, `exposedInApp`, `isEmbedded`, `isShadow` (`globalUserTask`) | Skipped: server and exposure settings with no meaning for the diagram or a test run. |
+| `saveExecutionContext` (end events), `sequenceFlowImplementation` (flows, with `@sboSyncEnabled`, `@fireValidation`), `mobileReady`, `exposedAs`, `exposedInApp`, `isEmbedded`, `isShadow` (`globalUserTask`) | Skipped: server, validation and exposure settings with no meaning for the diagram or a test run. |
+| `activityPerformer` (with `teamFilterService`), `performer` (`callActivity`); `lane@partitionElementRef`, `lane@isSystemLane` | Skipped: team routing and lane participants (decision 9). |
+| `userTaskSettings/activityWorkSchedule`, `activityDueDate/timeZone` | Skipped: work schedule and time zone of a task's due date; `dueDate@timeOfDay` is read. |
+| Process `extensionElements`: `bpdExtension` (instance name, due date, tracking, work schedule), `caseExtension`, `isConvergedProcess` | Skipped: process settings for the server. The instance name is an expression a later runner may want; it is not needed to run scripts. |
+| `sequenceFlow/extensionElements/happySequence` | Skipped: marks the "happy path"; every flow of the sample has it set, so its meaning for path simulation is unverified. |
+| `activityExtension@transactionalBehavior` | Skipped: server transaction setting. `@conditional` and `conditionScript` are read (`TwxActivityCondition`). |
+| Event `extensionElements/default` | Read as `defaultFlowId` (BPD events write their default flow here, not as an attribute). |
+| Event `extensionElements/correlationParameterId` | Read into `TwxMessageDefinition.correlationParameterId`. |
+| Classic BPD `flowObject/component` loop fields, `flowObject/assignment`, `component/EventAction` | Skipped: the BPMN2 model holds the same (pre/post assignments verified equal); the loop fields wait for verification (see Loops). |
 | Classic service model (`item`, `link`, `TWComponent`, `jsonData`) | Skipped except `item/layoutData`, `startPoint/layoutData` (positions) and `item/processPrePosts` (pre/post scripts): the rest repeats the BPMN2 model. |
 
 ## a. What moves to twx-kit and what stays in Lanescope
@@ -204,6 +212,11 @@ Not read by Lanescope today (or read only in part). Element names are local name
 | `TwxEventNode.endStateId` | Service `endEvent/extensionElements/endStateId` | Not read |
 | `TwxMappedValue.mappingMode`, `counterpart` | `dataInputAssociation` / `dataOutputAssociation` `assignment/extensionElements/mappingMode`, `assignment/to` / `from` | Used, not kept |
 | `TwxUnsupportedMapping.raw`, `TwxUnknownNode.raw`, `TwxEventDefinition` `unknown` | The source element | Dropped with a warning |
+| `TwxPrePost.preAssignments` / `postAssignments` (`TwxAssignment`: `target`, `value`) | BPD activity `extensionElements/preAssignment` / `postAssignment`, each with `from` (the target) and `to` (the value); classic `flowObject/assignment` (`assignTime` 1 pre, 2 post) | Not read |
+| `TwxActivityCondition` (`enabled`, `script`) | `activityExtension@conditional`, `conditionScript` | Not read |
+| `TwxMappedValue.valueType` | `assignment/to@evaluatesToTypeRef` (message event output mappings) | Not read |
+| `TwxMessageDefinition.correlationParameterId` | Event `extensionElements/correlationParameterId` | Not read |
+| `TwxEnvironmentVariable.environmentValues` | `envVar/envVarDefault` (`envTypeId`, `value`) | Not read |
 | `TwxLoop` on calls, tasks, script tasks, sub-processes | `standardLoopCharacteristics` / `multiInstanceLoopCharacteristics` (BPMN 2.0 names; not seen in 8.6.6 exports) | Known, skipped silently |
 | `TwxIssue.element`, code `unknown-child` | Any child not read and not on the skip list | Silently dropped |
 | `TwxService.serviceType` for 9, 11, 13 | `process/processType` | Shown as a kind only |
@@ -214,7 +227,7 @@ Not read by Lanescope today (or read only in part). Element names are local name
 
 | BAW version | TWX checked | Notes |
 | --- | --- | --- |
-| 8.6.6 (`buildVersion="8.6.6"`) | Yes: every reader form above was seen in 8.6.6 exports | BPDs carry two models (escaped `bpmn2Data` and the classic `BusinessProcessDiagram`); services carry real BPMN2 elements (`bpmn2Model`, or `coachflow` for client-side human services) plus the classic `item` / `link` model. |
+| 8.6.6 (`buildVersion="8.6.6"`, fix packs 0 and 23020) | Yes: every reader form above was seen in 8.6.6 exports, including the maintainer's synthetic sample (fix pack 23020) | BPDs carry two models (escaped `bpmn2Data` and the classic `BusinessProcessDiagram`); services carry real BPMN2 elements (`bpmn2Model`, or `coachflow` for client-side human services) plus the classic `item` / `link` model. |
 | Other versions | Not checked | Add a row per version with the differences found. A reader records the version (`TwxFormat`) and reports forms it does not know as `unknown`, so a new version degrades instead of failing. |
 
 Known differences between versions: none recorded yet.
@@ -229,8 +242,11 @@ Decided by the maintainer on the open questions of the first proposal.
 4. **`notMapped` entries come from a separate helper** that joins a call with the callee's signature. The reader stays one object at a time.
 5. **Classic and BPMN2 parameter and variable lists are merged by id**; the classic model wins for `seq` and defaults; a mismatch is a `TwxIssue`. Ids agree almost everywhere in 8.6.6 exports, and the classic model holds what BPMN2 lacks.
 6. **Script text is kept exactly as parsed**; consumers convert line ends. Raw means raw.
-7. **UCA triggers stay `unknown` with the raw `schedType`** until checked. The maintainer prepares a synthetic sample app on a local BAW server with a message-started and a time-started UCA.
-8. **Pre- and post-assignments need a sample with non-empty scripts** before tw-mock relies on them: on a BPD activity and on a service step, in the same synthetic sample. The sample should also hold looping and multi-instance activities (see Loops).
+7. **UCA triggers stay `unknown` with the raw `schedType`** until checked. **Still unverified:** the maintainer's sample export holds no UCA object. Its message event refers to one (`ucaMessageEventDefinition/attachedUCA`, an app object "4.…"), but neither `objects/4.*` nor `package.xml` has it. The classic model names it too (`component/EventAction/EventActionImplementation`: `attachedUcaId`, `ucaId`, `triggeringMechanism`). No mapping from `schedType` / `freqType` to `message` / `scheduled` is proposed until a sample with both kinds of UCA is exported.
+8. **Pre- and post-assignments need a sample** before tw-mock relies on them.
+   - **BPD activities: verified** on the sample. They are not scripts but lists of assignments: `extensionElements/preAssignment` and `postAssignment`, each with `from` and `to` (`@xsi:type` tFormalExpression). BAW writes the **target in `from` and the value in `to`**, in both models; the model names them `target` and `value`. The classic `flowObject/assignment` (`assignTime` 1 = pre, 2 = post, `from`, `to`) held exactly the same text. **Source:** the BPMN2 elements, as for every other node field; the classic assignments only when BPMN2 has none; a difference between the two is a `TwxIssue`. Only one pre- and one post-assignment, both with a literal value, were seen: several assignments on one activity, and an expression value, are unverified.
+   - **Service steps: unverified.** The sample has no service flow; in the other local exports every `preAssignmentScript` / `postAssignmentScript` is empty, and one classic `processPrePosts` held a script.
+   - Loops: unverified (see Loops).
 9. **Participants, inline user tasks and coach views are `unknown`** in the first reader. tw-mock stubs user tasks by their declared outputs.
 10. **Toolkit objects are read later, opt-in.** Toolkit services are stubbed until then.
 11. **Raw XML of unknown objects is kept only on request.** Coach views and managed assets can be large.
@@ -259,7 +275,21 @@ A throw-away spike (not in the repository) filled a `TwxService` by hand from th
 | A nested call was stubbed; the synthetic call has no mappings, so mappings, literals and `notMapped` were not exercised. | Next spike or the synthetic sample. |
 | Scripts use `tw.local`, `tw.object`, `log`; `tw.system`, `tw.epv`, `tw.env` were not exercised but have their data in the model (`TwxEpv`, `TwxEnvironmentVariableSet`). | tw-mock. |
 
+A second run used the maintainer's synthetic sample export (kept locally, never committed). Its BPD ran Start → inline user task (stubbed; pre- and post-assignment applied) → script task → UCA message event (stubbed message; its two output mappings written to `tw.local`) → timer → End. `tw.epv` and `tw.env` were built from the EPV and the environment variable set. The sample has no gateway (the synthetic export covers that), no service flow, no business object, no UCA object, and no call mappings, so `literal` and `notMapped` mappings were not seen. Findings:
+
+| Finding | Where it belongs |
+| --- | --- |
+| BPD pre/post assignments are `target = value` pairs, written reversed (`from` = target). | Type: `TwxAssignment` (`target`, `value`), `preAssignments` / `postAssignments`. |
+| `activityExtension@conditional` decides whether the condition applies; a condition script can be present while disabled. | Type: `TwxActivityCondition` (`enabled`, `script`). |
+| A BPD event's default flow is `extensionElements/default`, not an attribute. | Reader rule; `defaultFlowId` JSDoc says so. |
+| Message event output mappings carry the target's type (`evaluatesToTypeRef`) and the event names its correlation parameter. | Type: `TwxMappedValue.valueType`, `TwxMessageDefinition.correlationParameterId`. |
+| An EPV's `defaultValue` is literal text read by its type (a string without quotes), not JavaScript: evaluating it as an expression fails. | Type JSDoc; converting by type is a reader helper or tw-mock. |
+| An environment variable's values are per environment type (`envVarDefault`), with an empty `defaultValue`. Which environment a test runs in is tw-mock's choice. | Type: `TwxEnvironmentVariable.environmentValues`; choosing is tw-mock's job. |
+| EPV variable types are toolkit references ("<prefix>/12.…", System Data String). | Covered by `TwxRef.toolkitPrefix` and the type helper. |
+| Scripts use `tw.system.process.instanceId` and `.name`. | tw-mock (stub of `tw.system`). |
+| The EPV is not linked to the BPD (no `epvProcessLinks`) and no script uses `tw.epv` or `tw.env`. | tw-mock should offer every EPV and environment variable, not only linked ones. |
+
 ## f. Next steps
 
-- **Sample export (maintainer):** a synthetic app with message- and time-started UCAs, non-empty pre/post assignments on a BPD activity and a service step, and looping and multi-instance activities, to verify decisions 7 and 8 and the loop form.
+- **Second sample export (maintainer):** the first sample verified BPD pre/post assignments. Still needed: the UCA objects themselves (one message-started, one time-started), a service flow with non-empty pre/post scripts, a gateway with conditions, a call with mapped, literal and unmapped parameters, a BPD activity with several pre-assignments (one an expression), and a standard loop and a sequential and a parallel multi-instance activity.
 - **Prompt 26 and later: the real move.** `git mv` the files of section a (history kept), split the readers, make Lanescope import `twx-kit` by package name only, keep every Lanescope test green (805 locally today) and the `.vsix` contents unchanged apart from the bundle.

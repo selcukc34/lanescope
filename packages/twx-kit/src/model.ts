@@ -258,13 +258,13 @@ export type TwxScriptKind =
   | 'server'
   /** Script task of a client-side human service (runs in the browser). */
   | 'clientSide'
-  /** Runs before a step (extensionElements/preAssignmentScript, classic processPrePosts). */
+  /** Service steps: runs before the step (extensionElements/preAssignmentScript, classic processPrePosts). */
   | 'preAssignment'
-  /** Runs after a step (extensionElements/postAssignmentScript, classic processPrePosts). */
+  /** Service steps: runs after the step (extensionElements/postAssignmentScript, classic processPrePosts). */
   | 'postAssignment'
   /** Condition of a sequence flow (conditionExpression), evaluated by its gateway. */
   | 'flowCondition'
-  /** Condition of a BPD activity (activityExtension/conditionScript). */
+  /** Condition of a BPD activity (activityExtension/conditionScript; see TwxActivityCondition). */
   | 'activityCondition'
   /** Script of a UCA message event (ucaMessageEventDefinition/script). */
   | 'messageEvent'
@@ -300,6 +300,8 @@ export interface TwxMappedValue {
   mappingMode?: string;
   /** The other side as written, e.g. "tw.inputs.amount"; names the parameter when the callee is not known. */
   counterpart?: string;
+  /** evaluatesToTypeRef of the value side, when written: the type the expression yields. */
+  valueType?: TwxRef;
 }
 
 /**
@@ -393,7 +395,10 @@ export interface TwxNodeBase extends TwxNamed {
   parentId?: string;
   /** Lane of a BPD node (top-level, or of its sub-process diagram). */
   laneId?: string;
-  /** The `default` attribute: the flow taken when no condition holds. */
+  /**
+   * The default flow: the `default` attribute (gateways, activities) or
+   * extensionElements/default (BPD events).
+   */
   defaultFlowId?: string;
   diagram?: TwxNodeDiagram;
 }
@@ -416,10 +421,41 @@ export type TwxNode =
   | TwxSubProcessNode
   | TwxUnknownNode;
 
-/** Pre- and post-assignment scripts of a step. */
+/**
+ * What runs before and after a step. Services write a script
+ * (pre/postAssignmentScript); BPD activities write a list of assignments
+ * (extensionElements/preAssignment and postAssignment; the classic
+ * flowObject/assignment holds the same, assignTime 1 = pre, 2 = post).
+ */
 export interface TwxPrePost {
+  /** Service steps: the pre-assignment script. */
   preAssignment?: TwxScript;
+  /** Service steps: the post-assignment script. */
   postAssignment?: TwxScript;
+  /** BPD activities: assignments made before the activity, in order. */
+  preAssignments?: TwxAssignment[];
+  /** BPD activities: assignments made after the activity, in order. */
+  postAssignments?: TwxAssignment[];
+}
+
+/**
+ * One BPD pre- or post-assignment: `target = value`, both JavaScript as
+ * written. BAW 8.6.6 writes the target in <from> and the value in <to>, in
+ * the BPMN2 and the classic model alike; the reader swaps them.
+ */
+export interface TwxAssignment {
+  /** The variable assigned, e.g. "tw.local.status" (written in <from>). */
+  target: string;
+  /** The expression assigned (written in <to>). */
+  value: string;
+}
+
+/** activityExtension: a BPD activity that runs only when its condition holds. */
+export interface TwxActivityCondition {
+  /** activityExtension@conditional: false means the activity always runs (the script, if any, is kept but not used). */
+  enabled: boolean;
+  /** conditionScript; undefined when empty. */
+  script?: TwxScript;
 }
 
 /** Activities that can repeat: calls, tasks, script tasks and sub-processes. */
@@ -537,6 +573,8 @@ export interface TwxMessageDefinition {
   eventId?: string;
   consumeMessage?: boolean;
   durableSubscription?: boolean;
+  /** The event's extensionElements/correlationParameterId: the UCA output that correlates the message. */
+  correlationParameterId?: string;
   /** The event's script (correlation and output mapping), when not empty. */
   script?: TwxScript;
 }
@@ -551,8 +589,8 @@ export interface TwxScriptNode extends TwxNodeBase, TwxPrePost, TwxLoopable {
   kind: 'script';
   /** Undefined when the task has no script text. */
   script?: TwxScript;
-  /** BPD: activityExtension/conditionScript. */
-  condition?: TwxScript;
+  /** BPD: activityExtension. */
+  condition?: TwxActivityCondition;
 }
 
 /**
@@ -571,8 +609,8 @@ export interface TwxCallNode extends TwxNodeBase, TwxPrePost, TwxLoopable {
   mappings: TwxMappings;
   /** User tasks: extensionElements/userTaskSettings. */
   userTask?: TwxUserTaskSettings;
-  /** BPD: activityExtension/conditionScript. */
-  condition?: TwxScript;
+  /** BPD: activityExtension. */
+  condition?: TwxActivityCondition;
 }
 
 /** userTaskSettings, values as written. */
@@ -582,7 +620,7 @@ export interface TwxUserTaskSettings {
   /** activityPriority/priority, e.g. "Normal". */
   priority?: string;
   /** activityDueDate: its type (e.g. "TimeCalculation"), the value and the unit. */
-  dueDate?: { type?: string; value?: string; unit?: string };
+  dueDate?: { type?: string; value?: string; unit?: string; timeOfDay?: string };
   /** Task subject; may hold a <#= … #> expression. */
   subject?: string;
 }
@@ -590,7 +628,7 @@ export interface TwxUserTaskSettings {
 /** A BPMN2 task other than a call or a script (userTask, serviceTask, sendTask, ...). */
 export interface TwxTaskNode extends TwxNodeBase, TwxLoopable {
   kind: 'task';
-  condition?: TwxScript;
+  condition?: TwxActivityCondition;
 }
 
 /** A service step that calls an operation of an external service (REST, Web service). */
@@ -652,7 +690,7 @@ export interface TwxSubProcessNode extends TwxNodeBase, TwxLoopable {
    * export has none. The nodes inside name these lanes in laneId.
    */
   lanes?: TwxLaneDiagram;
-  condition?: TwxScript;
+  condition?: TwxActivityCondition;
 }
 
 /** A node of a form the model does not know; nothing of it is lost. */
@@ -761,7 +799,7 @@ export interface TwxEpvVariable {
   name: string;
   /** variableTypeRef. */
   type?: TwxRef;
-  /** defaultValue as written. */
+  /** defaultValue as written: literal text read by the variable's type (not JavaScript, unlike TwxVariable.defaultValue). */
   defaultValue?: string;
   seq?: number;
 }
@@ -778,11 +816,21 @@ export interface TwxEnvironmentVariable {
   id: string;
   /** envVar@name: the name scripts use (tw.env.<name>). */
   name: string;
-  /** defaultValue as written. */
+  /** defaultValue as written: literal text, not JavaScript; often empty when environmentValues are set. */
   defaultValue?: string;
   /** envVarTypeId as written. */
   typeId?: string;
+  /** envVarDefault: the value per environment type (development, test, ...). */
+  environmentValues?: TwxEnvironmentValue[];
   documentation?: HtmlFragment;
+}
+
+/** environmentVariableSet/envVar/envVarDefault. */
+export interface TwxEnvironmentValue {
+  /** envTypeId as written: which environment the value is for. */
+  environmentTypeId: string;
+  /** value as written: literal text. */
+  value?: string;
 }
 
 /** An undercover agent (objects/4.*.xml). A test stubs it; it never runs. */
