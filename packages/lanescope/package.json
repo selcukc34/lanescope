@@ -1,0 +1,179 @@
+{
+  "name": "lanescope",
+  "displayName": "Lanescope",
+  "description": "Read-only BPMN viewer for IBM Business Automation Workflow (.twx) and IBM Bob (.bpmn) process files.",
+  "keywords": [
+    "bpmn",
+    "baw",
+    "ibm baw",
+    "twx",
+    "bob",
+    "business automation workflow",
+    "process viewer"
+  ],
+  "version": "0.5.0",
+  "preview": true,
+  "publisher": "selcukc",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/lanescope"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "license": "Apache-2.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1E5A52",
+    "theme": "dark"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "lanescope.processViewer",
+        "displayName": "Lanescope",
+        "selector": [
+          {
+            "filenamePattern": "*.bpmn"
+          },
+          {
+            "filenamePattern": "*.zip"
+          },
+          {
+            "filenamePattern": "*.twx"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "configuration": {
+      "title": "Lanescope",
+      "properties": {
+        "lanescope.showScripts": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the code of script tasks in the details panel. When off, script text is not sent to the diagram view at all."
+        },
+        "lanescope.trace.autoDetectDescription": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Check a diagram against `<name>-description.md` or `<name>.md` when it is next to the opened file. The Trace tab lists the result; nothing is written."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "lanescope.open",
+        "title": "Lanescope: Open"
+      },
+      {
+        "command": "lanescope.export",
+        "title": "Lanescope: Export Diagram…"
+      },
+      {
+        "command": "lanescope.compare",
+        "title": "Lanescope: Compare With…"
+      },
+      {
+        "command": "lanescope.clearComparison",
+        "title": "Lanescope: Clear Comparison"
+      },
+      {
+        "command": "lanescope.checkDescription",
+        "title": "Lanescope: Check Against Description…"
+      },
+      {
+        "command": "lanescope.clearDescription",
+        "title": "Lanescope: Clear Description Check"
+      },
+      {
+        "command": "lanescope.newDescription",
+        "title": "Lanescope: New or Open Process Description"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "lanescope.open",
+          "when": "resourceExtname == .zip || resourceExtname == .bpmn || resourceExtname == .twx",
+          "group": "navigation@99"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "lanescope.open"
+        },
+        {
+          "command": "lanescope.export",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.compare",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.clearComparison",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.checkDescription",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.clearDescription",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.newDescription",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "lanescope.compare",
+          "when": "activeCustomEditorId == lanescope.processViewer",
+          "group": "1_lanescope@1"
+        },
+        {
+          "command": "lanescope.checkDescription",
+          "when": "activeCustomEditorId == lanescope.processViewer",
+          "group": "1_lanescope@2"
+        },
+        {
+          "command": "lanescope.newDescription",
+          "when": "activeCustomEditorId == lanescope.processViewer",
+          "group": "1_lanescope@3"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "npm run typecheck && node esbuild.mjs",
+    "build:prod": "npm run typecheck && node esbuild.mjs --production",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p . --noEmit && tsc -p webview --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "f5:prepare": "node scripts/f5-prepare.mjs",
+    "vscode:prepublish": "npm run build:prod",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/selcukc34/lanescope/blob/main/packages/lanescope --baseImagesUrl https://github.com/selcukc34/lanescope/raw/main/packages/lanescope"
+  },
+  "dependencies": {
+    "bpmn-js": "18.31.1",
+    "bpmn-moddle": "^10.3.1",
+    "elkjs": "^0.12.1",
+    "fast-xml-parser": "^5.12.1",
+    "jszip": "^3.10.2"
+  }
+}

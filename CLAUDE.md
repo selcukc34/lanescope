@@ -1,68 +1,48 @@
 # CLAUDE.md
 
-Standing rules for working on **Lanescope** (`lanescope`), a read-only VS Code extension that renders IBM BAW processes as BPMN diagrams inside IBM Bob (a VS Code based IDE). Not affiliated with IBM: keep IBM names out of the extension's title and branding.
+Standing rules for the whole **lanescope** repository (public: github.com/selcukc34/lanescope). Rules for one package are in that package's `CLAUDE.md`. Not affiliated with IBM: keep IBM names out of package titles and branding.
 
 ## Language
 
 All code, comments, UI text, commit messages and docs are written in English.
 
-## Read-only
+## Monorepo
 
-- The extension is strictly read-only. It never modifies, writes, or deploys `.bpmn`, `.xsd`, `.zip` or `.twx` files.
-- Exports (images, reports, etc.) go to **new** files only and never overwrite an input.
+npm workspaces; one `package-lock.json` and the dev dependencies at the root, runtime dependencies in each package.
 
-## Inputs
+| Package | Status | What it is | Rules |
+| --- | --- | --- | --- |
+| `packages/lanescope` | released (Open VSX `selcukc.lanescope`) | Read-only VS Code extension that renders IBM BAW processes as BPMN diagrams | [packages/lanescope/CLAUDE.md](packages/lanescope/CLAUDE.md) |
+| `packages/twx-kit` | planned | | |
+| `packages/tw-mock` | planned | | |
 
-1. Bob output: a single `.bpmn` file, or a `.zip` containing one `.bpmn` and its `.xsd`.
-2. IBM BAW `.twx` exports.
+- Packages import each other **by package name only** (e.g. `'twx-kit'`), never by a relative path out of their folder or a `packages/...` path. `scripts/check-package-boundaries.mjs` enforces this.
+- Root commands run everything: `npm run lint` (ESLint, boundary check, tracked-file guard), `npm run typecheck`, `npm test` (every package and the repository script tests), `npm run build`, `npm run package`. CI uses the same commands.
+- Tags `vX.Y.Z` are Lanescope releases (version in `packages/lanescope/package.json`).
 
-## Architecture
+## Private files: local/
 
-| Path | Responsibility |
+All private files and all test or tool output live under `local/` at the repository root. `.gitignore` excludes it; nothing under it is ever committed.
+
+| Folder | Holds |
 | --- | --- |
-| `src/input/` | File and zip readers |
-| `src/model/` | Shared intermediate model |
-| `src/bpmn/` | BPMN reading and layout |
-| `src/xsd/` | XSD handling |
-| `src/twx/` | TWX import |
-| `src/validate/` | Validation |
-| `src/diff/` | Version comparison |
-| `src/trace/` | Description traceability check |
-| `src/search/` | Keyword search index and query |
-| `src/views/` | Custom editor |
-| `webview/` | bpmn-js UI |
+| `local/fixtures/` | Real BAW `.twx` exports (names in `packages/lanescope/test/localFixtures.ts`) |
+| `local/f5/` | Copies for manual (F5) testing, made by `npm run f5:prepare` |
+| `local/output/<package>/` | Everything tests and tools write |
+| `local/notes/` | Personal notes |
 
-Parsing, model, layout, validation, comparison, trace and search code (`src/input`, `src/model`, `src/bpmn`, `src/xsd`, `src/twx`, `src/validate`, `src/diff`, `src/trace`, `src/search`) must **not** import the `vscode` module, so it is unit-testable in plain Node. ESLint enforces this.
+- BAW exports never go to the repository: they may contain customer data and IBM toolkit content. Never commit a `.twx` file, an output derived from one, or customer names, endpoints, user names or personal paths.
+- Tests write only to `local/output/<package>/` or the OS temp folder, never into `test/` or a fixture folder.
+- Committed fixtures are hand-written synthetic data only (under `packages/*/test/fixtures/synthetic/`, or built in memory). Never copy from a real export or an IBM toolkit.
 
-## Libraries
+## Guards
 
-Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only). **Ask before adding any other runtime dependency.**
-
-## Webview
-
-- Strict Content Security Policy.
-- Only bundled local scripts (`dist/webview/`); no CDN, no inline scripts.
-- No network requests.
-
-## Build
-
-`node esbuild.mjs` produces two bundles:
-- `dist/extension.js`: extension host (platform `node`, format `cjs`, `vscode` external).
-- `dist/webview/main.js`: webview UI (platform `browser`, format `iife`).
-
-## Tests
-
-- vitest. Tests live in `test/**/*.test.ts`, fixtures in `test/fixtures/`.
-- TWX readers are covered in CI by the in-memory synthetic export in `test/syntheticTwx.ts`. Write its XML by hand; never copy from a real export or an IBM toolkit.
-- Tests against real BAW exports take their paths from `test/localFixtures.ts` and are skipped (`describe.skipIf` / `it.skipIf`) when the file is not in `test/fixtures/local/`.
-- Run `npm test` and `npm run build` before finishing any task.
-
-## Fixtures
-
-BAW exports never go to the repo: `.twx` files may contain customer data and IBM toolkit content. They live on the developer machine in `test/fixtures/local/`, which `.gitignore` excludes. Never commit a `.twx` file, an output derived from one, or customer names, endpoints, user names or personal paths.
+- `scripts/check-tracked-files.mjs` fails when git tracks a `.twx`, anything under `local/`, an old `test/fixtures/local|twx/` path, keys or certificates, `.env*` (but `.env.example`), `.npmrc`, a `.zip` outside `packages/*/test/fixtures/synthetic/`, a stray `*-description.md` or a file over 1 MB (screenshots in `media/screenshots/` excepted).
+- CI runs gitleaks on every push and pull request.
+- `media/screenshots/` stays at the root: the published README loads the images from `raw.githubusercontent.com/.../main/media/screenshots/`.
 
 ## Git
 
 - Stage files by name (`git add <path> ...`). Never use `git add -A`, `git add .` or `git commit -a`. Run `git status` before every commit and make sure only intended files are staged; never commit F5 leftovers or generated test files.
-- Manual (F5) testing uses copies under `test/fixtures/local/f5/` only (`npm run f5:prepare` makes them). Never create or modify files under committed fixture folders during manual tests. F5 instructions in reports must point to `test/fixtures/local/f5/` paths.
-- Never commit anything derived from `test/fixtures/local/`.
+- Manual (F5) testing: open the repository root, press F5, use copies under `local/f5/` only (`npm run f5:prepare`). Never create or modify files under committed fixture folders during manual tests. F5 instructions in reports must point to `local/f5/` paths.
+- Never commit anything derived from `local/`.

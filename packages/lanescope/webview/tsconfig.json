@@ -1,0 +1,11 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": [".", "../test/webview/panel.test.ts"],
+  // Kept as before the monorepo move, when this file extended ../tsconfig.json
+  // and inherited its exclude: panel.test.ts is not type-checked yet.
+  "exclude": ["../test/webview/panel.test.ts"]
+}

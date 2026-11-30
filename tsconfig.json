@@ -1,22 +1,9 @@
 {
+  // Type-checks the repository's own TypeScript (script tests, root configs).
+  // Each package has its own tsconfig.json.
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "lib": ["ES2022"],
-    "types": ["node", "vscode"],
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "isolatedModules": true,
-    "resolveJsonModule": true
+    "types": ["node"]
   },
-  "include": ["src", "test"],
-  // Needs the DOM types: checked with the webview (webview/tsconfig.json).
-  "exclude": ["test/webview/panel.test.ts"]
+  "include": ["scripts", "vitest.config.ts"]
 }
