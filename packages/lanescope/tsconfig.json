@@ -3,7 +3,7 @@
   "compilerOptions": {
     "types": ["node", "vscode"]
   },
-  "include": ["src", "test"],
+  "include": ["src", "test", "scripts"],
   // Needs the DOM types: checked with the webview (webview/tsconfig.json).
   "exclude": ["test/webview/panel.test.ts"]
 }

@@ -5,13 +5,14 @@
 // (./calleeDiagrams). Of the packed toolkits only package.xml is read, and
 // only to name the coach views that controls use.
 
-import { DoctypeError, doctypeOpenErrorMessage, doctypeSkippedWarning, hasDoctype } from '../input/xmlGuard';
+import { DoctypeError, hasDoctype } from 'twx-kit/xml-guard';
+import { doctypeOpenErrorMessage, doctypeSkippedWarning } from '../input/doctypeMessages';
 import type { ProcessPackage, Process } from '../model/model';
 import { readBpd } from './bpdReader';
 import { TwxCalleeDiagrams } from './calleeDiagrams';
-import { dependencyLabel, readPackageXml, type TwxPackageInfo } from './packageXml';
+import { readPackageXml, type PackageXmlDependency, type PackageXmlInfo } from 'twx-kit/package-xml';
 import { TwxResolver } from './resolver';
-import { readTwxFile, TwxReadError, type TwxArchive, type TwxLimits } from './twxReader';
+import { readTwxFile, TwxReadError, type TwxArchiveFiles, type TwxLimits } from 'twx-kit/archive';
 
 /** Reads a .twx file from disk into the shared model. */
 export async function readTwxPackage(filePath: string, limits: Partial<TwxLimits> = {}): Promise<ProcessPackage> {
@@ -19,9 +20,9 @@ export async function readTwxPackage(filePath: string, limits: Partial<TwxLimits
 }
 
 /** Maps an archive read by readTwxArchive/readTwxFile onto the shared model. */
-export async function twxToProcessPackage(archive: TwxArchive): Promise<ProcessPackage> {
+export async function twxToProcessPackage(archive: TwxArchiveFiles): Promise<ProcessPackage> {
   const warnings = [...archive.warnings];
-  let info: TwxPackageInfo | undefined;
+  let info: PackageXmlInfo | undefined;
   if (archive.packageXml !== undefined) {
     try {
       info = readPackageXml(archive.packageXml);
@@ -100,4 +101,10 @@ export async function twxToProcessPackage(archive: TwxArchive): Promise<ProcessP
     warnings,
     calleeDiagrams: new TwxCalleeDiagrams(resolver),
   };
+}
+
+/** A toolkit dependency as the viewer shows it, e.g. "System Data 8.6.0.0". */
+export function dependencyLabel(d: PackageXmlDependency): string {
+  const name = d.name ?? d.shortName ?? d.projectId ?? d.prefix ?? 'Unknown toolkit';
+  return d.snapshotName ? `${name} ${d.snapshotName}` : name;
 }

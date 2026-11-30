@@ -1,6 +1,24 @@
 # twx-kit design
 
-Status: **proposal, decisions recorded** (section e). This note goes with the first change to `packages/twx-kit`, which adds the raw model types (`src/model.ts`) and nothing else. No code has moved yet; Lanescope does not use the package.
+Status: **in progress**. The raw model types are designed (decisions in section e) and the archive infrastructure has moved from Lanescope; the readers into the raw model are next.
+
+## Status
+
+**Moved** (git history kept), and used by Lanescope through the package name:
+
+| From `packages/lanescope/` | To `packages/twx-kit/` | Import |
+| --- | --- | --- |
+| `src/input/zip.ts` | `src/zip.ts` | `twx-kit/zip` |
+| `src/input/xmlGuard.ts` (the guard: `hasDoctype`, `assertNoDoctype`, `DoctypeError`) | `src/xmlGuard.ts` | `twx-kit/xml-guard` |
+| `src/twx/xml.ts` (`XmlElement` is now an alias of `TwxRawElement`) | `src/xml.ts` | `twx-kit/xml` |
+| `src/model/plainText.ts` | `src/plainText.ts` | `twx-kit/text` |
+| `src/twx/text.ts` | `src/text.ts` | `twx-kit/text` |
+| `src/twx/twxReader.ts` (`TwxArchive` renamed `TwxArchiveFiles`) | `src/twxReader.ts` | `twx-kit/archive` |
+| `src/twx/packageXml.ts` (`TwxPackageInfo`, `TwxProject`, `TwxDependency` renamed `PackageXmlInfo`, `PackageXmlProject`, `PackageXmlDependency`) | `src/packageXml.ts` | `twx-kit/package-xml` |
+
+The renames keep the reader's file view apart from the raw model's `TwxArchive` and `TwxPackageInfo`, which have other shapes; the readers will produce the raw model in the next step. **Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`) and `dependencyLabel` (in `src/twx/twxImport.ts`), which are display text.
+
+**Next** (not moved yet): `resolver.ts`, `activities.ts`, the reading parts of `bpdReader.ts`, `serviceReader.ts` and `diagram.ts`, and the synthetic export `test/syntheticTwx.ts`. The synthetic export stays in Lanescope for now: no twx-kit test needs it yet. When the readers move, it moves to twx-kit as `src/testing/syntheticTwx.ts` behind a subpath export `twx-kit/testing`, and Lanescope's tests import it by that name (a relative import of another package's test file is not allowed). It is plain runtime code that uses `jszip`, already a twx-kit dependency, so no build or test-only package is needed; `twxImport.ts` then becomes the converter from the raw model to Lanescope's `ProcessPackage`. A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) must stay identical across each step.
 
 ## Purpose
 
@@ -308,7 +326,7 @@ Also accepted: one `TwxNode` union for BPDs and services (principle 6).
 
 ## Build and publish
 
-For now `package.json` is `"private": true` and `"exports"` points at `src/index.ts`: inside the workspace, esbuild (Lanescope's bundle) and vitest read TypeScript directly, so no build step is needed. Before twx-kit is used outside this repository, a later change adds a build (ESM and type declarations in `dist/`), `"exports"` with `types` and `import` conditions, `"files"`, and a publish workflow, and removes `"private"`.
+For now `package.json` is `"private": true` and every `"exports"` entry (`.` and the subpaths above) points at a TypeScript file under `src/`: inside the workspace, esbuild (which bundles twx-kit into Lanescope's `dist/extension.js`), TypeScript and vitest read TypeScript directly, so no build step is needed. The runtime dependencies `jszip` and `fast-xml-parser` are declared with the same ranges as in Lanescope, which still uses them directly. Before twx-kit is used outside this repository, a later change adds a build (ESM and type declarations in `dist/`), `"exports"` with `types` and `import` conditions, `"files"`, and a publish workflow, and removes `"private"`.
 
 ## Spike: a runner on the raw model
 

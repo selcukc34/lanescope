@@ -16,7 +16,8 @@
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
     "package": "npm run package -w lanescope",
-    "f5:prepare": "npm run f5:prepare -w lanescope"
+    "f5:prepare": "npm run f5:prepare -w lanescope",
+    "golden": "npm run golden -w lanescope --"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

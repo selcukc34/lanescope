@@ -12,11 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { layoutProcess, MAX_DIAGRAM_FLOWS, MAX_DIAGRAM_NODES } from '../../src/bpmn/layout';
 import { createRouteBudget, routeBetweenPorts } from '../../src/bpmn/orthogonalRouter';
 import { readBpmnZip, DEFAULT_LIMITS } from '../../src/input/bpmnInput';
-import { declaredEntryCount } from '../../src/input/zip';
+import { declaredEntryCount } from 'twx-kit/zip';
 import type { Flow, FlowNode, Process, ProcessPackage } from '../../src/model/model';
-import { htmlToPlainText } from '../../src/model/plainText';
 import { childCounts, subProcessDiagram } from '../../src/model/subProcess';
-import { readTwxArchive } from '../../src/twx/twxReader';
+import { readTwxArchive } from 'twx-kit/archive';
 import type { HostMessage } from '../../src/views/protocol';
 import { ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { craftedBpmn, craftedTwx, patchEntry, zeros, zipOf } from './crafted';
@@ -341,28 +340,6 @@ describe('large and cyclic processes', () => {
     const nodes = [0, 1, 2].map((i) => ({ ...node(i, false), parentId: `n${(i + 1) % 3}` }));
     const value = await layoutProcess({ id: 'loop', name: 'Loop', documentation: '', nodes, flows: [], lanes: [] });
     expect(value.hiddenNodeIds.size).toBe(3);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Rich text conversion
-
-describe('htmlToPlainText runs in linear time on hostile input', () => {
-  const SIZE = 2 * MB;
-  it.each([
-    ['unclosed script tags', '<script>'],
-    ['closed script blocks', '<script>a</script>b'],
-    ['tags without ">"', '<a'],
-    ['unclosed quotes', '<a "'],
-    ['unclosed declarations', '<!x'],
-    ['unclosed comments', '<!--'],
-    ['entity-like runs', '&aaaaaaaaaaaaaaaaaaaa'],
-    ['list items without ">"', '<li'],
-  ])('%s', (_name, unit) => {
-    const input = `<p>x</p>${unit.repeat(Math.ceil(SIZE / unit.length))}`;
-    const start = performance.now();
-    htmlToPlainText(input);
-    expect(performance.now() - start).toBeLessThan(2_000);
   });
 });
 

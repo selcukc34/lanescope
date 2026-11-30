@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { readBpmnZip, type BpmnPackageInput } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import { readTwxArchive } from '../../src/twx/twxReader';
+import { readTwxArchive } from 'twx-kit/archive';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import { BPD_ID, craftedBpmn, craftedTwx, craftedXsd, zipOf } from './crafted';
 

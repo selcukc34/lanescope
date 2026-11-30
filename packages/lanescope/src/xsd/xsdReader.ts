@@ -3,7 +3,7 @@
 // complexContent extension, attributes and annotation/documentation.
 
 import { XMLParser } from 'fast-xml-parser';
-import { assertNoDoctype } from '../input/xmlGuard';
+import { assertNoDoctype } from 'twx-kit/xml-guard';
 import type { DataField, DataType } from '../model/model';
 
 type XsdNode = Record<string, unknown>;

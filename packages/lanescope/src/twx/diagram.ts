@@ -5,7 +5,7 @@
 
 import { XmlIdMap } from '../model/ids';
 import type { Bounds, Flow, PortLocation, PortSide, Process } from '../model/model';
-import { attr, child, childText, type XmlElement } from './xml';
+import { attr, child, childText, type XmlElement } from 'twx-kit/xml';
 
 /** extensionElements/nodeVisualInfo x, y, width, height of a flow node. */
 export function nodeVisualInfo(el: XmlElement): Bounds | undefined {

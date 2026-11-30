@@ -14,11 +14,11 @@
 //   type references    "<dependency>/12.…", "/12.…", "12.…" and "itm.12.…"
 
 import type { CalleeInternals, DataField, DataType } from '../model/model';
-import { readPackageXml, type TwxPackageInfo } from './packageXml';
+import { readPackageXml, type PackageXmlInfo } from 'twx-kit/package-xml';
 import { readServiceInternals } from './serviceReader';
-import type { TwxLazySource } from './twxReader';
-import { attr, child, childText, children, parseXml, type XmlElement } from './xml';
-import { docText } from './text';
+import type { TwxLazySource } from 'twx-kit/archive';
+import { attr, child, childText, children, parseXml, type XmlElement } from 'twx-kit/xml';
+import { docText } from 'twx-kit/text';
 
 export interface CalleeParameter {
   /** processParameterId (2055.…) or bpdParameterId (2007.…). */
@@ -86,7 +86,7 @@ export class TwxResolver {
 
   constructor(
     private readonly objects: ReadonlyMap<string, string>,
-    private readonly pkg?: TwxPackageInfo,
+    private readonly pkg?: PackageXmlInfo,
     private readonly lazy?: TwxLazySource,
   ) {}
 

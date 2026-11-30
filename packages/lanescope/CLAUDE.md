@@ -16,11 +16,11 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 
 | Path | Responsibility |
 | --- | --- |
-| `src/input/` | File and zip readers |
+| `src/input/` | Bob file and zip readers, DOCTYPE messages (zip reading and the DOCTYPE guard are in twx-kit) |
 | `src/model/` | Shared intermediate model |
 | `src/bpmn/` | BPMN reading and layout |
 | `src/xsd/` | XSD handling |
-| `src/twx/` | TWX import |
+| `src/twx/` | TWX import (the archive, `package.xml`, XML tree and text helpers come from `twx-kit`) |
 | `src/validate/` | Validation |
 | `src/diff/` | Version comparison |
 | `src/trace/` | Description traceability check |
@@ -32,7 +32,7 @@ Parsing, model, layout, validation, comparison, trace and search code (`src/inpu
 
 ## Libraries
 
-Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only). **Ask before adding any other runtime dependency.**
+Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only), and the workspace package `twx-kit` (bundled into `dist/extension.js`, imported by package name only: `twx-kit` or `twx-kit/<subpath>`). **Ask before adding any other runtime dependency.**
 
 ## Webview
 
@@ -51,7 +51,8 @@ Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs
 ## Tests
 
 - vitest. Tests live in `test/**/*.test.ts`. Committed fixtures (Bob output) are in `test/fixtures/synthetic/bob/`; `test/paths.ts` names the folders.
-- TWX readers are covered in CI by the in-memory synthetic export in `test/syntheticTwx.ts`. Write its XML by hand; never copy from a real export or an IBM toolkit.
+- TWX readers are covered in CI by the in-memory synthetic export in `test/syntheticTwx.ts`. Write its XML by hand; never copy from a real export or an IBM toolkit. The archive, `package.xml`, zip, DOCTYPE and text helpers are tested in `packages/twx-kit/test/`.
 - Tests against real BAW exports take their paths from `test/localFixtures.ts` (files in `<repo root>/local/fixtures/`) and are skipped (`describe.skipIf` / `it.skipIf`) when the file is not there.
 - Tests write files only to `<repo root>/local/output/lanescope/` or the OS temp folder.
 - Run `npm test` and `npm run build` at the root before finishing any task.
+- Refactorings of the reading pipeline: `npm run golden -- before` first, `npm run golden -- after` when done; `diff -r` of the two folders under `local/output/lanescope/golden/` must be empty.

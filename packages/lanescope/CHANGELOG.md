@@ -5,6 +5,7 @@
 ### Internal
 
 - Repository restructured as a monorepo (the extension is in `packages/lanescope/`); no user-facing change.
+- TWX archive reading moved to the twx-kit package; no user-facing change.
 
 ## 0.5.0 — 2026-11-23
 

@@ -15,8 +15,9 @@ import type {
   ProcessPackage,
 } from '../model/model';
 import type { BpmnPackageInput } from '../input/bpmnInput';
-import { assertNoDoctype, DOCTYPE_MESSAGE, DoctypeError, doctypeOpenErrorMessage, doctypeSkippedWarning, hasDoctype } from '../input/xmlGuard';
-import { htmlToPlainText } from '../model/plainText';
+import { assertNoDoctype, DOCTYPE_MESSAGE, DoctypeError, hasDoctype } from 'twx-kit/xml-guard';
+import { doctypeOpenErrorMessage, doctypeSkippedWarning } from '../input/doctypeMessages';
+import { htmlToPlainText } from 'twx-kit/text';
 import { readXsd } from '../xsd/xsdReader';
 
 export const ICP_NAMESPACE = 'http://www.ibm.com/xmlns/prod/websphere/ibmbpm/pal/bpmnextension';

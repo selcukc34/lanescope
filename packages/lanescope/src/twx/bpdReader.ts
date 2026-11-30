@@ -42,9 +42,9 @@ import type {
 import { dataObjectVariable, ioParameters, NON_FLOW_ELEMENTS, parametersOf, readCallMappings, readScript } from './activities';
 import { nodeVisualInfo, readLinkPorts, withXmlIds } from './diagram';
 import type { TwxResolver } from './resolver';
-import { docText } from './text';
-import { DoctypeError } from '../input/xmlGuard';
-import { attr, child, childText, children, descendants, first, parseXml, textContent, type XmlElement } from './xml';
+import { docText } from 'twx-kit/text';
+import { DoctypeError } from 'twx-kit/xml-guard';
+import { attr, child, childText, children, descendants, first, parseXml, textContent, type XmlElement } from 'twx-kit/xml';
 
 export { portLocation } from './diagram';
 

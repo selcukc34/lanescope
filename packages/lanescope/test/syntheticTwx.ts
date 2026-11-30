@@ -23,7 +23,7 @@
 // Escalation, Reserve Items none (its nodes have no lane and no positions).
 
 import JSZip from 'jszip';
-import { readTwxArchive, type TwxArchive } from '../src/twx/twxReader';
+import { readTwxArchive, type TwxArchiveFiles } from 'twx-kit/archive';
 import { twxToProcessPackage } from '../src/twx/twxImport';
 import type { ProcessPackage } from '../src/model/model';
 
@@ -325,7 +325,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
-export async function syntheticTwxArchive(options: SyntheticOptions = {}): Promise<TwxArchive> {
+export async function syntheticTwxArchive(options: SyntheticOptions = {}): Promise<TwxArchiveFiles> {
   return readTwxArchive(await syntheticTwxBytes(options), SYNTHETIC_FILE);
 }
 

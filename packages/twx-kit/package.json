@@ -14,10 +14,20 @@
     "url": "https://github.com/selcukc34/lanescope/issues"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./archive": "./src/twxReader.ts",
+    "./package-xml": "./src/packageXml.ts",
+    "./xml": "./src/xml.ts",
+    "./xml-guard": "./src/xmlGuard.ts",
+    "./zip": "./src/zip.ts",
+    "./text": "./src/text.ts"
   },
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "jszip": "^3.10.2"
   }
 }

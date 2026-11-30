@@ -6,8 +6,8 @@
 //                          business objects (12.*), ...
 //   toolkits/<id>.zip      each dependent toolkit snapshot, itself a TWX
 //
-// Only package.xml and the object files the viewer needs are inflated up
-// front. Other object files (coach views, 64.*) and the package.xml of each
+// Only package.xml and the object files of READ_OBJECT_PREFIXES are inflated
+// up front. Other object files (coach views, 64.*) and the package.xml of each
 // packed toolkit are inflated on first use only, through `lazy`, under the
 // same limits; nothing else of a toolkit is read.
 // The input is untrusted, so the reader enforces limits on the entry count,
@@ -26,7 +26,7 @@ import {
   originalEntryName,
   ZipLimitError,
   type Budget,
-} from '../input/zip';
+} from './zip';
 
 export interface TwxLimits {
   /** Maximum size of the .twx file itself, in bytes (it is read into memory). */
@@ -50,7 +50,7 @@ export const DEFAULT_TWX_LIMITS: TwxLimits = {
 /** Object id prefixes the viewer reads: BPDs, services, business objects. */
 export const READ_OBJECT_PREFIXES = ['25.', '1.', '12.'] as const;
 
-export interface TwxArchive {
+export interface TwxArchiveFiles {
   /** Path of the file that was opened. */
   path: string;
   /** Text of META-INF/package.xml, when the archive has one. */
@@ -84,7 +84,7 @@ export class TwxReadError extends Error {
 }
 
 /** Reads a .twx file from disk. */
-export async function readTwxFile(filePath: string, limits: Partial<TwxLimits> = {}): Promise<TwxArchive> {
+export async function readTwxFile(filePath: string, limits: Partial<TwxLimits> = {}): Promise<TwxArchiveFiles> {
   const lim = { ...DEFAULT_TWX_LIMITS, ...limits };
   const info = await stat(filePath);
   if (info.size > lim.maxFileBytes) {
@@ -100,7 +100,7 @@ export async function readTwxArchive(
   data: Uint8Array,
   sourcePath: string,
   limits: Partial<TwxLimits> = {},
-): Promise<TwxArchive> {
+): Promise<TwxArchiveFiles> {
   const lim = { ...DEFAULT_TWX_LIMITS, ...limits };
 
   // Nothing is inflated before the entry count and the declared sizes are checked.

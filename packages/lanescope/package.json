@@ -166,6 +166,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "f5:prepare": "node scripts/f5-prepare.mjs",
+    "golden": "node scripts/golden.mjs",
     "vscode:prepublish": "npm run build:prod",
     "package": "vsce package --no-dependencies --baseContentUrl https://github.com/selcukc34/lanescope/blob/main/packages/lanescope --baseImagesUrl https://github.com/selcukc34/lanescope/raw/main/packages/lanescope"
   },
@@ -174,6 +175,7 @@
     "bpmn-moddle": "^10.3.1",
     "elkjs": "^0.12.1",
     "fast-xml-parser": "^5.12.1",
-    "jszip": "^3.10.2"
+    "jszip": "^3.10.2",
+    "twx-kit": "0.0.0"
   }
 }

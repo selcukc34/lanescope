@@ -60,8 +60,8 @@ import {
 } from './activities';
 import { nodeVisualInfo, readLinkPorts, withXmlIds } from './diagram';
 import type { TwxResolver } from './resolver';
-import { docText } from './text';
-import { attr, child, childText, children, descendants, first, textContent, type XmlElement } from './xml';
+import { docText } from 'twx-kit/text';
+import { attr, child, childText, children, descendants, first, textContent, type XmlElement } from 'twx-kit/xml';
 
 /** processType of the services whose inside is read. */
 const SERVICE_FLOW = '12';

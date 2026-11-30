@@ -13,7 +13,7 @@
 
 import type { DataMapping, DataParameter, ProcessVariable, Script } from '../model/model';
 import type { CalleeInfo, TwxResolver } from './resolver';
-import { attr, child, childText, children, textContent, type XmlElement } from './xml';
+import { attr, child, childText, children, textContent, type XmlElement } from 'twx-kit/xml';
 
 /** Children of process and subProcess that are not flow nodes. */
 export const NON_FLOW_ELEMENTS = new Set([

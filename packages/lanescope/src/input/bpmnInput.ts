@@ -14,7 +14,7 @@ import {
   originalEntryName,
   ZipLimitError,
   type Budget,
-} from './zip';
+} from 'twx-kit/zip';
 
 export { isSafeEntryName };
 
