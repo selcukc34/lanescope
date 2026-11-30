@@ -3,14 +3,14 @@
 
 import { attr, child, children, parseXml } from './xml';
 
-export interface TwxProject {
+export interface PackageXmlProject {
   id?: string;
   name?: string;
   shortName?: string;
   isToolkit: boolean;
 }
 
-export interface TwxDependency {
+export interface PackageXmlDependency {
   /** dependency@id without "2069.": the prefix of "<prefix>/12.…" references. */
   prefix?: string;
   projectId?: string;
@@ -28,8 +28,8 @@ export interface DeclaredObject {
   versionId?: string;
 }
 
-export interface TwxPackageInfo {
-  project: TwxProject;
+export interface PackageXmlInfo {
+  project: PackageXmlProject;
   branch?: string;
   snapshot?: string;
   snapshotId?: string;
@@ -38,7 +38,7 @@ export interface TwxPackageInfo {
   /** fixPack, e.g. "23020". */
   fixPack?: string;
   buildDescription?: string;
-  dependencies: TwxDependency[];
+  dependencies: PackageXmlDependency[];
   /** Objects declared in package.xml, by id, in document order. */
   objects: Map<string, DeclaredObject>;
 }
@@ -46,14 +46,14 @@ export interface TwxPackageInfo {
 export const DEPENDENCY_ID_PREFIX = '2069.';
 
 /** Parses package.xml. Throws on XML that is not well formed. */
-export function readPackageXml(xml: string): TwxPackageInfo {
+export function readPackageXml(xml: string): PackageXmlInfo {
   const root = parseXml(xml);
   const target = child(root, 'target');
   const project = child(target, 'project');
   const branch = child(target, 'branch');
   const snapshot = child(target, 'snapshot');
 
-  const dependencies: TwxDependency[] = children(child(root, 'dependencies'), 'dependency').map((d) => {
+  const dependencies: PackageXmlDependency[] = children(child(root, 'dependencies'), 'dependency').map((d) => {
     const p = child(d, 'project');
     const s = child(d, 'snapshot');
     const id = attr(d, 'id');
@@ -90,10 +90,4 @@ export function readPackageXml(xml: string): TwxPackageInfo {
     dependencies,
     objects,
   };
-}
-
-/** "System Data 8.6.0.0" */
-export function dependencyLabel(d: TwxDependency): string {
-  const name = d.name ?? d.shortName ?? d.projectId ?? d.prefix ?? 'Unknown toolkit';
-  return d.snapshotName ? `${name} ${d.snapshotName}` : name;
 }

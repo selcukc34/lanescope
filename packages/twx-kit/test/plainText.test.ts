@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { htmlToPlainText } from '../../src/model/plainText';
+import { htmlToPlainText } from '../src/plainText';
 
 describe('htmlToPlainText', () => {
   it('drops the STYLE block and head of BAW rich text with their content', () => {

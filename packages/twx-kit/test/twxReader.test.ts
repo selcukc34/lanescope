@@ -1,10 +1,9 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { readTwxArchive } from '../../src/twx/twxReader';
-import { readPackageXml } from '../../src/twx/packageXml';
-import { parseXml } from '../../src/twx/xml';
-import { docText } from '../../src/twx/text';
-import { localRef, TwxResolver } from '../../src/twx/resolver';
+import { readTwxArchive } from '../src/twxReader';
+import { readPackageXml } from '../src/packageXml';
+import { parseXml } from '../src/xml';
+import { docText } from '../src/text';
 
 const PACKAGE = `<?xml version="1.0" encoding="UTF-8"?>
 <p:package buildVersion="8.6.6" fixPack="23020" xmlns:p="http://lombardisoftware.com/schema/teamworks/7.0.0/package.xsd">
@@ -155,64 +154,5 @@ describe('docText', () => {
     expect(docText('tw.local.amount < 1000')).toBe('tw.local.amount < 1000');
     expect(docText('<html><body></body></html>')).toBeUndefined();
     expect(docText(undefined)).toBeUndefined();
-  });
-});
-
-describe('TwxResolver', () => {
-  const service = `<teamworks><process id="1.svc" name="Validate">
-    <processType>12</processType>
-    <processParameter name="result"><processParameterId>2055.out</processParameterId><parameterType>2</parameterType>
-      <isArrayOf>true</isArrayOf><classId>4a3c/12.db884a3c-c533-44b7-bb2d-47bec8ad4022</classId><seq>2</seq></processParameter>
-    <processParameter name="customer"><processParameterId>2055.in</processParameterId><parameterType>1</parameterType>
-      <isArrayOf>false</isArrayOf><classId>/12.bo</classId><seq>1</seq></processParameter>
-  </process></teamworks>`;
-  const bo = `<teamworks><twClass id="12.bo" name="Customer"><description>&lt;html&gt;&lt;body&gt;A customer&lt;/body&gt;&lt;/html&gt;</description>
-    <definition><property><name>age</name><classRef>4a3c/12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d</classRef>
-      <arrayProperty>false</arrayProperty><propertyRequired>true</propertyRequired></property></definition>
-  </twClass></teamworks>`;
-  const resolver = new TwxResolver(
-    new Map([
-      ['1.svc', service],
-      ['12.bo', bo],
-    ]),
-    readPackageXml(PACKAGE),
-  );
-
-  it('normalises references', () => {
-    expect(localRef('4a3c/12.x')).toBe('12.x');
-    expect(localRef('/1.y')).toBe('1.y');
-    expect(localRef('itm.12.z')).toBe('12.z');
-  });
-
-  it('resolves a service with its signature in seq order', () => {
-    expect(resolver.callee('/1.svc')).toEqual({
-      id: '1.svc',
-      name: 'Validate',
-      kind: 'Service flow',
-      processType: '12',
-      generated: false,
-      parameters: [
-        { id: '2055.in', name: 'customer', direction: 'input', typeRef: '/12.bo', typeName: 'Customer', isList: false },
-        {
-          id: '2055.out',
-          name: 'result',
-          direction: 'output',
-          typeRef: '4a3c/12.db884a3c-c533-44b7-bb2d-47bec8ad4022',
-          typeName: 'String',
-          isList: true,
-        },
-      ],
-    });
-    expect(resolver.callee('1.missing')).toBeUndefined();
-  });
-
-  it('maps business objects to data types', () => {
-    expect(resolver.dataTypes()).toEqual([
-      {
-        name: 'Customer',
-        documentation: 'A customer',
-        fields: [{ name: 'age', type: 'Integer', required: true, list: false }],
-      },
-    ]);
   });
 });

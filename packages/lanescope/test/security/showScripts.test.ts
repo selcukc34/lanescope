@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { readBpmnZip } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
-import { readTwxArchive } from '../../src/twx/twxReader';
+import { readTwxArchive } from 'twx-kit/archive';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import type { HostMessage, RenderMessage, ViewerSettings } from '../../src/views/protocol';
 import { ViewerSession, type Timers } from '../../src/views/viewerSession';

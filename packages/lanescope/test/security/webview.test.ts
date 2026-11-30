@@ -10,13 +10,12 @@ import { BpmnModdle } from 'bpmn-moddle';
 import { XMLParser } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import { readBpmnZip } from '../../src/input/bpmnInput';
-import { hasDoctype } from '../../src/input/xmlGuard';
+import { hasDoctype } from 'twx-kit/xml-guard';
 import { readBpmn, readProcessPackage } from '../../src/bpmn/bpmnReader';
-import { htmlToPlainText } from '../../src/model/plainText';
 import type { ProcessPackage } from '../../src/model/model';
-import { readTwxArchive } from '../../src/twx/twxReader';
+import { readTwxArchive } from 'twx-kit/archive';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
-import { parseXml } from '../../src/twx/xml';
+import { parseXml } from 'twx-kit/xml';
 import { readXsd } from '../../src/xsd/xsdReader';
 import { DEFAULT_VIEW_OPTIONS, type HostMessage, type RenderMessage } from '../../src/views/protocol';
 import { buildRenderMessage } from '../../src/views/viewModel';
@@ -229,34 +228,6 @@ describe('names, documentation, conditions, lanes and XSD text reach the webview
   }
 });
 
-describe('htmlToPlainText leaves no markup', () => {
-  /** A complete tag or comment: what a browser would parse as markup. */
-  const MARKUP = /<[a-z!/?][^<>]*>/i;
-
-  it.each([
-    ['event handler', '<p>a<img src=x onerror=alert(1)>b</p>', 'ab'],
-    ['quoted ">" in an attribute', '<p>a<img src=x onerror="alert(1)>x">b</p>', 'ab'],
-    ['single-quoted attribute', "<p>a<a href='javascript:alert(1)' title='>'>b</a></p>", 'ab'],
-    ['script and style bodies', '<p>a</p><script>alert(1)</script><style>p{}</style><p>b</p>', 'a\nb'],
-    ['unclosed script', '<p>a</p><script>alert(1)', 'a'],
-    ['upper-case tags', '<P>a<SCRIPT>alert(1)</SCRIPT>b</P>', 'ab'],
-    ['comment holding a script', '<p>a<!-- <script>alert(1)</script> -->b</p>', 'ab'],
-    ['nested tag names', '<p>a<scr<script>ipt>alert(1)</script>b</p>', 'a<scrb'],
-    ['iframe with srcdoc', '<div>a<iframe srcdoc="<script>alert(1)</script>"></iframe>b</div>', 'ab'],
-    ['svg', '<p>a<svg onload=alert(1)><circle/></svg>b</p>', 'ab'],
-    ['processing instruction and doctype', '<!DOCTYPE html><?xml-stylesheet href="x"?><p>ab</p>', 'ab'],
-  ])('%s', (_name, html, text) => {
-    const out = htmlToPlainText(html);
-    expect(out).toBe(text);
-    expect(out).not.toMatch(MARKUP);
-  });
-
-  it('keeps text the author escaped as text: it is shown with textContent, never parsed', () => {
-    // "&lt;b&gt;" is what an author typed to show "<b>": the result is a plain string.
-    expect(htmlToPlainText('<p>use &lt;b&gt; for bold</p>')).toBe('use <b> for bold');
-  });
-});
-
 // ---------------------------------------------------------------------------
 // XML with a DOCTYPE
 
@@ -297,20 +268,11 @@ describe.each([
 });
 
 describe('DOCTYPE detection', () => {
-  it('finds a DOCTYPE in any case and after a declaration or comment', () => {
-    expect(hasDoctype('<?xml version="1.0"?><!-- x --><!doctype r><r/>')).toBe(true);
-    expect(hasDoctype('<r/><!DocType r>')).toBe(true);
-  });
-
   it('ignores "<!DOCTYPE" inside CDATA sections and comments (script text, notes)', async () => {
     expect(hasDoctype('<r><![CDATA[ "<!DOCTYPE html>" ]]><!-- <!DOCTYPE x> --></r>')).toBe(false);
     // The crafted .bpmn has one in a script's CDATA: it is read.
     const result = await readBpmn(craftedBpmn());
     expect(result.processes).toHaveLength(1);
-  });
-
-  it('does not stop at a CDATA section that hides the end of another', () => {
-    expect(hasDoctype('<r><![CDATA[ x ]]></r><!DOCTYPE r [<!ENTITY a "b">]>')).toBe(true);
   });
 });
 

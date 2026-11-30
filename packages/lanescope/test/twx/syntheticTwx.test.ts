@@ -6,7 +6,7 @@ import { layoutProcess } from '../../src/bpmn/layout';
 import type { CalleeStep, Process, ProcessPackage } from '../../src/model/model';
 import { readServiceDiagram } from '../../src/twx/serviceReader';
 import { TwxResolver } from '../../src/twx/resolver';
-import { readPackageXml } from '../../src/twx/packageXml';
+import { readPackageXml } from 'twx-kit/package-xml';
 import {
   BPD_ID,
   DISCOUNT_SERVICE_ID,

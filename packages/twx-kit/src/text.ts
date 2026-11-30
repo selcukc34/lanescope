@@ -1,7 +1,9 @@
 // BAW stores documentation as a small HTML fragment
 // ("<html><body>Validates the order…</body></html>"). The viewer shows text.
 
-import { htmlToPlainText } from '../model/plainText';
+import { htmlToPlainText } from './plainText';
+
+export { htmlToPlainText };
 
 /**
  * The plain text of a BAW documentation or description field, or undefined

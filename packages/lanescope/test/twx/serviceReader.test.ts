@@ -5,12 +5,12 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CalleeInternals, CalleeStep, ProcessPackage } from '../../src/model/model';
-import { readPackageXml } from '../../src/twx/packageXml';
+import { readPackageXml } from 'twx-kit/package-xml';
 import { TwxResolver } from '../../src/twx/resolver';
 import { readServiceInternals } from '../../src/twx/serviceReader';
 import { readTwxPackage } from '../../src/twx/twxImport';
-import { readTwxFile } from '../../src/twx/twxReader';
-import { parseXml } from '../../src/twx/xml';
+import { readTwxFile } from 'twx-kit/archive';
+import { parseXml } from 'twx-kit/xml';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
 const REAL = hasLocalTwx('services', 'orderDelivery');

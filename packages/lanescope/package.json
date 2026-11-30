@@ -175,6 +175,7 @@
     "bpmn-moddle": "^10.3.1",
     "elkjs": "^0.12.1",
     "fast-xml-parser": "^5.12.1",
-    "jszip": "^3.10.2"
+    "jszip": "^3.10.2",
+    "twx-kit": "0.0.0"
   }
 }

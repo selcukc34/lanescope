@@ -4,17 +4,14 @@
 // local names, so namespace prefixes (ns15:, p:) do not matter.
 
 import { XMLParser } from 'fast-xml-parser';
-import { assertNoDoctype } from '../input/xmlGuard';
+import type { TwxRawElement } from './model';
+import { assertNoDoctype } from './xmlGuard';
 
-export interface XmlElement {
-  /** Local name, without the namespace prefix. */
-  name: string;
-  /** Attributes by local name. */
-  attrs: Record<string, string>;
-  children: XmlElement[];
-  /** Concatenated text of the element's own text and CDATA nodes. */
-  text: string;
-}
+/**
+ * An element of the tree: local name, attributes by local name, own text and
+ * children. The same shape as the raw model's TwxRawElement.
+ */
+export type XmlElement = TwxRawElement;
 
 export class XmlError extends Error {
   constructor(message: string) {
