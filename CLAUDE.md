@@ -4,7 +4,7 @@ Standing rules for the whole **lanescope** repository (public: github.com/selcuk
 
 ## Language
 
-All code, comments, UI text, commit messages and docs are written in English.
+Everything in the repository (code, comments, UI text, docs, commit messages, PR titles and descriptions) is in English. The language for chatting with the maintainer is set in CLAUDE.local.md and takes precedence for replies.
 
 ## Monorepo
 
