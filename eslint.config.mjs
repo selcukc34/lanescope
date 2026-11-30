@@ -1,8 +1,11 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
+// One config for the whole repository; run `npm run lint` from the root.
+const LANESCOPE = 'packages/lanescope';
+
 export default tseslint.config(
-  { ignores: ['dist/**', 'out/**', 'node_modules/**', '*.vsix'] },
+  { ignores: ['**/dist/**', '**/out/**', '**/node_modules/**', '**/*.vsix', 'local/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -31,7 +34,7 @@ export default tseslint.config(
       'src/views/webviewHtml.ts',
       'src/views/watchPattern.ts',
       'webview/**',
-    ],
+    ].map((p) => `${LANESCOPE}/${p}`),
     rules: {
       'no-restricted-imports': ['error', { paths: [{ name: 'vscode', message: 'Keep this layer vscode-free (unit-testable in plain Node).' }] }],
     },

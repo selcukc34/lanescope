@@ -3,7 +3,7 @@
 // filter, case folding, snippets and the hit limit.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import * as path from 'node:path';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { FlowNode, ProcessPackage } from '../../src/model/model';
@@ -23,7 +23,6 @@ import {
 import { buildSearchIndex } from '../../src/search/searchIndex';
 import { CHECK_STOCK_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
 
-const BOB_ZIP = path.join(__dirname, '..', 'fixtures', 'bob', 'order-delivery-process.zip');
 const VALIDATE_ID = 'bpmnid-ca534cf5-ff40-5898-873c-68c5b8ff5674';
 const ROUTE_GATEWAY_ID = 'bpmnid-77703ca3-6892-5eb3-99bb-7aace6e9d4d5';
 const EXCEPTION_FLOW_ID = 'bpmnid-e60e39f8-8ad4-5c29-a934-8bc13a6f4a3e';

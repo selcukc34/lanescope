@@ -3,8 +3,8 @@
 // models and BPMN documents, the Bob fixture, and (when present) the local
 // BAW exports.
 
-import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmn, readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import type { Flow, FlowNode, Process } from '../../src/model/model';
@@ -20,7 +20,7 @@ import {
 } from '../../src/validate/validate';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 const NS = 'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"';
 
 const STRUCTURAL = [gatewayWithoutOutgoingFlow, disconnectedNode, noPathToEnd];

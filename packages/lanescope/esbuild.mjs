@@ -4,7 +4,13 @@
 // and copies dist/elk.bundled.js, which the layout worker loads
 // (src/bpmn/elkRunner.ts runs ELK in a worker thread, with a time limit).
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+
+// Paths below are relative to this package, wherever the script is run from.
+process.chdir(path.dirname(fileURLToPath(import.meta.url)));
 
 const production = process.argv.includes('--production');
 const watch = process.argv.includes('--watch');
@@ -47,7 +53,9 @@ if (production) {
 }
 
 mkdirSync('dist', { recursive: true });
-copyFileSync('node_modules/elkjs/lib/elk.bundled.js', 'dist/elk.bundled.js');
+// Resolved like a require, so it is found where npm installed it (hoisted to
+// the repository root in the npm workspace).
+copyFileSync(createRequire(import.meta.url).resolve('elkjs/lib/elk.bundled.js'), 'dist/elk.bundled.js');
 
 if (watch) {
   const contexts = await Promise.all(configs.map((c) => esbuild.context(c)));

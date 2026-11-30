@@ -3,8 +3,8 @@
 // when the showScripts setting is off. The TWX cases need the local exports
 // (../localFixtures) and are skipped without them.
 
-import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
@@ -13,7 +13,7 @@ import { buildRenderMessage } from '../../src/views/viewModel';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 const REAL = hasLocalTwx('services', 'orderDeliveryFull');
 
 let services: ProcessPackage;

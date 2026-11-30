@@ -16,7 +16,8 @@
   "publisher": "selcukc",
   "repository": {
     "type": "git",
-    "url": "https://github.com/selcukc34/lanescope.git"
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/lanescope"
   },
   "homepage": "https://github.com/selcukc34/lanescope#readme",
   "bugs": {
@@ -162,24 +163,11 @@
     "build:prod": "npm run typecheck && node esbuild.mjs --production",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p . --noEmit && tsc -p webview --noEmit",
-    "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
     "f5:prepare": "node scripts/f5-prepare.mjs",
     "vscode:prepublish": "npm run build:prod",
     "package": "vsce package --no-dependencies"
-  },
-  "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@types/node": "^22.20.5",
-    "@types/vscode": "~1.85.0",
-    "@vscode/vsce": "^4.1.1",
-    "esbuild": "^0.28.2",
-    "eslint": "^10.15.0",
-    "ovsx": "1.4.0",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0",
-    "vitest": "^5.1.0"
   },
   "dependencies": {
     "bpmn-js": "18.31.1",

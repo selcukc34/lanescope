@@ -2,8 +2,8 @@
 // showScripts setting: when it is off, no script text reaches the webview.
 // The TWX cases need a local export (../localFixtures) and are skipped without it.
 
-import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
@@ -13,7 +13,7 @@ import { ViewerSession } from '../../src/views/viewerSession';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 const REAL = hasLocalTwx('services');
 
 const DECIDE_SCRIPT = 'tw.local.approved = tw.local.amount < 1000;';

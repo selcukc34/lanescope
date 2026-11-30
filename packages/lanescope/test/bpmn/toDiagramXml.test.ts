@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP, LOCAL_OUTPUT_DIR } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { icpDescriptor, readBpmn, readProcessPackage } from '../../src/bpmn/bpmnReader';
 import {
@@ -16,8 +17,8 @@ import {
 import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
 import type { Bounds, FlowNode, Process } from '../../src/model/model';
 
-const FIXTURE = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
-const OUTPUT_DIR = path.join(__dirname, '../output');
+const FIXTURE = BOB_ZIP;
+const OUTPUT_DIR = LOCAL_OUTPUT_DIR;
 
 interface Diagram {
   definitions: ModdleElement;
@@ -70,7 +71,7 @@ describe('toDiagramXml with the Bob fixture', () => {
     model = pkg.processes[0];
     ({ xml, warnings } = await toDiagramXml(model));
     diagram = await loadDiagram(xml);
-    // For opening by hand in demo.bpmn.io (test/output is git-ignored).
+    // For opening by hand in demo.bpmn.io (local/ is git-ignored).
     await mkdir(OUTPUT_DIR, { recursive: true });
     await writeFile(path.join(OUTPUT_DIR, 'order-delivery-process.diagram.bpmn'), xml);
   });

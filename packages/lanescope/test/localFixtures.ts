@@ -1,15 +1,18 @@
 // Real BAW exports used by the tests. They are never committed (see
-// .gitignore): each developer keeps them under test/fixtures/local/. A test
-// that needs one is skipped when the file is not there, so CI runs without
-// them; the synthetic export in ./syntheticTwx covers the TWX readers there.
+// .gitignore): each developer keeps them under local/fixtures/ at the
+// repository root. A test that needs one is skipped when the file is not
+// there, so CI runs without them; the synthetic export in ./syntheticTwx
+// covers the TWX readers there.
 //
 // This is the only place that names the files. To run the full suite, put
-// BAW 8.6.6 exports under these names into test/fixtures/local/.
+// BAW 8.6.6 exports under these names into local/fixtures/.
 
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
+import { LOCAL_DIR } from './paths';
 
-export const LOCAL_FIXTURE_DIR = path.join(__dirname, 'fixtures', 'local');
+/** <repository root>/local/fixtures (see ./paths for how the root is found). */
+export const LOCAL_FIXTURE_DIR = path.join(LOCAL_DIR, 'fixtures');
 
 export const LOCAL_TWX = {
   /** Two BPDs with sub-processes, an event subprocess, boundary events and a timer. */

@@ -1,26 +1,37 @@
 // npm run f5:prepare: fresh copies of the committed Bob fixtures for manual
 // (F5) testing, so the committed fixture folders are never touched.
 //
-// Deletes test/fixtures/local/f5/ and creates it again, then copies the
-// .zip, .bpmn and .md files of test/fixtures/bob/ into it and lists them.
-// It writes nowhere else: the target must resolve to exactly that folder
-// inside this repository, and nothing is followed through a symbolic link.
-// test/fixtures/local/ is ignored by git, so nothing copied can be committed.
+// Deletes local/f5/ at the repository root and creates it again, then copies
+// the .zip, .bpmn and .md files of this package's test/fixtures/synthetic/bob/
+// into it and lists them. It writes nowhere else: the target must resolve to
+// exactly that folder inside the repository, and nothing is followed through
+// a symbolic link. local/ is ignored by git, so nothing copied can be
+// committed.
 
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
-const SOURCE = path.join(ROOT, 'test', 'fixtures', 'bob');
-const LOCAL = path.join(ROOT, 'test', 'fixtures', 'local');
-const TARGET = path.join(LOCAL, 'f5');
+const PACKAGE = realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+const SOURCE = path.join(PACKAGE, 'test', 'fixtures', 'synthetic', 'bob');
 const EXTENSIONS = new Set(['.zip', '.bpmn', '.md']);
 
 function fail(message) {
   console.error(`f5:prepare: ${message}`);
   process.exit(1);
 }
+
+/** The first folder at or above the package that holds .git. */
+function findRepoRoot(start) {
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) return dir;
+    if (path.dirname(dir) === dir) fail(`no .git folder above ${start}; run this inside the repository.`);
+  }
+}
+
+const ROOT = findRepoRoot(PACKAGE);
+const LOCAL = path.join(ROOT, 'local');
+const TARGET = path.join(LOCAL, 'f5');
 
 /** A path is a real folder (not a link) when it exists. */
 function checkNotLink(p) {
@@ -31,12 +42,12 @@ function checkNotLink(p) {
   }
 }
 
-// The one folder this script may delete and write: test/fixtures/local/f5 inside the repository.
+// The one folder this script may delete and write: local/f5 inside the repository.
 const relative = path.relative(ROOT, TARGET);
-if (relative !== path.join('test', 'fixtures', 'local', 'f5') || relative.startsWith('..') || path.isAbsolute(relative)) {
+if (relative !== path.join('local', 'f5') || relative.startsWith('..') || path.isAbsolute(relative)) {
   fail(`unexpected target ${TARGET}`);
 }
-for (const p of [path.join(ROOT, 'test'), path.join(ROOT, 'test', 'fixtures'), LOCAL, TARGET]) checkNotLink(p);
+for (const p of [LOCAL, TARGET]) checkNotLink(p);
 
 rmSync(TARGET, { recursive: true, force: true });
 mkdirSync(TARGET, { recursive: true });

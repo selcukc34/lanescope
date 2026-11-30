@@ -1,5 +1,5 @@
 // The comparison on real BAW exports (../localFixtures); skipped when they
-// are not under test/fixtures/local/. The counts of the cross-format
+// are not under local/fixtures/. The counts of the cross-format
 // comparison are logged, not fixed: they depend on how BAW imported the app.
 
 import { beforeAll, describe, expect, it } from 'vitest';

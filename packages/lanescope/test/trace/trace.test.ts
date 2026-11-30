@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_FIXTURE_DIR } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { FlowNode, ProcessPackage } from '../../src/model/model';
@@ -13,7 +14,7 @@ import { checkTrace, matchLevel, normalizeName, traceSummary, type TraceRow } fr
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const BOB = path.join(__dirname, '..', 'fixtures', 'bob');
+const BOB = BOB_FIXTURE_DIR;
 const DESCRIPTION = readFileSync(path.join(BOB, 'order-delivery-process-description.md'), 'utf8');
 
 let bob: ProcessPackage;

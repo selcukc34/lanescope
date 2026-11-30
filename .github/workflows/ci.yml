@@ -37,16 +37,16 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # The real BAW exports (test/fixtures/local/) are never in the repository,
+      # The real BAW exports (local/fixtures/) are never in the repository,
       # so the tests that need them are skipped here. Log how many.
       - name: Test
-        run: npm test -- --reporter=default --reporter=json --outputFile.json=test-results.json
+        run: npm test -- --reporter=default --reporter=json --outputFile.json=local/output/test-results.json
 
       - name: Report skipped tests
-        if: ${{ !cancelled() && hashFiles('test-results.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('local/output/test-results.json') != '' }}
         run: |
           node -e '
-            const r = require("./test-results.json");
+            const r = require("./local/output/test-results.json");
             const skipped = r.numPendingTests + r.numTodoTests;
             const line = `Tests: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${skipped} skipped (no local TWX fixtures in CI), ${r.numTotalTests} total`;
             console.log(line);
@@ -63,6 +63,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vsix
-          path: '*.vsix'
+          path: packages/lanescope/*.vsix
           if-no-files-found: error
           retention-days: 14

@@ -1,4 +1,4 @@
-// Keyword search of a whole real BAW export (test/fixtures/local/services.twx):
+// Keyword search of a whole real BAW export (local/fixtures/services.twx):
 // other BPDs, services called or not, services with several callers,
 // mappings, sub-process levels, showScripts and packed toolkits. Skipped
 // when the export is not there (CI).

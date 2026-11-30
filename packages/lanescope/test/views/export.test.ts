@@ -5,6 +5,7 @@
 import * as path from 'node:path';
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 import { describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { Process, ProcessPackage } from '../../src/model/model';
@@ -24,7 +25,7 @@ import { exportSvg, MAX_PNG_PIXELS, MAX_PNG_SIDE, pngScale, svgDataUrl, svgViewB
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SCRIPT_TEXT = 'tw.local.total = tw.local.amount * 1.2;';
 

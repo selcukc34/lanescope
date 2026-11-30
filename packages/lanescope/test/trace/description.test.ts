@@ -5,10 +5,11 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BOB_DESCRIPTION_MD } from '../paths';
 import { DescriptionError, itemName, MAX_DESCRIPTION_BYTES, parseDescription, SECTION_HEADINGS, sectionKind } from '../../src/trace/description';
 import { DESCRIPTION_TEMPLATE } from '../../src/trace/template';
 
-const DESCRIPTION_MD = path.join(__dirname, '..', 'fixtures', 'bob', 'order-delivery-process-description.md');
+const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 const README = readFileSync(path.join(__dirname, '..', '..', 'README.md'), 'utf8');
 
 describe('parseDescription on the Bob description', () => {

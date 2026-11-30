@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import JSZip from 'jszip';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { FlowNode, Process, ProcessPackage } from '../../src/model/model';
 
-const FIXTURE = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const FIXTURE = BOB_ZIP;
 
 let pkg: ProcessPackage;
 let process: Process;

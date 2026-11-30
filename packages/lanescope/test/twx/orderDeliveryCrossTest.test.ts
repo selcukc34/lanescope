@@ -2,17 +2,17 @@
 // order-delivery-process.zip imported into IBM BAW and exported again (its
 // toolkits removed). Both must give the same process. Ids differ (Bob
 // "bpmnid-…", BAW "bpdid:…"), so everything is compared by name. Skipped
-// when the export is not under test/fixtures/local/ (../localFixtures).
+// when the export is not under local/fixtures/ (../localFixtures).
 
-import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { Process, ProcessPackage } from '../../src/model/model';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 const REAL = hasLocalTwx('orderDelivery');
 
 let bobPkg: ProcessPackage;

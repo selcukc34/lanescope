@@ -1,5 +1,5 @@
 // The TWX readers on the synthetic export of ../syntheticTwx: runs everywhere,
-// with or without the real exports under test/fixtures/local/.
+// with or without the real exports under local/fixtures/.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { layoutProcess } from '../../src/bpmn/layout';

@@ -27,7 +27,7 @@ describe.skipIf(TRACKED === undefined)('tracked files', () => {
 
   it('lists the repository', () => {
     expect(files).toContain('package.json');
-    expect(files).toContain('test/fixtures/bob/order-delivery-process.zip');
+    expect(files).toContain('test/fixtures/synthetic/bob/order-delivery-process.zip');
   });
 
   it('holds no .twx export, under any name or case', () => {
@@ -39,6 +39,6 @@ describe.skipIf(TRACKED === undefined)('tracked files', () => {
   });
 
   it('holds no description written next to a fixture but Bob\'s input', () => {
-    expect(files.filter((f) => /^test\/fixtures\/.*-description\.md$/i.test(f))).toEqual(['test/fixtures/bob/order-delivery-process-description.md']);
+    expect(files.filter((f) => /^test\/fixtures\/.*-description\.md$/i.test(f))).toEqual(['test/fixtures/synthetic/bob/order-delivery-process-description.md']);
   });
 });

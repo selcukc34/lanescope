@@ -2,8 +2,8 @@
 // layout (Bob output laid out with ELK, TWX with BAW's positions), in the
 // validation rules and in the viewer session's toolbar defaults.
 
-import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmn, readProcessPackage } from '../../src/bpmn/bpmnReader';
 import {
   EMPTY_LANE_HEIGHT,
@@ -22,7 +22,7 @@ import { ViewerSession } from '../../src/views/viewerSession';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { syntheticTwxPackage } from '../syntheticTwx';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 /** The local exports these tests use (../localFixtures); skipped when they are not there. */
 const REAL = hasLocalTwx('services', 'orderDelivery');
 

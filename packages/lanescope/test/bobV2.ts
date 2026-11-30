@@ -1,4 +1,4 @@
-// How test/fixtures/bob/order-delivery-process.v2.zip is made: Bob's
+// How test/fixtures/synthetic/bob/order-delivery-process.v2.zip is made: Bob's
 // order-delivery-process.zip with string edits that stand in for Bob
 // generating the process again after a change. The file is Bob output, not a
 // BAW export or customer data, so it is committed.
@@ -115,7 +115,7 @@ export async function orderDeliveryV2(v1Zip: Uint8Array): Promise<{ bpmn: string
   return { bpmn: bpmnV2(bpmn), xsd: xsdV2(xsd) };
 }
 
-const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'bob');
+const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'synthetic', 'bob');
 export const V1_ZIP = path.join(FIXTURES, 'order-delivery-process.zip');
 export const V2_ZIP = path.join(FIXTURES, 'order-delivery-process.v2.zip');
 

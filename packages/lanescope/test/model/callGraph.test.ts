@@ -1,6 +1,6 @@
 // The call graph of a package (src/model/callGraph): who calls whom, in
 // both directions, cycles and what nothing calls. In-memory packages run
-// everywhere; services.twx when it is in test/fixtures/local/.
+// everywhere; services.twx when it is in local/fixtures/.
 
 import { describe, expect, it } from 'vitest';
 import { buildCallGraph, refKey, type CallNodeRef } from '../../src/model/callGraph';

@@ -1,5 +1,5 @@
-import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { LOAD_TIMEOUT_MS, startLoadWatchdog } from '../../webview/loadWatchdog';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
@@ -11,7 +11,7 @@ import { buildCsp, buildWebviewHtml, createNonce } from '../../src/views/webview
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const FIXTURE = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const FIXTURE = BOB_ZIP;
 /** The local exports the TWX cases use (../localFixtures); skipped when they are not there. */
 const REAL = hasLocalTwx('orderDelivery', 'services');
 

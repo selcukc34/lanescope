@@ -1,8 +1,8 @@
 // Drill-down navigation: the pure path functions, and the viewer session
 // opening called services and linked processes of a TWX export on demand.
 
-import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
@@ -12,7 +12,7 @@ import { ViewerSession } from '../../src/views/viewerSession';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
-const BOB = path.join(__dirname, '../fixtures/bob/order-delivery-process.zip');
+const BOB = BOB_ZIP;
 /** The local export the session tests use (../localFixtures); skipped when it is not there. */
 const REAL = hasLocalTwx('services');
 

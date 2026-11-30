@@ -10,6 +10,7 @@ import { readFile, stat } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOB_FIXTURE_DIR } from '../paths';
 
 /** What the stand-in saw. */
 const calls = vi.hoisted(() => ({
@@ -97,7 +98,7 @@ import * as vscode from 'vscode';
 import { NEW_DESCRIPTION_COMMAND, ProcessEditorProvider } from '../../src/views/processEditorProvider';
 import { DESCRIPTION_TEMPLATE } from '../../src/trace/template';
 
-const BOB = path.join(__dirname, '..', 'fixtures', 'bob');
+const BOB = BOB_FIXTURE_DIR;
 
 let dir: string;
 let zip: string;

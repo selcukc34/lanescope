@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOB_DESCRIPTION_MD } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
@@ -16,7 +17,7 @@ import { descriptionCandidates } from '../../src/views/watchPattern';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
 
 const MD_PATH = '/work/order-delivery-process-description.md';
-const DESCRIPTION = readFileSync(path.join(__dirname, '..', 'fixtures', 'bob', 'order-delivery-process-description.md'), 'utf8');
+const DESCRIPTION = readFileSync(BOB_DESCRIPTION_MD, 'utf8');
 
 let v1: ProcessPackage;
 let v2: ProcessPackage;
