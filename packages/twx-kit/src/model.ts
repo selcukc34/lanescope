@@ -268,9 +268,9 @@ export type TwxScriptKind =
   | 'activityCondition'
   /** Script of a UCA message event (ucaMessageEventDefinition/script). */
   | 'messageEvent'
-  /** Condition of a standard loop (standardLoopCharacteristics/loopCondition). */
+  /** Condition of a standard loop (loopSettings@loopCondition). */
   | 'loopCondition'
-  /** Completion condition of a multi-instance loop (multiInstanceLoopCharacteristics/completionCondition). */
+  /** Completion condition of a multi-instance loop with a "Complex" flow condition (loopSettings@loopCondition). */
   | 'completionCondition';
 
 /** JavaScript held by the export. */
@@ -298,7 +298,12 @@ export interface TwxMappedValue {
   value: string;
   /** assignment/extensionElements/mappingMode as written, e.g. "simple", "literal". */
   mappingMode?: string;
-  /** The other side as written, e.g. "tw.inputs.amount"; names the parameter when the callee is not known. */
+  /**
+   * The other side as written, e.g. "tw.inputs.amount"; names the parameter
+   * when the callee is not known. A literal typed in the mapping editor is a
+   * JavaScript string literal ("text") with no mappingMode in 8.6.6; the
+   * ""text"" form with mappingMode "literal" occurs as well.
+   */
   counterpart?: string;
   /** evaluatesToTypeRef of the value side, when written: the type the expression yields. */
   valueType?: TwxRef;
@@ -460,53 +465,46 @@ export interface TwxActivityCondition {
 
 /** Activities that can repeat: calls, tasks, script tasks and sub-processes. */
 export interface TwxLoopable {
-  /** standardLoopCharacteristics or multiInstanceLoopCharacteristics; undefined when the activity runs once. */
+  /** extensionElements/loopSettings; undefined when the activity runs once. */
   loop?: TwxLoop;
 }
 
 /**
- * How an activity repeats. Attributes follow BPMN 2.0; not yet seen in a
- * BAW export (see docs/design.md), so BAW's own settings are kept raw.
+ * How an activity repeats. BAW 8.6.6 writes extensionElements/loopSettings
+ * (xsi:type tStandardLoopSettings or tMultiInstanceLoopSettings), not the
+ * BPMN 2.0 loop elements; the classic flowObject/component holds the same in
+ * coded form (see docs/design.md, Loops).
  */
 export type TwxLoop = TwxStandardLoop | TwxMultiInstanceLoop | TwxUnknownLoop;
 
-/** standardLoopCharacteristics: repeat while a condition holds. */
+/** tStandardLoopSettings: the activity runs again while a condition holds. */
 export interface TwxStandardLoop {
   kind: 'standard';
-  /** loopCondition. */
+  /** loopSettings@loopCondition; undefined when empty. */
   condition?: TwxScript;
-  /** loopMaximum as written (a number, or an expression in BAW). */
+  /** loopSettings@loopMaximum: an expression for the most runs, as written. */
   maximum?: string;
-  /** testBefore: test the condition before each run (a while loop), not after. */
-  testBefore?: boolean;
-  /** The element's extensionElements, kept whole. */
-  settings?: TwxRawElement;
 }
 
-/** multiInstanceLoopCharacteristics: one run per item of a list, in sequence or in parallel. */
+/** tMultiInstanceLoopSettings: several instances of the activity, in sequence or in parallel. */
 export interface TwxMultiInstanceLoop {
   kind: 'multiInstance';
-  /** isSequential; false means the instances run in parallel. */
+  /** loopSettings@sequential; false means the instances run in parallel. */
   isSequential: boolean;
-  /** loopCardinality: an expression for the number of runs. */
-  cardinality?: string;
-  /** loopDataInputRef: the list the runs iterate over, as written. */
-  inputCollection?: string;
-  /** inputDataItem: the item each run receives (its name, else its id). */
-  inputDataItem?: string;
-  /** loopDataOutputRef, as written. */
-  outputCollection?: string;
-  /** outputDataItem (its name, else its id). */
-  outputDataItem?: string;
-  /** completionCondition: stops the remaining runs when it holds. */
+  /** loopSettings@startQuantity: an expression for the number of instances, as written. */
+  instances?: string;
+  /**
+   * loopSettings@miFlowCondition as written: "All" waits for every instance,
+   * "Complex" (conditional wait) until completionCondition holds.
+   */
+  flowCondition?: string;
+  /** loopSettings@loopCondition of a "Complex" flow condition; undefined when empty. */
   completionCondition?: TwxScript;
-  /** behavior as written, e.g. "All". */
-  behavior?: string;
-  /** The element's extensionElements (BAW's multi-instance settings), kept whole. */
-  settings?: TwxRawElement;
+  /** loopSettings@cancelRemainingInstances: when the condition holds, the instances still running are cancelled. */
+  cancelRemainingInstances: boolean;
 }
 
-/** Loop characteristics of a form not seen before. */
+/** Loop settings of a form not seen before (another loopSettings type, or the BPMN 2.0 loop elements). */
 export interface TwxUnknownLoop {
   kind: 'unknown';
   raw: TwxRawElement;
@@ -524,8 +522,10 @@ export interface TwxEventNode extends TwxNodeBase, TwxPrePost {
   interrupting?: boolean;
   /** Boundary events: parallelMultiple, as written (BAW: a repeating timer). */
   parallelMultiple?: boolean;
-  /** Data the event passes on (e.g. an error boundary's dataOutputAssociation). */
+  /** Data the event receives (dataOutputAssociation: a message catch event, an error boundary). */
   outputMappings?: TwxMapping[];
+  /** Data the event sends (dataInputAssociation: a message throw event, to the inputs of the UCA's service). */
+  inputMappings?: TwxMapping[];
   /** Service end events: extensionElements/endStateId. */
   endStateId?: string;
 }
@@ -849,15 +849,21 @@ export interface TwxUca extends TwxNamed {
   queue?: string;
 }
 
-/** Values as written; their meaning per BAW version is in docs/design.md. */
+/**
+ * How a UCA starts, from underCoverAgent/schedType: "2" is On Event
+ * (message), "1" is Time Elapsed (scheduled); ucaEventTypeRef agrees
+ * (2115.1, 2115.0). Values as written.
+ */
 export type TwxUcaTrigger =
-  | { kind: 'message' }
+  | {
+      kind: 'message';
+      /** schedEventName as written. */
+      eventName?: string;
+    }
   | {
       kind: 'scheduled';
-      /** schedType, freqType, schedEventName and the minute/hour/day/month lists. */
-      schedType?: string;
+      /** freqType, and the minute/hour/day/month lists, as written (their codes are not decoded). */
       frequency?: string;
-      eventName?: string;
       minutes?: string;
       hours?: string;
       days?: string;

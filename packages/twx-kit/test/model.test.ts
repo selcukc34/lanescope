@@ -102,10 +102,10 @@ const bpd = {
       loop: {
         kind: 'multiInstance',
         isSequential: false,
-        inputCollection: 'tw.local.orders',
-        inputDataItem: 'order',
+        instances: 'tw.local.orders.listLength',
+        flowCondition: 'Complex',
         completionCondition: { kind: 'completionCondition', text: 'tw.local.done' },
-        settings: { name: 'extensionElements', attrs: {}, text: '', children: [] },
+        cancelRemainingInstances: true,
       },
     },
     {
@@ -136,7 +136,7 @@ const bpd = {
       parentId: 'n:sub',
       laneId: 'sublane:a',
       script: { kind: 'server', text: 'tw.local.count = 1;' },
-      loop: { kind: 'standard', condition: { kind: 'loopCondition', text: 'tw.local.count < 3' }, maximum: '10', testBefore: true },
+      loop: { kind: 'standard', condition: { kind: 'loopCondition', text: 'tw.local.count < 3' }, maximum: '10' },
     },
     { kind: 'gateway', id: 'n:gw', name: 'Approved?', element: 'exclusiveGateway', gatewayType: 'exclusive', defaultFlowId: 'f:no' },
     {
@@ -283,13 +283,31 @@ const env = {
   ],
 } satisfies TwxEnvironmentVariableSet;
 
+const messageUca = {
+  kind: 'uca',
+  id: '4.00000000-0000-4000-8000-000000000005',
+  name: 'Parcel Scanned',
+  enabled: true,
+  trigger: { kind: 'message', eventName: '00000000-0000-4000-8000-0000000000e1' },
+} satisfies TwxUca;
+
+const sendNode = {
+  kind: 'event',
+  id: 'n:send',
+  name: 'Send Parcel',
+  element: 'intermediateThrowEvent',
+  position: 'intermediateThrow',
+  definitions: [{ kind: 'message', uca: { raw: messageUca.id, id: messageUca.id } }],
+  inputMappings: [{ kind: 'mapped', parameterId: '2055.parcelId', value: 'tw.local.parcelId' }],
+} satisfies TwxNode;
+
 const uca = {
   kind: 'uca',
   id: '4.00000000-0000-4000-8000-000000000004',
   name: 'Order Arrived',
   enabled: true,
   service: { raw: '/1.00000000-0000-4000-8000-000000000009', id: '1.00000000-0000-4000-8000-000000000009' },
-  trigger: { kind: 'scheduled', schedType: '1', minutes: '0,30' },
+  trigger: { kind: 'scheduled', frequency: '1', minutes: '30' },
 } satisfies TwxUca;
 
 const objects: TwxObject[] = [
@@ -300,6 +318,7 @@ const objects: TwxObject[] = [
   epv,
   env,
   uca,
+  messageUca,
   { kind: 'unknown', objectKind: 'coachView', id: '64.00000000-0000-4000-8000-000000000064', name: 'Example View', element: 'coachView' },
 ];
 
@@ -335,7 +354,7 @@ function describeNode(node: TwxNode): string {
 function describeLoop(loop: TwxLoop): string {
   switch (loop.kind) {
     case 'standard':
-      return loop.testBefore ? 'while' : 'do-while';
+      return loop.maximum ? 'bounded' : 'unbounded';
     case 'multiInstance':
       return loop.isSequential ? 'sequential' : 'parallel';
     case 'unknown':
@@ -379,10 +398,11 @@ const badUnknown: TwxNode = { kind: 'unknown', id: 'u', name: '', element: 'x' }
 
 describe('raw model types', () => {
   it('accepts a hand-written example of every object kind', () => {
-    expect(objects.map((o) => o.kind)).toEqual(['bpd', 'service', 'service', 'businessObject', 'epv', 'environmentVariables', 'uca', 'unknown']);
+    expect(objects.map((o) => o.kind)).toEqual(['bpd', 'service', 'service', 'businessObject', 'epv', 'environmentVariables', 'uca', 'uca', 'unknown']);
+    expect(describeNode(sendNode)).toBe('intermediateThrow event');
     expect(archive.objects).toHaveLength(3);
     expect([...bpd.nodes, ...service.nodes, ...external.nodes].map(describeNode)).toContain('exclusive gateway');
-    expect(bpd.nodes.flatMap((n) => ('loop' in n && n.loop ? [describeLoop(n.loop)] : []))).toEqual(['parallel', 'while']);
+    expect(bpd.nodes.flatMap((n) => ('loop' in n && n.loop ? [describeLoop(n.loop)] : []))).toEqual(['parallel', 'bounded']);
     expect(service.nodes.flatMap((n): TwxEventDefinition[] => (n.kind === 'event' ? n.definitions : [])).map(describeDefinition)).toEqual(['stayOnPage', 'error']);
     expect([badMapping, badGateway, badScript, badUnknown, badLoop]).toHaveLength(5);
   });
