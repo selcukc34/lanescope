@@ -13,7 +13,7 @@ import type {
   TwxLoop,
   TwxMapping,
   TwxNode,
-  TwxObject,
+  TwxObjectModel,
   TwxProcess,
   TwxService,
   TwxUca,
@@ -27,7 +27,7 @@ const DISCOUNT_ID = '1.00000000-0000-4000-8000-000000000003';
 const archive = {
   path: 'example.twx',
   package: {
-    format: { buildVersion: '8.6.6', fixPack: '0' },
+    format: { buildId: 'EXAMPLE-0001', buildVersion: '8.6.6', fixPack: '0' },
     project: { id: '2066.example', name: 'Example App', shortName: 'EXA', isToolkit: false, isSystem: false },
     branch: { id: '2063.example', name: 'Main' },
     snapshot: { id: '2064.example', name: '1.0' },
@@ -44,6 +44,7 @@ const archive = {
     { id: '25.00000000-0000-4000-8000-000000000001', name: 'Order Example', kind: 'bpd', declaredType: 'bpd', inArchive: true },
     { id: PRICE_ID, name: 'Price Example', kind: 'service', declaredType: 'process', inArchive: true },
     { id: '64.00000000-0000-4000-8000-000000000064', name: 'Example View', kind: 'coachView', inArchive: false },
+    { id: '6023.00000000-0000-4000-8000-000000006023', name: 'example.json', kind: 'externalServiceFile', declaredType: 'eSArtifact', inArchive: true },
   ],
   packedToolkits: [{ entry: 'toolkits/example.zip' }],
   issues: [
@@ -57,7 +58,7 @@ const bpd = {
   id: '25.00000000-0000-4000-8000-000000000001',
   name: 'Order Example',
   documentation: '<html><body>Reviews an order.</body></html>',
-  inputs: [{ id: '2007.in', name: 'order', direction: 'input', isList: false, hasDefault: false, seq: 1 }],
+  inputs: [{ id: '2007.in', name: 'order', direction: 'input', isList: false, hasDefault: false, seq: 1, correlator: true }],
   outputs: [],
   variables: [{ id: 'var:approved', name: 'approved', isList: false, hasDefault: true, defaultValue: 'false', tracked: true }],
   epvs: [{ raw: '21.00000000-0000-4000-8000-000000000021', id: '21.00000000-0000-4000-8000-000000000021' }],
@@ -102,10 +103,10 @@ const bpd = {
       loop: {
         kind: 'multiInstance',
         isSequential: false,
-        inputCollection: 'tw.local.orders',
-        inputDataItem: 'order',
+        instances: 'tw.local.orders.listLength',
+        flowCondition: 'Complex',
         completionCondition: { kind: 'completionCondition', text: 'tw.local.done' },
-        settings: { name: 'extensionElements', attrs: {}, text: '', children: [] },
+        cancelRemainingInstances: true,
       },
     },
     {
@@ -136,9 +137,10 @@ const bpd = {
       parentId: 'n:sub',
       laneId: 'sublane:a',
       script: { kind: 'server', text: 'tw.local.count = 1;' },
-      loop: { kind: 'standard', condition: { kind: 'loopCondition', text: 'tw.local.count < 3' }, maximum: '10', testBefore: true },
+      loop: { kind: 'standard', condition: { kind: 'loopCondition', text: 'tw.local.count < 3' }, maximum: '10' },
     },
     { kind: 'gateway', id: 'n:gw', name: 'Approved?', element: 'exclusiveGateway', gatewayType: 'exclusive', defaultFlowId: 'f:no' },
+    { kind: 'gateway', id: 'n:wait', name: 'Wait For', element: 'eventBasedGateway', gatewayType: 'eventBased', eventGatewayType: 'Exclusive', instantiate: false },
     {
       kind: 'event',
       id: 'n:notify',
@@ -177,6 +179,7 @@ const service = {
   name: 'Price Example',
   serviceType: 'clientSideHumanService',
   processType: '10',
+  isShadow: false,
   inputs: [{ id: '2055.amount', name: 'amount', direction: 'input', type: DECIMAL, isList: false, hasDefault: false, seq: 1 }],
   outputs: [{ id: '2055.total', name: 'total', direction: 'output', type: DECIMAL, isList: false, hasDefault: false, seq: 2 }],
   variables: [{ id: '2056.tmp', name: 'tmp', type: DECIMAL, isList: true, hasDefault: false, transient: false }],
@@ -226,6 +229,7 @@ const service = {
   ],
   flows: [
     { id: 's:f:ok', name: 'OK', sourceId: 's:coach', targetId: 's:end', isDefault: false, coachEvent: { flowId: 's:f:ok', bindingId: 'binding:ok', controlPath: 'Button1' } },
+    { id: 's:f:big', name: 'Big', sourceId: 's:gw', targetId: 's:end', isDefault: false, conditionOrder: 1, condition: { kind: 'flowCondition', text: 'tw.local.total > 100' } },
   ],
 } satisfies TwxService;
 
@@ -259,6 +263,7 @@ const businessObject = {
   kind: 'businessObject',
   id: '12.00000000-0000-4000-8000-000000000012',
   name: 'OrderExample',
+  isShadow: false,
   fields: [{ name: 'lines', type: DECIMAL, isList: true, required: false, hidden: false }],
 } satisfies TwxBusinessObject;
 
@@ -283,16 +288,34 @@ const env = {
   ],
 } satisfies TwxEnvironmentVariableSet;
 
+const messageUca = {
+  kind: 'uca',
+  id: '4.00000000-0000-4000-8000-000000000005',
+  name: 'Parcel Scanned',
+  enabled: true,
+  trigger: { kind: 'message', eventName: '00000000-0000-4000-8000-0000000000e1' },
+} satisfies TwxUca;
+
+const sendNode = {
+  kind: 'event',
+  id: 'n:send',
+  name: 'Send Parcel',
+  element: 'intermediateThrowEvent',
+  position: 'intermediateThrow',
+  definitions: [{ kind: 'message', uca: { raw: messageUca.id, id: messageUca.id } }],
+  inputMappings: [{ kind: 'mapped', parameterId: '2055.parcelId', value: 'tw.local.parcelId' }],
+} satisfies TwxNode;
+
 const uca = {
   kind: 'uca',
   id: '4.00000000-0000-4000-8000-000000000004',
   name: 'Order Arrived',
   enabled: true,
   service: { raw: '/1.00000000-0000-4000-8000-000000000009', id: '1.00000000-0000-4000-8000-000000000009' },
-  trigger: { kind: 'scheduled', schedType: '1', minutes: '0,30' },
+  trigger: { kind: 'scheduled', frequency: '1', minutes: '30' },
 } satisfies TwxUca;
 
-const objects: TwxObject[] = [
+const objects: TwxObjectModel[] = [
   bpd,
   service,
   external,
@@ -300,6 +323,8 @@ const objects: TwxObject[] = [
   epv,
   env,
   uca,
+  messageUca,
+  { kind: 'managedAsset', id: '61.00000000-0000-4000-8000-000000000061', name: 'helpers.js', assetType: 'J', mimeType: 'text/javascript', path: 'files/61.00000000-0000-4000-8000-000000000061/00000000-0000-4000-8000-0000000000f1' },
   { kind: 'unknown', objectKind: 'coachView', id: '64.00000000-0000-4000-8000-000000000064', name: 'Example View', element: 'coachView' },
 ];
 
@@ -335,7 +360,7 @@ function describeNode(node: TwxNode): string {
 function describeLoop(loop: TwxLoop): string {
   switch (loop.kind) {
     case 'standard':
-      return loop.testBefore ? 'while' : 'do-while';
+      return loop.maximum ? 'bounded' : 'unbounded';
     case 'multiInstance':
       return loop.isSequential ? 'sequential' : 'parallel';
     case 'unknown':
@@ -379,10 +404,11 @@ const badUnknown: TwxNode = { kind: 'unknown', id: 'u', name: '', element: 'x' }
 
 describe('raw model types', () => {
   it('accepts a hand-written example of every object kind', () => {
-    expect(objects.map((o) => o.kind)).toEqual(['bpd', 'service', 'service', 'businessObject', 'epv', 'environmentVariables', 'uca', 'unknown']);
-    expect(archive.objects).toHaveLength(3);
+    expect(objects.map((o) => o.kind)).toEqual(['bpd', 'service', 'service', 'businessObject', 'epv', 'environmentVariables', 'uca', 'uca', 'managedAsset', 'unknown']);
+    expect(describeNode(sendNode)).toBe('intermediateThrow event');
+    expect(archive.objects).toHaveLength(4);
     expect([...bpd.nodes, ...service.nodes, ...external.nodes].map(describeNode)).toContain('exclusive gateway');
-    expect(bpd.nodes.flatMap((n) => ('loop' in n && n.loop ? [describeLoop(n.loop)] : []))).toEqual(['parallel', 'while']);
+    expect(bpd.nodes.flatMap((n) => ('loop' in n && n.loop ? [describeLoop(n.loop)] : []))).toEqual(['parallel', 'bounded']);
     expect(service.nodes.flatMap((n): TwxEventDefinition[] => (n.kind === 'event' ? n.definitions : [])).map(describeDefinition)).toEqual(['stayOnPage', 'error']);
     expect([badMapping, badGateway, badScript, badUnknown, badLoop]).toHaveLength(5);
   });

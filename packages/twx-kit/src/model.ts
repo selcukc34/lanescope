@@ -51,8 +51,10 @@ export interface TwxRef {
   /** The object id it names, e.g. "1.bebd697e-…" (prefixes removed). */
   id: string;
   /**
-   * The dependency prefix before "/", when the object is in a toolkit
-   * (matches TwxDependency.prefix). Undefined for the export's own objects.
+   * The dependency prefix before "/" (matches TwxDependency.prefix).
+   * Undefined for a bare id or an empty prefix ("/12.…"). An empty prefix
+   * does not prove the object is the app's own (System Data types are written
+   * that way too): the container whose package.xml declares the id owns it.
    */
   toolkitPrefix?: string;
 }
@@ -96,7 +98,9 @@ export interface TwxPackageInfo {
 }
 
 export interface TwxFormat {
-  /** e.g. "8.6.6". */
+  /** e.g. "BPM8600-20231207-195219"; its prefix does not name the release. */
+  buildId?: string;
+  /** e.g. "8.6.6"; with fixPack it names the release ("8.6.6.23020"). */
   buildVersion?: string;
   /** e.g. "23020". */
   fixPack?: string;
@@ -139,6 +143,11 @@ export type TwxObjectKind =
   | 'managedAsset' // 61.
   | 'projectDefaults' // 63.
   | 'trackingGroup' // 14.
+  | 'externalServiceFile' // 6023. (eSArtifact: schema and OpenAPI files of an external service)
+  | 'userAttributeDefinition' // 51.
+  | 'resourceBundleGroup' // 50.
+  | 'uiTheme' // 72.
+  | 'restService' // 2051.
   | 'unknown';
 
 /** One object of the export: declared in package.xml, present as objects/<id>.xml, or both. */
@@ -154,7 +163,7 @@ export interface TwxObjectEntry {
   inArchive: boolean;
 }
 
-/** The export as a whole. Objects are read on demand into TwxObject. */
+/** The export as a whole. Objects are read on demand into TwxObjectModel. */
 export interface TwxArchive {
   /** Path of the file that was read (or a label for in-memory data). */
   path: string;
@@ -182,14 +191,28 @@ export interface TwxPackedToolkit {
 // Objects
 
 /** An object file (objects/<id>.xml) read into the model. */
-export type TwxObject =
+export type TwxObjectModel =
   | TwxProcess
   | TwxService
   | TwxBusinessObject
   | TwxEpv
   | TwxEnvironmentVariableSet
   | TwxUca
+  | TwxManagedAsset
   | TwxUnknownObject;
+
+/**
+ * A managed file (objects/61.*.xml, managedAsset). Server files (assetType
+ * "J", e.g. JavaScript) can declare functions that server scripts call.
+ */
+export interface TwxManagedAsset extends TwxNamed {
+  kind: 'managedAsset';
+  /** assetTypeCode as written: "W" web file, "T" theme bundle, "J" server file. */
+  assetType?: string;
+  mimeType?: string;
+  /** Entry of the payload in the archive: files/<61.id>/<assetUuid>. */
+  path?: string;
+}
 
 /** An object of a kind the model does not read (yet): coach views, participants, ... */
 export interface TwxUnknownObject extends TwxNamed {
@@ -221,7 +244,10 @@ export interface TwxVariable extends TwxNamed {
 
 /** An input or output of a BPD, a service, or an integration operation. */
 export interface TwxParameter extends TwxVariable {
+  /** parameterType 1 or 2 (3, the error a service throws, is not a parameter: its error end event holds the code). */
   direction: 'input' | 'output';
+  /** BPD inputs: pool/inputParameter/isProcessInstanceCorrelator, used to correlate messages to an instance. */
+  correlator?: boolean;
   /** Position in the signature (classic seq); undefined when not written. */
   seq?: number;
 }
@@ -232,6 +258,8 @@ export interface TwxBusinessObject extends TwxNamed {
   /** twClass/type as written. */
   classType?: string;
   isShared?: boolean;
+  /** isShadow: a type an external service generated and hides. */
+  isShadow?: boolean;
   /** Empty for a type without a definition (e.g. a simple type). */
   fields: TwxField[];
 }
@@ -268,9 +296,9 @@ export type TwxScriptKind =
   | 'activityCondition'
   /** Script of a UCA message event (ucaMessageEventDefinition/script). */
   | 'messageEvent'
-  /** Condition of a standard loop (standardLoopCharacteristics/loopCondition). */
+  /** Condition of a standard loop (loopSettings@loopCondition). */
   | 'loopCondition'
-  /** Completion condition of a multi-instance loop (multiInstanceLoopCharacteristics/completionCondition). */
+  /** Completion condition of a multi-instance loop with a "Complex" flow condition (loopSettings@loopCondition). */
   | 'completionCondition';
 
 /** JavaScript held by the export. */
@@ -298,7 +326,12 @@ export interface TwxMappedValue {
   value: string;
   /** assignment/extensionElements/mappingMode as written, e.g. "simple", "literal". */
   mappingMode?: string;
-  /** The other side as written, e.g. "tw.inputs.amount"; names the parameter when the callee is not known. */
+  /**
+   * The other side as written, e.g. "tw.inputs.amount"; names the parameter
+   * when the callee is not known. Two literal forms occur: Process
+   * Designer's literal mapping (""text"", mappingMode "literal") and a
+   * JavaScript string written as an expression ("text", no mappingMode).
+   */
   counterpart?: string;
   /** evaluatesToTypeRef of the value side, when written: the type the expression yields. */
   valueType?: TwxRef;
@@ -460,53 +493,46 @@ export interface TwxActivityCondition {
 
 /** Activities that can repeat: calls, tasks, script tasks and sub-processes. */
 export interface TwxLoopable {
-  /** standardLoopCharacteristics or multiInstanceLoopCharacteristics; undefined when the activity runs once. */
+  /** extensionElements/loopSettings; undefined when the activity runs once. */
   loop?: TwxLoop;
 }
 
 /**
- * How an activity repeats. Attributes follow BPMN 2.0; not yet seen in a
- * BAW export (see docs/design.md), so BAW's own settings are kept raw.
+ * How an activity repeats. BAW 8.6.6 writes extensionElements/loopSettings
+ * (xsi:type tStandardLoopSettings or tMultiInstanceLoopSettings), not the
+ * BPMN 2.0 loop elements; the classic flowObject/component holds the same in
+ * coded form (see docs/design.md, Loops).
  */
 export type TwxLoop = TwxStandardLoop | TwxMultiInstanceLoop | TwxUnknownLoop;
 
-/** standardLoopCharacteristics: repeat while a condition holds. */
+/** tStandardLoopSettings: the activity runs again while a condition holds. */
 export interface TwxStandardLoop {
   kind: 'standard';
-  /** loopCondition. */
+  /** loopSettings@loopCondition; undefined when empty. */
   condition?: TwxScript;
-  /** loopMaximum as written (a number, or an expression in BAW). */
+  /** loopSettings@loopMaximum: an expression for the most runs, as written. */
   maximum?: string;
-  /** testBefore: test the condition before each run (a while loop), not after. */
-  testBefore?: boolean;
-  /** The element's extensionElements, kept whole. */
-  settings?: TwxRawElement;
 }
 
-/** multiInstanceLoopCharacteristics: one run per item of a list, in sequence or in parallel. */
+/** tMultiInstanceLoopSettings: several instances of the activity, in sequence or in parallel. */
 export interface TwxMultiInstanceLoop {
   kind: 'multiInstance';
-  /** isSequential; false means the instances run in parallel. */
+  /** loopSettings@sequential; false means the instances run in parallel. */
   isSequential: boolean;
-  /** loopCardinality: an expression for the number of runs. */
-  cardinality?: string;
-  /** loopDataInputRef: the list the runs iterate over, as written. */
-  inputCollection?: string;
-  /** inputDataItem: the item each run receives (its name, else its id). */
-  inputDataItem?: string;
-  /** loopDataOutputRef, as written. */
-  outputCollection?: string;
-  /** outputDataItem (its name, else its id). */
-  outputDataItem?: string;
-  /** completionCondition: stops the remaining runs when it holds. */
+  /** loopSettings@startQuantity: an expression for the number of instances, as written. */
+  instances?: string;
+  /**
+   * loopSettings@miFlowCondition as written: "All" waits for every instance,
+   * "Complex" (conditional wait) until completionCondition holds.
+   */
+  flowCondition?: string;
+  /** loopSettings@loopCondition of a "Complex" flow condition; undefined when empty. */
   completionCondition?: TwxScript;
-  /** behavior as written, e.g. "All". */
-  behavior?: string;
-  /** The element's extensionElements (BAW's multi-instance settings), kept whole. */
-  settings?: TwxRawElement;
+  /** loopSettings@cancelRemainingInstances: when the condition holds, the instances still running are cancelled. */
+  cancelRemainingInstances: boolean;
 }
 
-/** Loop characteristics of a form not seen before. */
+/** Loop settings of a form not seen before (another loopSettings type, or the BPMN 2.0 loop elements). */
 export interface TwxUnknownLoop {
   kind: 'unknown';
   raw: TwxRawElement;
@@ -524,8 +550,10 @@ export interface TwxEventNode extends TwxNodeBase, TwxPrePost {
   interrupting?: boolean;
   /** Boundary events: parallelMultiple, as written (BAW: a repeating timer). */
   parallelMultiple?: boolean;
-  /** Data the event passes on (e.g. an error boundary's dataOutputAssociation). */
+  /** Data the event receives (dataOutputAssociation: a message catch event, an error boundary). */
   outputMappings?: TwxMapping[];
+  /** Data the event sends (dataInputAssociation: a message throw event, to the inputs of the UCA's service). */
+  inputMappings?: TwxMapping[];
   /** Service end events: extensionElements/endStateId. */
   endStateId?: string;
 }
@@ -581,7 +609,12 @@ export interface TwxMessageDefinition {
 
 export interface TwxGatewayNode extends TwxNodeBase {
   kind: 'gateway';
-  gatewayType: 'exclusive' | 'inclusive' | 'parallel' | 'eventBased';
+  /** Split and join are told apart only by the number of flows. */
+  gatewayType: 'exclusive' | 'inclusive' | 'parallel' | 'eventBased' | 'complex';
+  /** eventBasedGateway@eventGatewayType as written, e.g. "Exclusive". */
+  eventGatewayType?: string;
+  /** eventBasedGateway@instantiate. */
+  instantiate?: boolean;
 }
 
 /** A script task. */
@@ -707,6 +740,12 @@ export interface TwxFlow extends TwxNamed {
   condition?: TwxScript;
   /** True when the source node's `default` names this flow (gateways, and activities and events in BAW). */
   isDefault: boolean;
+  /**
+   * Service flows: the position in which the gateway tests this flow's
+   * condition (classic SwitchCondition/seq, from 1). Undefined for a default
+   * flow and in BPDs, whose conditions have no order.
+   */
+  conditionOrder?: number;
   /** Flows leaving a coach: the boundary event that takes them. */
   coachEvent?: TwxCoachBoundaryEvent;
   visual?: TwxLinkVisual;
@@ -729,7 +768,7 @@ export interface TwxProcess extends TwxNamed {
   epvs: TwxRef[];
   /** Every flow node, nested ones included (parentId names the sub-process). */
   nodes: TwxNode[];
-  /** Every sequence flow, nested ones included, in document order (the order a gateway tests them). */
+  /** Every sequence flow, nested ones included, in document order (a BPD's conditions have no test order). */
   flows: TwxFlow[];
   /** Lanes; undefined when the export has no diagram for the BPD. */
   lanes?: TwxLaneDiagram;
@@ -745,6 +784,7 @@ export type TwxServiceType =
   | 'externalService' // 11 (REST, Web service)
   | 'ucaService' // 9
   | 'deploymentService' // 13
+  | 'heritageHumanService' // 3
   | 'unknown';
 
 /** A service object (objects/1.*.xml). */
@@ -755,6 +795,8 @@ export interface TwxService extends TwxNamed {
   processType?: string;
   /** Classic process/description. */
   description?: HtmlFragment;
+  /** globalUserTask isShadow: the hidden UI BAW generates for an inline user task. */
+  isShadow?: boolean;
   inputs: TwxParameter[];
   outputs: TwxParameter[];
   /** Private variables. */
@@ -763,7 +805,7 @@ export interface TwxService extends TwxNamed {
   epvs: TwxRef[];
   /** Steps; empty when the export holds no BPMN2 model for the service. */
   nodes: TwxNode[];
-  /** Sequence flows in document order (the order a gateway tests them). */
+  /** Sequence flows in document order; the test order of conditions is TwxFlow.conditionOrder. */
   flows: TwxFlow[];
   /** False when the export holds no BPMN2 model for the service (see issues). */
   hasModel: boolean;
@@ -818,7 +860,7 @@ export interface TwxEnvironmentVariable {
   name: string;
   /** defaultValue as written: literal text, not JavaScript; often empty when environmentValues are set. */
   defaultValue?: string;
-  /** envVarTypeId as written. */
+  /** envVarTypeId as written: 2106.0 plain, 2106.11 REST server definition (JSON), 2106.14 REST binding. */
   typeId?: string;
   /** envVarDefault: the value per environment type (development, test, ...). */
   environmentValues?: TwxEnvironmentValue[];
@@ -849,15 +891,21 @@ export interface TwxUca extends TwxNamed {
   queue?: string;
 }
 
-/** Values as written; their meaning per BAW version is in docs/design.md. */
+/**
+ * How a UCA starts, from underCoverAgent/schedType: "2" is On Event
+ * (message), "1" is Time Elapsed (scheduled); ucaEventTypeRef agrees
+ * (2115.1, 2115.0). Values as written.
+ */
 export type TwxUcaTrigger =
-  | { kind: 'message' }
+  | {
+      kind: 'message';
+      /** schedEventName as written. */
+      eventName?: string;
+    }
   | {
       kind: 'scheduled';
-      /** schedType, freqType, schedEventName and the minute/hour/day/month lists. */
-      schedType?: string;
+      /** freqType, and the minute/hour/day/month lists, as written (their codes are not decoded). */
       frequency?: string;
-      eventName?: string;
       minutes?: string;
       hours?: string;
       days?: string;
