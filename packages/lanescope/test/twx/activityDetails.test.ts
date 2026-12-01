@@ -264,7 +264,7 @@ const SERVICE = `<teamworks><process id="1.svc" name="Svc"><processType>12</proc
 </process></teamworks>`;
 
 function read(processBody: string) {
-  const result = readBpd(bpd(processBody), conversionOf({ '1.svc': SERVICE }));
+  const result = readBpd('25.p', conversionOf({ '25.p': bpd(processBody), '1.svc': SERVICE }));
   if (result.kind !== 'process') throw new Error(`not a process: ${result.kind}`);
   return result;
 }

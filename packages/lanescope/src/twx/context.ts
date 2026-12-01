@@ -4,7 +4,6 @@
 // (CalleeInternals), each read once and cached.
 
 import { localRef, type TwxFile, type TwxIssue, type TwxService } from 'twx-kit';
-import { attr, child, childText, children } from 'twx-kit/xml';
 import { docText } from 'twx-kit/text';
 import type { CalleeInternals, DataField, DataType } from '../model/model';
 import { serviceInternals } from './serviceReader';
@@ -183,24 +182,21 @@ export class TwxConversion {
     }
   }
 
-  /** The app's business objects (objects/12.*.xml) as data types, sorted by name. */
+  /** The app's business objects (objects/12.*.xml, read by twx-kit) as data types, sorted by name. */
   dataTypes(): DataType[] {
     const out: DataType[] = [];
     for (const id of this.file.preloadedIds()) {
       if (!id.startsWith('12.')) continue;
-      const cls = this.file.resolver.element(id)?.children[0];
-      if (!cls || cls.name !== 'twClass') continue;
-      const fields: DataField[] = children(child(cls, 'definition'), 'property').map((p) => {
-        const typeRef = childText(p, 'classRef');
-        return {
-          name: childText(p, 'name') ?? '',
-          type: this.typeName(typeRef) ?? (typeRef ? localRef(typeRef) : ''),
-          required: childText(p, 'propertyRequired')?.toLowerCase() === 'true',
-          list: childText(p, 'arrayProperty')?.toLowerCase() === 'true',
-        };
-      });
-      const type: DataType = { name: attr(cls, 'name') ?? id, fields };
-      const doc = docText(childText(cls, 'description'));
+      const bo = this.file.readObjectNow(id);
+      if (bo?.kind !== 'businessObject') continue;
+      const fields: DataField[] = bo.fields.map((f) => ({
+        name: f.name,
+        type: this.typeName(f.type?.raw) ?? f.type?.id ?? '',
+        required: f.required,
+        list: f.isList,
+      }));
+      const type: DataType = { name: bo.name || bo.id, fields };
+      const doc = docText(bo.documentation);
       if (doc) type.documentation = doc;
       out.push(type);
     }
