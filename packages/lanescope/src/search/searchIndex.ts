@@ -9,10 +9,11 @@
 // from the package's CalleeDiagramSource (cached there).
 // Packed toolkits are not read. Pure: no vscode.
 //
-// With showScripts off, script text is not put in the index at all; the
-// index only counts what it left out.
+// With showScripts off, script text (and a loop's expressions and
+// conditions, which are code too) is not put in the index at all; the index
+// only counts what it left out.
 
-import { KIND_LABELS } from '../model/labels';
+import { KIND_LABELS, loopTypeText } from '../model/labels';
 import { buildCallGraph, readServiceDiagrams, refKey, type CallNodeRef } from '../model/callGraph';
 import type { CalledElement, CoachSummary, DataMapping, DataParameter, FlowNode, Process, ProcessPackage, ProcessVariable } from '../model/model';
 import { subProcessLevels } from '../model/subProcess';
@@ -177,6 +178,17 @@ function indexProcess(b: IndexBuilder, o: number, process: Process, kindLabel: s
     if (node.coach) addCoach(b, g, node.coach);
     b.add(g, 'Event', node.eventType);
     b.add(g, 'Catches', node.errorEvent?.errorCode);
+    if (node.loop) {
+      b.add(g, 'Loop', loopTypeText(node.loop));
+      // A loop's expressions and conditions are code: indexed like scripts.
+      if (node.loop.kind === 'standard') {
+        b.script(g, 'Loop maximum', node.loop.maximum);
+        b.script(g, 'Loop condition', node.loop.condition);
+      } else if (node.loop.kind === 'multiInstance') {
+        b.script(g, 'Loop instances', node.loop.instances);
+        b.script(g, 'Completion condition', node.loop.completionCondition);
+      }
+    }
   }
 
   for (const flow of process.flows) {

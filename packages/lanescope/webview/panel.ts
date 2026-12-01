@@ -11,6 +11,7 @@ import type {
   ElementDetails,
   FlowDetails,
   LaneDetails,
+  LoopDetails,
   MappingDetails,
   NodeDetails,
   OutgoingFlowDetails,
@@ -723,6 +724,7 @@ function renderNode(d: NodeDetails, ctx: NodeContext): HTMLElement {
       ['Service type', d.serviceType],
       ['Calls', d.calls],
       ['Contains', d.containsNodes !== undefined ? containsText(d.containsNodes) : undefined],
+      ['Loop', d.loop?.type],
       ['Event', d.eventType],
       ['Attached to', d.boundary?.attachedTo],
       ['Catches', d.boundary ? catchesText(d.boundary) : undefined],
@@ -739,6 +741,7 @@ function renderNode(d: NodeDetails, ctx: NodeContext): HTMLElement {
     d.coach ? section('Controls', controlsTable(d.coach)) : null,
     d.userTask ? assignmentSection(d.userTask) : null,
     d.timer ? timerSection(d.timer) : null,
+    d.loop ? loopSection(d.loop) : null,
     d.outgoing ? section('Outgoing conditions', outgoingTable(d.outgoing)) : null,
     // A call's mapping lists every parameter of the signature, so it replaces the plain list.
     d.inputMappings
@@ -920,6 +923,23 @@ function timerSection(t: TimerDetails): HTMLElement {
       ['Interrupting', flag(t.interrupting)],
       ['Repeating', flag(t.repeating)],
     ]),
+  );
+}
+
+/** Loop settings, and its expressions as script blocks; nothing more than the Loop row for loops of an unknown form. */
+function loopSection(l: LoopDetails): HTMLElement | null {
+  if (l.settings.length === 0 && l.expressions.length === 0 && l.hiddenExpressions === 0) return null;
+  return h(
+    'section',
+    {},
+    h('h3', {}, 'Loop'),
+    l.settings.length > 0 ? fields(l.settings) : null,
+    ...l.expressions.map((e) => {
+      const pre = h('pre', { class: 'code script' });
+      pre.textContent = e.text;
+      return subsection(e.label, pre);
+    }),
+    l.hiddenExpressions > 0 ? h('p', { class: 'hint' }, 'Loop expressions hidden by the lanescope.showScripts setting.') : null,
   );
 }
 

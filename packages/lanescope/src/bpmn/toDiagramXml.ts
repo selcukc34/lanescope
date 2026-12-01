@@ -199,6 +199,17 @@ function createNode(moddle: ReturnType<typeof BpmnModdle>, node: FlowNode, warni
   if (node.performer && el.$instanceOf('bpmn:Activity')) {
     el.resources = [moddle.create('bpmn:Performer', { name: node.performer })];
   }
+  // The loop marker only: the loop's expressions and conditions are code and never written.
+  if (node.loop && el.$instanceOf('bpmn:Activity')) {
+    if (node.loop.kind === 'standard') {
+      el.loopCharacteristics = moddle.create('bpmn:StandardLoopCharacteristics', {});
+    } else if (node.loop.kind === 'multiInstance') {
+      const mi = moddle.create('bpmn:MultiInstanceLoopCharacteristics', {});
+      // Written as an attribute so that "false" (the default, which moddle leaves out) is explicit too.
+      mi.$attrs!.isSequential = String(node.loop.sequential);
+      el.loopCharacteristics = mi;
+    }
+  }
   // Error end events and error boundaries (drawn as intermediate events) get the error marker.
   if (node.errorEvent && (el.$instanceOf('bpmn:EndEvent') || el.$instanceOf('bpmn:IntermediateCatchEvent'))) {
     el.eventDefinitions = [moddle.create('bpmn:ErrorEventDefinition', {})];

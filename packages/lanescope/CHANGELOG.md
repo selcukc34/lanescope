@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Loop markers:** tasks, calls and sub-processes that repeat (TWX loop settings, Bob `standardLoopCharacteristics` / `multiInstanceLoopCharacteristics`) are drawn with the standard BPMN loop or multi-instance marker, also inside an opened sub-process. The details panel shows a **Loop** row and section: the type (standard loop, or multi-instance in sequence or in parallel), the flow condition (All or Complex), cancel remaining, and the maximum, loop condition, number of instances and completion condition. The expressions are treated as scripts: hidden with `lanescope.showScripts` off, searched only while it is on, and never put in a BPMN export (the marker is). The Changes tab reports a loop added, removed or of another type ("Loop: (none) → "Standard loop"") and "Loop settings changed" otherwise. Loop settings of an unknown form show only their type, without a marker or a warning.
+
 ### Internal
 
 - Repository restructured as a monorepo (the extension is in `packages/lanescope/`); no user-facing change.
