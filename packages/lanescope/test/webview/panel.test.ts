@@ -3,7 +3,7 @@
 // and tab switching make.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isTabId, SidePanel, TAB_IDS, type TabId } from '../../webview/panel';
+import { isTabId, SidePanel, TAB_IDS, type ChangesActions, type TabId } from '../../webview/panel';
 
 class FakeNode {
   readonly children: FakeNode[] = [];
@@ -68,7 +68,16 @@ afterAll(() => {
   g.document = saved;
 });
 
-const NO_CHANGES = { reveal: () => undefined, clearComparison: () => undefined };
+const NO_CHANGES: ChangesActions = {
+  reveal: () => undefined,
+  clearComparison: () => undefined,
+  revealTrace: () => undefined,
+  clearDescription: () => undefined,
+  revealSearch: () => undefined,
+  showCaller: () => undefined,
+  focusSearchBox: () => undefined,
+  searchScopeChanged: () => undefined,
+};
 
 function panelWith(initialTab?: TabId): { panel: SidePanel; reported: TabId[]; root: FakeNode } {
   const reported: TabId[] = [];

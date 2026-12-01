@@ -31,7 +31,7 @@ Status: **extraction complete**. The archive infrastructure, the API (`openTwx`,
 
 New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warnings, callees as the viewer names them, services one level deep, business objects as data types) and `src/twx/convert.ts` (scripts, parameters, variables and call mappings to the diagram model). `twxImport.ts` opens the export with `openTwx` and converts the raw model into a `ProcessPackage`.
 
-**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view and BPD issues), and everything about drawing (kinds, bounds, ports, lane bands, XML-safe ids). Lanescope does not use the new raw fields (loops, pre/post assignments, activity conditions, message definitions, UCAs, EPVs, environment variables).
+**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view and BPD issues), and everything about drawing (kinds, bounds, ports, lane bands, XML-safe ids). Lanescope did not use the new raw fields at first; it now converts loops (`TwxLoop`, see Loops) and still does not use pre/post assignments, activity conditions, message definitions, UCAs, EPVs or environment variables.
 
 **Done in two steps** (services first, then BPDs and the other objects). A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) stayed identical across both, and reading the largest local export took as long as before.
 
@@ -265,6 +265,7 @@ Tests move with their code: the reader parts of `test/twx/*.test.ts` and `test/s
 | `FlowNode.eventType`, `CalleeStep.eventType` | `TwxEventDefinition` kind (`stayOnPage`, `postponeTask`, `error` + `errorCode`) |
 | `FlowNode.attachedToId` | `TwxEventNode.attachedToId` |
 | `FlowNode.errorEvent`, `ErrorBoundary` (`catchAll`, `errorCode`, `to`) | `TwxErrorDefinition` + the boundary's outgoing flow |
+| `FlowNode.loop` (`ActivityLoop`) | `TwxLoop` of BPD calls, tasks, script tasks and sub-processes (Lanescope `toLoop`: `standard` maximum and condition; `multiInstance` `isSequential`, `instances`, `flowCondition`, `completionCondition`, `cancelRemainingInstances`; `unknown` keeps only `raw` xsi:type, else element name; blank expressions dropped, condition line ends normalised). Service steps: none |
 | `CalleeStep.kind` | Lanescope from `TwxNode.kind` (`integration` → rest, `coach`, `event` with stay/postpone, ...) |
 | `CalleeStep.conditions` (`StepCondition`) | Outgoing `TwxFlow`s of the gateway: target name, `condition.text`, `isDefault` |
 | `Flow.id`, `name`, `sourceId`, `targetId` | `TwxFlow.id`, `name`, `sourceId`, `targetId` |
@@ -306,7 +307,7 @@ Not read by Lanescope today (or read only in part). Element names are local name
 | `TwxMappedValue.valueType` | `assignment/to@evaluatesToTypeRef` (message event output mappings) | Not read |
 | `TwxMessageDefinition.correlationParameterId` | Event `extensionElements/correlationParameterId` | Not read |
 | `TwxEnvironmentVariable.environmentValues` | `envVar/envVarDefault` (`envTypeId`, `value`) | Not read |
-| `TwxLoop` on calls, tasks, script tasks, sub-processes | `extensionElements/loopSettings` (see Loops) | Not read |
+| `TwxLoop` on calls, tasks, script tasks, sub-processes | `extensionElements/loopSettings` (see Loops) | Read for BPD activities (`FlowNode.loop`: marker, details, search, comparison); not for service steps |
 | `TwxFlow.conditionOrder` | Service flows: classic `item` (Switch) `TWComponent/SwitchCondition/seq`; the BPMN2 `outgoing` list has the default first, then the same order | Not read |
 | `TwxParameter.correlator` | BPD `pool/inputParameter/isProcessInstanceCorrelator` | Not read |
 | `TwxGatewayNode` `complex`, `eventGatewayType`, `instantiate` | `complexGateway`; `eventBasedGateway@eventGatewayType`, `@instantiate` | Read as kind only |
