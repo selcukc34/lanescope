@@ -1,6 +1,6 @@
 # twx-kit design
 
-Status: **in progress**. The archive infrastructure, the API (`openTwx`, `readObject`, `readAll`) and the **service** reader are in twx-kit, and Lanescope converts their raw model. The BPD, business object, EPV, environment variable and UCA readers are next (the second step of the split).
+Status: **extraction complete**. The archive infrastructure, the API (`openTwx`, `readObject`, `readAll`) and the readers of **BPDs, services, business objects, EPVs, environment variable sets and UCAs** are in twx-kit. Lanescope reads every `.twx` through them and only converts the raw model into its diagram model; it reads no object XML itself. The package is not published yet (see Build and publish).
 
 ## Status
 
@@ -24,14 +24,16 @@ Status: **in progress**. The archive infrastructure, the API (`openTwx`, `readOb
 
 | Lanescope file (kept) | Reading part in twx-kit (new) |
 | --- | --- |
-| `src/twx/serviceReader.ts`: `CalleeInternals` / `CalleeStep` shaping, flow order, `StepCondition`, `stepNode`, `nodeBounds`, the warning texts | `src/serviceReader.ts`: `TwxService` |
+| `src/twx/serviceReader.ts`: `CalleeInternals` / `CalleeStep` shaping, flow order, `StepCondition`, `stepNode`, `nodeBounds`, the warning texts | `src/serviceReader.ts`: `TwxService`; `readNode` and `readFlow`, shared with the BPD reader |
+| `src/twx/bpdReader.ts`: `FlowNodeKind` mapping (`ACTIVITY_TYPES`, `TASKS`, `SERVICE_TYPES`), performer from the lane, absolute bounds (`nodeSize`), lane bands, `withXmlIds`, default flows kept on gateways only, the warning texts (including those for twx-kit's issue codes `no-model`, `unreadable-model`, `no-process`, `doctype`) | `src/bpdReader.ts`: `TwxProcess` (BPMN2 walk with sub-processes, classic lanes and positions, sub-process diagram objects, loops, pre/post assignments, variables, correlators, EPV links) |
+| `src/twx/context.ts`: business objects as `DataType`s | `src/objectReaders.ts`: `TwxBusinessObject` (and `TwxEpv`, `TwxEnvironmentVariableSet`, `TwxUca`, which Lanescope does not use) |
 | `src/twx/diagram.ts`: `portLocation`, `withXmlIds`, raw values to bounds and ports | `src/visual.ts`: `nodeVisualInfo`, `linkVisualInfo`, classic `layoutData` |
 
-New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warnings, callees as the viewer names them, services one level deep, business objects as data types) and `src/twx/convert.ts` (scripts, parameters, variables and call mappings to the diagram model). `twxImport.ts` opens the export with `openTwx` and converts it.
+New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warnings, callees as the viewer names them, services one level deep, business objects as data types) and `src/twx/convert.ts` (scripts, parameters, variables and call mappings to the diagram model). `twxImport.ts` opens the export with `openTwx` and converts the raw model into a `ProcessPackage`.
 
-**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view issues), and, until the second step, `src/twx/bpdReader.ts` (it uses twx-kit's element readers through `twx-kit/readers`) and the business object conversion.
+**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view and BPD issues), and everything about drawing (kinds, bounds, ports, lane bands, XML-safe ids). Lanescope does not use the new raw fields (loops, pre/post assignments, activity conditions, message definitions, UCAs, EPVs, environment variables).
 
-**Next:** the BPD reader (`TwxProcess`: lanes, classic positions, sub-process diagrams, loops, BPD pre/post assignments, activity conditions, message and timer definitions, correlators) and the readers of business objects, EPVs, environment variables and UCAs; then `readObject` returns them instead of `TwxUnknownObject`, and `bpdReader.ts` becomes the BPD converter. A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) stays identical across each step (it did for this one).
+**Done in two steps** (services first, then BPDs and the other objects). A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) stayed identical across both, and reading the largest local export took as long as before.
 
 ## API
 
@@ -39,9 +41,9 @@ New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warn
 | --- | --- |
 | `openTwx(path \| bytes, { limits?, path?, keepRaw? })` | Reads the archive index at once: `package.xml`, every object (declared or present), the packed toolkits, archive issues. Returns a `TwxFile`. |
 | `TwxFile.archive` | The index (`TwxArchive`), plain data. |
-| `TwxFile.readObject(id)` | One object read into the raw model on first use, then cached (the same object every time). Services are `TwxService`; other kinds are `TwxUnknownObject` until their readers follow. Undefined when the archive has none or it cannot be parsed (an issue). |
+| `TwxFile.readObject(id)` | One object read into the raw model on first use, then cached (the same object every time): `TwxProcess` (BPDs and sub-process diagram objects), `TwxService`, `TwxBusinessObject`, `TwxEpv`, `TwxEnvironmentVariableSet`, `TwxUca`; every other kind (participants, coach views, managed assets, ...) and a file without the element of its kind is a `TwxUnknownObject`, with its element in `raw` only with `keepRaw` (decision 11). Undefined when the archive has none or it cannot be parsed (an issue). |
 | `TwxFile.readObjectNow(id)` | The same, synchronously, for the objects read up front (BPDs, services, business objects). |
-| `TwxFile.readAll()` | Every object of the archive, in index order. |
+| `TwxFile.readAll()` | Every object of the archive, in index order, each read into its type. |
 | `TwxFile.issues`, `readIssues` | Everything the readers reported (`TwxIssue`: code, message, object, element). |
 | `TwxFile.toolkitPackages()` | `package.xml` of each packed toolkit, read once. |
 | `TwxFile.resolver` | `TwxResolver`: `callee(ref)` (classic signature in `seq` order), `typeName(ref)`, `objectName(id)`, `coachViewName(ref)` (async: app views, then packed toolkits). |
@@ -49,7 +51,8 @@ New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warn
 | `isLiteralMapping(mapping)` | Process Designer's literal form (`""text""` or `mappingMode` "literal"). |
 | `parseRef`, `localRef`, `SYSTEM_DATA_TYPES` | References as written → object id and toolkit prefix; System Data type names. |
 | `twx-kit/archive`: `readTwxArchive`, `readTwxFile` | The archive layer under the API (`TwxArchiveContent`: index, objects read up front, lazy reads). |
-| `twx-kit/readers` | Element-level readers (script, mappings, parameters, variables, loop, activity condition, diagram data, `readService`). |
+| `twx-kit/readers` | The object readers (`readBpd`, `readService`, `readBusinessObject`, `readEpv`, `readEnvironmentVariables`, `readUca`) and the element-level readers (script, mappings, parameters, variables, loop, activity condition, diagram data). |
+| Issue codes | Archive: `unsafe-entry`, ... (see `twxReader.ts`). Objects: `unreadable-object`, `doctype`, `missing-id`, `unknown-child`, `model-mismatch`, `no-model`; BPDs also `unreadable-model`, `no-process` (and `doctype` for the embedded BPMN2 model). |
 | `twx-kit/testing` | The synthetic export (`syntheticTwx`, `syntheticTwxBytes`, `syntheticTwxContent`, ids). Plain runtime code over `jszip`; it is to be left out of `"files"` / `"exports"` when the package is published. |
 
 ## Purpose
@@ -123,11 +126,11 @@ The classic `flowObject/component` holds the same settings in coded form, on eve
 | `cancelRemainingInstances` | `true` / `false` |
 | `startQuantity` | the number of instances (`1` when not multi-instance) |
 
-The reader takes the BPMN2 `loopSettings`; the classic fields are skipped (they repeat it), as for pre- and post-assignments. The BPMN 2.0 fields of the first proposal (`testBefore`, `loopCardinality`, data input and output items, `behavior`) are gone from the model: BAW does not write them. **Unverified:** what the server does at run time, for example whether `loopMaximum` is evaluated once or before each run, and when a Complex condition is tested; a runner needs that, the export cannot show it.
+The reader takes the BPMN2 `loopSettings`; the classic fields are used only when BPMN2 has none (`MIFlowCondition` 0 / 1 become "All" / "Complex"), and a difference is a `model-mismatch` issue, as for pre- and post-assignments. They agreed on every activity of the local exports. The BPMN 2.0 fields of the first proposal (`testBefore`, `loopCardinality`, data input and output items, `behavior`) are gone from the model: BAW does not write them. **Unverified:** what the server does at run time, for example whether `loopMaximum` is evaluated once or before each run, and when a Complex condition is tested; a runner needs that, the export cannot show it.
 
 ### Reader rule: nothing is lost silently
 
-Applied by the service reader (`src/serviceReader.ts`: `CONTAINER_CHILDREN`, `STEP_CHILDREN`, `STEP_EXTENSIONS`, `FLOW_CHILDREN`, `FLOW_EXTENSIONS`); the BPD reader follows the same rule when it moves. For each element it maps to a node or a flow, a reader handles every child element (and every child of its `extensionElements`) in one of three ways:
+Applied by the service and BPD readers (`src/serviceReader.ts`: `CONTAINER_CHILDREN`, `STEP_CHILDREN`, `STEP_EXTENSIONS`, `FLOW_CHILDREN`, `FLOW_EXTENSIONS`; `src/bpdReader.ts` adds `activityPerformer` as a child and `preAssignment`, `postAssignment` as extensions of BPD nodes). For each element it maps to a node or a flow, a reader handles every child element (and every child of its `extensionElements`) in one of three ways:
 
 1. **Read** into the model.
 2. **Skipped on purpose**, because it is listed in the table below with the reason.
@@ -149,6 +152,8 @@ Elements the readers know but do not read (Lanescope's former `NON_FLOW_ELEMENTS
 | `textAnnotation`, `association` | Skipped: diagram notes with no runtime meaning; Lanescope does not draw them yet (a viewer change may add them to the model later). |
 | `auditing`, `monitoring` | Skipped: BPMN hooks with no meaning for the viewer or the runner; not seen in 8.6.6 exports. |
 | `htmlHeaderTag` | Skipped: HTML head tags of a client-side human service page (coach UI, out of scope). |
+| `endEvent/extensionElements/navigationInstructions` (client-side human services, with a `targetType` such as "Default") | Skipped: where the browser goes when the human service ends (coach UI navigation, out of scope). Reported as `unknown-child` before it was listed here. |
+| BPD activity `extensionElements/preAssignment`, `postAssignment`; event `ucaMessageEventDefinition` | Read (`preAssignments`, `postAssignments`, `TwxMessageDefinition`). `ucaMessageEventDefinition/triggerTargetInSnapshotCtx` is skipped (see below). |
 | `property`, `dataObjectReference`, `dataStoreReference`, `group` | **No longer skipped: reported** as `unknown-child` / unknown node. Not seen in 8.6.6 exports, and they could carry data a runner needs. |
 | `saveExecutionContext` (end events), `sequenceFlowImplementation` (flows, with `@sboSyncEnabled`, `@fireValidation`), `mobileReady`, `exposedAs`, `exposedInApp`, `isEmbedded`, `isShadow` (`globalUserTask`) | Skipped: server, validation and exposure settings with no meaning for the diagram or a test run. |
 | `activityPerformer` (with `teamFilterService`), `performer` (`callActivity`); `lane@partitionElementRef`, `lane@isSystemLane` | Skipped: team routing and lane participants (decision 9). |
@@ -414,8 +419,11 @@ A third run used the maintainer's second sample export (kept locally, never comm
   6. Pre/post scripts on service steps other than a script task: **still unverified**.
   7. A scheduled UCA's `freqType` and list codes, and `schedEventName` against the BPD event: **still unverified** (`freqType` 1 only).
   8. Loops at run time: the export holds every setting (verified); when `loopMaximum` and a Complex condition are evaluated, and what "cancel remaining" cancels, is **still unverified** (tw-mock golden tests against a server).
+  9. A BPD activity whose loop or assignments only the classic model holds: **never seen** (BAW 8.6.6 always writes both); the fallback is tested on synthetic data only.
+  10. `navigationInstructions` (skipped): whether tw-mock needs it is **unverified**.
 - **Run-time facts observed on a BAW 8.6.6 server** (not readable from an export; inputs for tw-mock golden tests): a list variable without a default is `undefined`; a service gateway takes the first condition in `seq` order that holds, and a reached non-default flow without a condition throws; service names in `executeServiceByName` are case sensitive and an unprefixed name finds the app's object before a toolkit's; a toolkit's environment variable is reachable as `tw.env.<name>` and `tw.env.toolkit.<toolkit>.<name>`, a toolkit's EPV as `tw.epv.toolkit.<toolkit>.<epv>.<variable>`; a non-interrupting boundary timer leaves its task open.
-- **Found by the service reader over the local exports** (`unknown-child` issues, counted by `test/localExports.test.ts` into `local/output/twx-kit/`): only `navigationInstructions` (`endEvent/extensionElements` of client-side human services, with a `targetType` such as "Default": where the browser goes when the human service ends). Reported, not read; whether tw-mock needs it is **unverified**.
+- **Found by the readers over the local exports** (issue codes and object kinds counted by `test/localExports.test.ts` into `local/output/twx-kit/`): no issue at all, so no `unknown-child` and no `model-mismatch` (the classic loop fields and assignments agree with BPMN2 on every activity). The only `unknown-child` the service reader found before, `navigationInstructions`, is now skipped on purpose (coach UI); whether tw-mock needs it is **unverified**. Every BPD, service, business object, EPV, environment variable set and UCA is read into its type; the unknown objects are participants, coach views, managed assets, project defaults, tracking groups and external service files.
+- **Observed on the second sample:** a message event's BPMN2 `bpdEventId` is the classic `EventActionImplementation/bpdEventId` without its "2006." prefix; the classic `EventAction` holds the throw event's input mapping (`parameterMapping`) as well. Read from BPMN2 only.
 - **Parser note:** the XML parser normalises line ends (a raw CRLF in a script becomes LF), so "text as parsed" has LF line ends; a CR written as `&#13;` would stay as written (not decoded). No sample export writes `&#13;`.
 - **Next sample export, most useful items** (each settles an unverified point): (1) a BPD activity with two or more post-assignments; (2) a service step other than a script task (a call, an end event) with pre/post scripts; (3) time-started UCAs with other frequencies (daily, weekly, monthly) to decode `freqType` and the lists; (4) a BPD message catch event bound to a UCA that is in the export, to relate `schedEventName` and `bpdEventId`; (5) a business object field with a default, if Process Designer offers one; (6) a BPD exclusive gateway with two or more conditioned flows; (7) a multi-instance loop over a list (the instance count from `listLength`) and its output; (8) a `complexGateway` or a timer with a `dateType` other than Now; (9) a managed server file (`assetTypeCode` J) of the app; (10) a BPD input marked as instance correlator used by a message event.
-- **The real move, first step (done):** resolver, activities and the synthetic export moved (`git mv`, history kept), the service reader split, Lanescope converts the raw model; the golden snapshot is identical and the `.vsix` file list unchanged. **Second step:** the BPD and the remaining object readers (see Status).
+- **The real move (done):** first step: resolver, activities and the synthetic export moved (`git mv`, history kept), the service reader split. Second step: the BPD reader split off Lanescope's `bpdReader.ts` (which keeps its path and history as the converter), the readers of business objects, EPVs, environment variable sets and UCAs added, `readObject` returns them. The golden snapshot is identical after each step.

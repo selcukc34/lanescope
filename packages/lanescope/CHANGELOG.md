@@ -7,6 +7,7 @@
 - Repository restructured as a monorepo (the extension is in `packages/lanescope/`); no user-facing change.
 - TWX archive reading moved to the twx-kit package; no user-facing change.
 - Services of a TWX are read by twx-kit into its raw model and converted into the diagram model; no user-facing change.
+- BPDs and business objects of a TWX are read by twx-kit too; Lanescope only converts the raw model into the diagram model. No user-facing change.
 
 ## 0.5.0 — 2026-11-23
 
