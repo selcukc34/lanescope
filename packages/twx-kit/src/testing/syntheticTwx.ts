@@ -35,6 +35,12 @@
 //     script) -> Shipment Form (coach: controls, a button's boundary event)
 //     -> Done; Stay (stay on page)
 //   external service "Carrier API"   operation "book" with its business signature
+//   BPD "Track Shipment"   user task settings, pre/post assignments (also
+//     classic only), an activity condition, loops (also classic only), UCA
+//     message events, a correlator input, an EPV link (see TRACK_BPMN2)
+//   business object "Parcel", EPV "Shipping Settings", an environment
+//     variable set, UCAs "On Carrier Update" (message) and "Nightly Check"
+//     (scheduled), participant "Clerks" (a kind the model does not read)
 
 import JSZip from 'jszip';
 import { readTwxArchive, type TwxArchiveContent } from '../twxReader';
@@ -473,7 +479,9 @@ const EDIT_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
                 </ext:formDefinition>
               </ext:formTask>
               <ns3:intermediateThrowEvent id="edit:stay" name="Stay"><ext:stayOnPageEventDefinition/></ns3:intermediateThrowEvent>
-              <ns3:endEvent id="edit:end" name="Done"/>
+              <ns3:endEvent id="edit:end" name="Done">
+                <ns3:extensionElements><ext:navigationInstructions><ext:targetType>Default</ext:targetType></ext:navigationInstructions></ns3:extensionElements>
+              </ns3:endEvent>
               <ns3:sequenceFlow id="edit:flow:start" sourceRef="edit:start" targetRef="edit:prepare"/>
               <ns3:sequenceFlow id="edit:flow:prepare" sourceRef="edit:prepare" targetRef="edit:form"/>
               <ns3:sequenceFlow id="edit:flow:ok" name="OK" sourceRef="edit:form" targetRef="edit:end">
@@ -512,6 +520,266 @@ const CARRIER_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
   </process>
 </teamworks>`;
 
+export const TRACK_BPD_ID = '25.00000000-0000-4000-8000-000000000009';
+export const PARCEL_BO_ID = '12.00000000-0000-4000-8000-00000000000a';
+export const SHIPPING_EPV_ID = '21.00000000-0000-4000-8000-00000000000b';
+export const ENV_SET_ID = '62.00000000-0000-4000-8000-00000000000c';
+export const CARRIER_UCA_ID = '4.00000000-0000-4000-8000-00000000000d';
+export const NIGHTLY_UCA_ID = '4.00000000-0000-4000-8000-00000000000e';
+export const CLERKS_ID = '24.00000000-0000-4000-8000-00000000000f';
+
+const EXTENDED_DATA_OBJECTS = `
+    <object id="${TRACK_BPD_ID}" name="Track Shipment" type="bpd"/>
+    <object id="${PARCEL_BO_ID}" name="Parcel" type="twClass"/>
+    <object id="${SHIPPING_EPV_ID}" name="Shipping Settings" type="epv"/>
+    <object id="${ENV_SET_ID}" name="Environment Variables" type="environmentVariableSet"/>
+    <object id="${CARRIER_UCA_ID}" name="On Carrier Update" type="underCoverAgent"/>
+    <object id="${NIGHTLY_UCA_ID}" name="Nightly Check" type="underCoverAgent"/>
+    <object id="${CLERKS_ID}" name="Clerks" type="participant"/>`;
+
+/** Ids inside "Track Shipment". */
+export const TRACK_IDS = {
+  clerkLane: 'track:lane:clerk',
+  systemLane: 'track:lane:system',
+  start: 'track:start',
+  approve: 'track:approve',
+  approveTimer: 'track:approve-timer',
+  count: 'track:count',
+  rate: 'track:rate',
+  rateError: 'track:rate-error',
+  notify: 'track:notify',
+  wait: 'track:wait',
+  tell: 'track:tell',
+  end: 'track:end',
+  order: '2007.track-order',
+} as const;
+const T = TRACK_IDS;
+
+const flow = (id: string, source: string, target: string) => `<bpmn:sequenceFlow id="${id}" sourceRef="${source}" targetRef="${target}"/>`;
+const assignmentXml = (tag: string, target: string, value: string) =>
+  `<ext:${tag}><bpmn:from xsi:type="bpmn:tFormalExpression">${escapeXml(target)}</bpmn:from><bpmn:to xsi:type="bpmn:tFormalExpression">${escapeXml(value)}</bpmn:to></ext:${tag}>`;
+
+/**
+ * "Track Shipment": a BPD with the forms the BPD reader reads beyond the
+ * diagram. Clerk lane (classic) and an empty System lane (BPMN2 laneSet
+ * only). Start -> Approve Shipment (inline user task: settings, two
+ * pre-assignments and a post-assignment, an enabled activity condition, a
+ * non-interrupting repeating boundary timer) -> Count Parcels (script, a
+ * standard loop in both models) -> Rate Parcels (calls "Route Shipment": a
+ * multi-instance loop, pre-assignments only the classic model holds, an
+ * error boundary) -> Notify (a multi-instance loop only the classic model
+ * holds) -> Wait For Carrier (UCA message catch: correlation, an output
+ * mapping) -> Tell Carrier (UCA message throw: an input mapping) -> End.
+ */
+const TRACK_BPMN2 = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="track-defs">
+  <bpmn:process id="${TRACK_BPD_ID}" name="Track Shipment">
+    <bpmn:documentation>&lt;p&gt;Tracks a shipment.&lt;/p&gt;</bpmn:documentation>
+    <bpmn:extensionElements><ext:bpdExtension instanceName="&quot;Track&quot;"/></bpmn:extensionElements>
+    <bpmn:ioSpecification>
+      <bpmn:extensionElements><ext:epvProcessLinks><ext:epvProcessLinkRef epvId="${SHIPPING_EPV_ID}"/></ext:epvProcessLinks></bpmn:extensionElements>
+      <bpmn:dataInput id="${T.order}" name="orderId" itemSubjectRef="itm.${STRING}"/>
+    </bpmn:ioSpecification>
+    <bpmn:laneSet id="track:lanes">
+      <bpmn:lane id="${T.clerkLane}" name="Clerk">
+        <bpmn:flowNodeRef>${T.start}</bpmn:flowNodeRef>
+        ${vis(0, 0, 1200, 300)}
+      </bpmn:lane>
+      <bpmn:lane id="${T.systemLane}" name="System">${vis(0, 300, 1200, 100)}</bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:dataObject id="track:var:status" name="status" itemSubjectRef="itm.${STRING}"/>
+    <bpmn:dataObject id="track:var:parcels" name="parcels" itemSubjectRef="itm.${PARCEL_BO_ID}" isCollection="true"/>
+    <bpmn:startEvent id="${T.start}" name="Start">
+      <bpmn:extensionElements><ext:default>track:f1</ext:default></bpmn:extensionElements>
+    </bpmn:startEvent>
+    <bpmn:callActivity id="${T.approve}" name="Approve Shipment" calledElement="${EDIT_SERVICE_ID}">
+      <bpmn:extensionElements>
+        <ext:activityType>InlineUserTask</ext:activityType>
+        <ext:activityExtension conditional="true" transactionalBehavior="NotSet"><ext:conditionScript>tw.local.status != "done"</ext:conditionScript></ext:activityExtension>
+        <ext:userTaskSettings>
+          <ext:activityPriority type="Priority"><ext:priority>High</ext:priority></ext:activityPriority>
+          <ext:activityDueDate type="TimeCalculation"><ext:dueDate unit="Hours" timeOfDay="09:00">2</ext:dueDate></ext:activityDueDate>
+          <ext:activityAssignmentType>Lane</ext:activityAssignmentType>
+          <ext:subject>Approve &lt;#= tw.local.status #&gt;</ext:subject>
+        </ext:userTaskSettings>
+        ${assignmentXml('preAssignment', 'tw.local.status', '"open"')}
+        ${assignmentXml('preAssignment', 'tw.local.count', '0')}
+        ${assignmentXml('postAssignment', 'tw.local.status', '"approved"')}
+      </bpmn:extensionElements>
+      <ext:activityPerformer distribution="None" name="Lane"/>
+    </bpmn:callActivity>
+    <bpmn:boundaryEvent id="${T.approveTimer}" name="Remind" attachedToRef="${T.approve}" cancelActivity="false" parallelMultiple="true">
+      <bpmn:timerEventDefinition>
+        <bpmn:extensionElements><ext:timerEventSettings><ext:dateType>Now</ext:dateType><ext:relativeDirection>AfterStart</ext:relativeDirection><ext:relativeTime>30</ext:relativeTime><ext:relativeTimeResolution>Minutes</ext:relativeTimeResolution></ext:timerEventSettings></bpmn:extensionElements>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:scriptTask id="${T.count}" name="Count Parcels" scriptFormat="text/x-javascript">
+      <bpmn:extensionElements>
+        <ext:loopSettings xsi:type="ext:tStandardLoopSettings" loopCondition="tw.local.count &lt; 3" loopMaximum="5"/>
+      </bpmn:extensionElements>
+      <bpmn:script>tw.local.count++;</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:callActivity id="${T.rate}" name="Rate Parcels" calledElement="${ROUTE_SERVICE_ID}">
+      <bpmn:extensionElements>
+        <ext:activityType>CalledProcess</ext:activityType>
+        <ext:loopSettings xsi:type="ext:tMultiInstanceLoopSettings" sequential="false" startQuantity="tw.local.parcels.listLength" miFlowCondition="Complex" loopCondition="tw.local.status == &quot;rated&quot;" cancelRemainingInstances="true"/>
+      </bpmn:extensionElements>
+    </bpmn:callActivity>
+    <bpmn:boundaryEvent id="${T.rateError}" name="Rating Failed" attachedToRef="${T.rate}" cancelActivity="true">
+      <bpmn:errorEventDefinition><bpmn:extensionElements><ext:errorEventSettings><ext:catchAll>true</ext:catchAll></ext:errorEventSettings></bpmn:extensionElements></bpmn:errorEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:callActivity id="${T.notify}" name="Notify" calledElement="${DISCOUNT_SERVICE_ID}">
+      <bpmn:extensionElements><ext:activityType>ServiceTask</ext:activityType></bpmn:extensionElements>
+    </bpmn:callActivity>
+    <bpmn:intermediateCatchEvent id="${T.wait}" name="Wait For Carrier">
+      <bpmn:extensionElements>
+        <ext:default>track:f7</ext:default>
+        <ext:correlationParameterId>2055.carrier-order</ext:correlationParameterId>
+      </bpmn:extensionElements>
+      <bpmn:dataOutputAssociation>
+        <bpmn:sourceRef>2055.carrier-status</bpmn:sourceRef>
+        <bpmn:assignment><bpmn:to evaluatesToTypeRef="itm.${STRING}">tw.local.status</bpmn:to></bpmn:assignment>
+      </bpmn:dataOutputAssociation>
+      <ext:ucaMessageEventDefinition id="track:wait:def">
+        <ext:attachedUCA>${CARRIER_UCA_ID}</ext:attachedUCA>
+        <bpmn:script>log.info("carrier update");</bpmn:script>
+        <ext:consumeMessage>true</ext:consumeMessage>
+        <ext:durableSubscription>false</ext:durableSubscription>
+        <ext:triggerTargetInSnapshotCtx>false</ext:triggerTargetInSnapshotCtx>
+        <ext:bpdEventId>track:wait:event</ext:bpdEventId>
+      </ext:ucaMessageEventDefinition>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:intermediateThrowEvent id="${T.tell}" name="Tell Carrier">
+      <bpmn:dataInputAssociation>
+        <bpmn:targetRef>2055.carrier-order</bpmn:targetRef>
+        <bpmn:assignment><bpmn:from evaluatesToTypeRef="itm.${STRING}">tw.local.orderId</bpmn:from></bpmn:assignment>
+      </bpmn:dataInputAssociation>
+      <ext:ucaMessageEventDefinition id="track:tell:def"><ext:attachedUCA>${CARRIER_UCA_ID}</ext:attachedUCA><bpmn:script/></ext:ucaMessageEventDefinition>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:endEvent id="${T.end}" name="End"/>
+    ${flow('track:f1', T.start, T.approve)}
+    ${flow('track:f2', T.approve, T.count)}
+    ${flow('track:f3', T.approveTimer, T.approve)}
+    ${flow('track:f4', T.count, T.rate)}
+    ${flow('track:f5', T.rate, T.notify)}
+    ${flow('track:f6', T.notify, T.wait)}
+    ${flow('track:f7', T.wait, T.tell)}
+    ${flow('track:f8', T.tell, T.end)}
+    ${flow('track:f9', T.rateError, T.end)}
+  </bpmn:process>
+</bpmn:definitions>`;
+
+const classicFlowObject = (id: string, x: number, inner = '') =>
+  `<flowObject id="${id}"><position><location x="${x}" y="100"/></position>${inner}</flowObject>`;
+
+const TRACK_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <bpd id="${TRACK_BPD_ID}" name="Track Shipment">
+    <description>&lt;p&gt;Classic description.&lt;/p&gt;</description>
+    <bpmn2Data>${escapeXml(TRACK_BPMN2)}</bpmn2Data>
+    <bpdParameter name="orderId"><bpdParameterId>${T.order}</bpdParameterId><parameterType>1</parameterType><classId>${STRING}</classId><isArrayOf>false</isArrayOf><seq>1</seq><hasDefault>false</hasDefault></bpdParameter>
+    <BusinessProcessDiagram id="track-diagram">
+      <pool id="track-pool">
+        <name>Pool</name>
+        <dimension><size w="1200" h="400"/></dimension>
+        <lane id="${T.clerkLane}">
+          <name>Clerk</name>
+          <height>300</height>
+          ${classicFlowObject(T.start, 20)}
+          ${classicFlowObject(T.approve, 120, `<attachedEvent id="${T.approveTimer}"/>`)}
+          ${classicFlowObject(T.count, 260, '<component><loopType>1</loopType><loopMaximum>5</loopMaximum><loopCondition>tw.local.count &lt; 3</loopCondition></component>')}
+          ${classicFlowObject(
+            T.rate,
+            400,
+            `<attachedEvent id="${T.rateError}"/><assignment><assignTime>1</assignTime><to>"rating"</to><from>tw.local.status</from></assignment>`,
+          )}
+          ${classicFlowObject(
+            T.notify,
+            540,
+            '<component><loopType>2</loopType><loopMaximum>1</loopMaximum><startQuantity>4</startQuantity><MIOrdering>0</MIOrdering><MIFlowCondition>0</MIFlowCondition><MIComplexCondition></MIComplexCondition><cancelRemainingInstances>false</cancelRemainingInstances></component>',
+          )}
+          ${classicFlowObject(T.wait, 680)}
+          ${classicFlowObject(T.tell, 820)}
+          ${classicFlowObject(T.end, 960)}
+        </lane>
+        <inputParameter id="track-order"><bpdParameterId>${T.order}</bpdParameterId><isProcessInstanceCorrelator>true</isProcessInstanceCorrelator></inputParameter>
+        <privateVariable id="track:var:status"><name>status</name><hasDefault>true</hasDefault><defaultValue>"new"</defaultValue></privateVariable>
+        <trackedField><name>status</name></trackedField>
+        <epv id="track-epv"><epvId>/${SHIPPING_EPV_ID}</epvId></epv>
+      </pool>
+    </BusinessProcessDiagram>
+  </bpd>
+</teamworks>`;
+
+/** A business object: a plain field, a required list field, a hidden field with a default. */
+const PARCEL_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <twClass id="${PARCEL_BO_ID}" name="Parcel">
+    <type>1</type>
+    <shared>false</shared>
+    <isShadow>false</isShadow>
+    <description>&lt;p&gt;A parcel.&lt;/p&gt;</description>
+    <definition>
+      <property><name>weight</name><description isNull="true"/><classRef>/${DECIMAL}</classRef><arrayProperty>false</arrayProperty><propertyDefault isNull="true"/><propertyRequired>false</propertyRequired><propertyHidden>false</propertyHidden></property>
+      <property><name>labels</name><description>Printed labels</description><classRef>/${STRING}</classRef><arrayProperty>true</arrayProperty><propertyRequired>true</propertyRequired><propertyHidden>false</propertyHidden></property>
+      <property><name>note</name><classRef>/${STRING}</classRef><arrayProperty>false</arrayProperty><propertyDefault> none </propertyDefault><propertyRequired>false</propertyRequired><propertyHidden>true</propertyHidden></property>
+    </definition>
+  </twClass>
+</teamworks>`;
+
+/** An EPV with two variables written out of seq order; a default with spaces (literal text). */
+const SHIPPING_EPV_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <epv id="${SHIPPING_EPV_ID}" name="Shipping Settings">
+    <description>&lt;p&gt;Limits.&lt;/p&gt;</description>
+    <EPV_VAR><epvVarId>2013.max</epvVarId><name>maxParcels</name><varName>maxParcels</varName><variableTypeRef>/12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d</variableTypeRef><defaultValue>10</defaultValue><seq>2</seq></EPV_VAR>
+    <EPV_VAR><epvVarId>2013.carrier</epvVarId><name>carrier</name><varName>carrier</varName><variableTypeRef>/${STRING}</variableTypeRef><defaultValue> Fast Freight </defaultValue><seq>1</seq></EPV_VAR>
+  </epv>
+</teamworks>`;
+
+/** An environment variable with a value per environment type, and one with only a default. */
+const ENV_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <environmentVariableSet id="${ENV_SET_ID}" name="Environment Variables">
+    <envVar name="CARRIER_URL">
+      <envVarId>2094.url</envVarId><envVarTypeId>2106.0</envVarTypeId><defaultValue></defaultValue><description isNull="true"/>
+      <envVarDefault><envTypeId>2093.0</envTypeId><value>https://dev.example.com</value></envVarDefault>
+      <envVarDefault><envTypeId>2093.3</envTypeId><value>https://example.com</value></envVarDefault>
+    </envVar>
+    <envVar name="RETRIES">
+      <envVarId>2094.retries</envVarId><envVarTypeId>2106.0</envVarTypeId><defaultValue>3</defaultValue>
+    </envVar>
+  </environmentVariableSet>
+</teamworks>`;
+
+const ucaObject = (id: string, name: string, fields: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <underCoverAgent id="${id}" name="${name}">
+    <processRef>/${ROUTE_SERVICE_ID}</processRef>
+    ${fields}
+    <implementationType>Service</implementationType>
+    <isEnabled>true</isEnabled>
+    <queue>Async Queue</queue>
+  </underCoverAgent>
+</teamworks>`;
+
+/** An On Event UCA (schedType 2) and a Time Elapsed one (schedType 1). */
+const CARRIER_UCA_OBJECT = ucaObject(
+  CARRIER_UCA_ID,
+  'On Carrier Update',
+  '<monthList isNull="true"/><freqType isNull="true"/><dayList isNull="true"/><hourList isNull="true"/><minuteList isNull="true"/><ucaEventTypeRef>2115.1</ucaEventTypeRef><schedType>2</schedType><schedEventName>carrier-update</schedEventName>',
+);
+const NIGHTLY_UCA_OBJECT = ucaObject(
+  NIGHTLY_UCA_ID,
+  'Nightly Check',
+  '<monthList>01</monthList><freqType>1</freqType><dayList>41</dayList><hourList>02</hourList><minuteList>30</minuteList><ucaEventTypeRef>2115.0</ucaEventTypeRef><schedType>1</schedType><schedEventName isNull="true"/>',
+);
+
+/** A participant: a kind the model does not read. */
+const CLERKS_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <participant id="${CLERKS_ID}" name="Clerks"><description isNull="true"/></participant>
+</teamworks>`;
+
 /** Id of the BPD in the variant with other ids. */
 export const OTHER_BPD_ID = '25.00000000-0000-4000-8000-0000000000b2';
 
@@ -533,7 +801,7 @@ const withOtherIds = (xml: string) => xml.replaceAll(BPD_ID, OTHER_BPD_ID).repla
 export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise<Uint8Array> {
   const zip = new JSZip();
   const bpdId = options.otherIds ? OTHER_BPD_ID : BPD_ID;
-  const packageXml = options.extended ? PACKAGE_XML.replace('\n  </objects>', `${EXTENDED_OBJECTS}\n  </objects>`) : PACKAGE_XML;
+  const packageXml = options.extended ? PACKAGE_XML.replace('\n  </objects>', `${EXTENDED_OBJECTS}${EXTENDED_DATA_OBJECTS}\n  </objects>`) : PACKAGE_XML;
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -547,6 +815,13 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
     zip.file(`objects/${ROUTE_SERVICE_ID}.xml`, ROUTE_SERVICE);
     zip.file(`objects/${EDIT_SERVICE_ID}.xml`, EDIT_SERVICE);
     zip.file(`objects/${CARRIER_SERVICE_ID}.xml`, CARRIER_SERVICE);
+    zip.file(`objects/${TRACK_BPD_ID}.xml`, TRACK_OBJECT);
+    zip.file(`objects/${PARCEL_BO_ID}.xml`, PARCEL_OBJECT);
+    zip.file(`objects/${SHIPPING_EPV_ID}.xml`, SHIPPING_EPV_OBJECT);
+    zip.file(`objects/${ENV_SET_ID}.xml`, ENV_OBJECT);
+    zip.file(`objects/${CARRIER_UCA_ID}.xml`, CARRIER_UCA_OBJECT);
+    zip.file(`objects/${NIGHTLY_UCA_ID}.xml`, NIGHTLY_UCA_OBJECT);
+    zip.file(`objects/${CLERKS_ID}.xml`, CLERKS_OBJECT);
   }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
