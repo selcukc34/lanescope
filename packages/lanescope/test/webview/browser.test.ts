@@ -222,7 +222,12 @@ const placement = (id: string) => `(() => {
 type Placement = { left: number; top: number; right: number; bottom: number; fromMiddle: number };
 const scaleOf = (transform: string) => Number(/matrix\(([^ ,)]+)/.exec(transform)?.[1]);
 
-describe.skipIf(!CHROME)('webview in a real browser', () => {
+// Each test drives the page with real waits (search debounce, host answers,
+// page loads), so a test takes a few seconds and more under load; the default
+// 5 s is too tight. Local only: skipped where Chrome is not found.
+const BROWSER_TEST_TIMEOUT_MS = 30_000;
+
+describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
   let dir: string;
   let url: string;
   let chrome: ChildProcess;
