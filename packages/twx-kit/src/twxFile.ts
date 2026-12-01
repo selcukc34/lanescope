@@ -7,12 +7,15 @@
 //   await twx.readObject(id)           one object, read on first use and cached
 //   await twx.readAll()                every object of the archive
 //
-// Services are read into TwxService. BPDs, business objects, EPVs,
-// environment variables and UCAs are read as TwxUnknownObject for now (their
-// readers follow); so is every kind the model does not read.
+// BPDs are read into TwxProcess, services into TwxService, business objects,
+// EPVs, environment variable sets and UCAs into their own types. Every other
+// kind (participants, coach views, managed assets, ...) is a TwxUnknownObject,
+// with its whole element in `raw` only when asked for (keepRaw).
 
+import { readBpd } from './bpdReader';
 import type { TwxArchive, TwxIssue, TwxObjectEntry, TwxObjectModel, TwxPackageInfo, TwxUnknownObject } from './model';
-import { readPackageXml } from './packageXml';
+import { readBusinessObject, readEnvironmentVariables, readEpv, readUca } from './objectReaders';
+import { objectKindOf, readPackageXml } from './packageXml';
 import { TwxResolver } from './resolver';
 import { readService } from './serviceReader';
 import { readTwxArchive, readTwxFile, type TwxArchiveContent, type TwxLimits } from './twxReader';
@@ -24,7 +27,7 @@ export interface OpenTwxOptions {
   limits?: Partial<TwxLimits>;
   /** For bytes: the path or label kept in TwxArchive.path (default "memory.twx"). */
   path?: string;
-  /** Keep the whole element of objects read as TwxUnknownObject in `raw` (off by default: coach views can be large). */
+  /** Keep the whole element of objects read as TwxUnknownObject in `raw` (off by default: coach views can be large; decision 11). */
   keepRaw?: boolean;
 }
 
@@ -154,7 +157,8 @@ export class TwxFile {
   private toModel(id: string, xml: string): TwxObjectModel | undefined {
     let root: XmlElement;
     try {
-      root = parseXml(xml);
+      // An object read up front may already be parsed by the resolver (callees, type names): parse it once.
+      root = (this.content.preloaded.has(id) ? this.resolver.element(id) : undefined) ?? parseXml(xml);
     } catch (err) {
       const doctype = err instanceof DoctypeError;
       this.readerIssues.push({
@@ -165,10 +169,8 @@ export class TwxFile {
       return undefined;
     }
     const entry = this.entries.get(id);
-    if (entry?.kind === 'service' || id.startsWith('1.')) {
-      const service = readService(root, id, this.readerIssues);
-      if (service) return service;
-    }
+    const model = this.readTyped(entry?.kind ?? objectKindOf(id), root, id);
+    if (model) return model;
     const typed = root.children[0] ?? root;
     const unknown: TwxUnknownObject = {
       kind: 'unknown',
@@ -179,5 +181,26 @@ export class TwxFile {
     };
     if (this.options.keepRaw) unknown.raw = typed;
     return unknown;
+  }
+
+  /** An object of a kind the model reads; undefined for other kinds, or when the file holds no element of its kind. */
+  private readTyped(kind: TwxObjectEntry['kind'], root: XmlElement, id: string): TwxObjectModel | undefined {
+    switch (kind) {
+      case 'service':
+        return readService(root, id, this.readerIssues);
+      case 'bpd':
+        // Sub-process diagram objects are BPD objects read up front, like the BPDs.
+        return readBpd(root, id, this.readerIssues, (other) => this.content.preloaded.get(other));
+      case 'businessObject':
+        return readBusinessObject(root, id);
+      case 'epv':
+        return readEpv(root, id);
+      case 'environmentVariables':
+        return readEnvironmentVariables(root, id);
+      case 'uca':
+        return readUca(root, id);
+      default:
+        return undefined;
+    }
   }
 }

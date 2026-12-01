@@ -8,10 +8,17 @@ import type { TwxMapping } from '../src/model';
 import {
   BPD_ID,
   CARRIER_SERVICE_ID,
+  CARRIER_UCA_ID,
+  CLERKS_ID,
   DISCOUNT_SERVICE_ID,
   EDIT_SERVICE_ID,
+  ENV_SET_ID,
+  NIGHTLY_UCA_ID,
+  PARCEL_BO_ID,
   PRICE_SERVICE_ID,
   ROUTE_SERVICE_ID,
+  SHIPPING_EPV_ID,
+  TRACK_BPD_ID,
   syntheticTwx,
   syntheticTwxBytes,
 } from '../src/testing/syntheticTwx';
@@ -39,12 +46,15 @@ describe('openTwx', () => {
     expect(await twx.readObject('1.missing')).toBeUndefined();
   });
 
-  it('reads objects it has no reader for yet as unknown objects; their XML only on request', async () => {
-    const twx = await syntheticTwx();
-    expect(await twx.readObject(BPD_ID)).toEqual({ kind: 'unknown', id: BPD_ID, name: 'Synthetic Order', objectKind: 'bpd', element: 'bpd' });
-    const withRaw = await openTwx(await syntheticTwxBytes(), { keepRaw: true });
+  it('reads an object without the element of its kind as an unknown object; its XML only on request', async () => {
+    const zip = await JSZip.loadAsync(await syntheticTwxBytes());
+    zip.file(`objects/${BPD_ID}.xml`, '<teamworks><future name="Synthetic Order"/></teamworks>');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const twx = await openTwx(bytes);
+    expect(await twx.readObject(BPD_ID)).toEqual({ kind: 'unknown', id: BPD_ID, name: 'Synthetic Order', objectKind: 'bpd', element: 'future' });
+    const withRaw = await openTwx(bytes, { keepRaw: true });
     const bpd = await withRaw.readObject(BPD_ID);
-    expect(bpd?.kind === 'unknown' && bpd.raw?.name).toBe('bpd');
+    expect(bpd?.kind === 'unknown' && bpd.raw?.name).toBe('future');
     expect(withRaw.archive.path).toBe('memory.twx');
   });
 
@@ -52,12 +62,19 @@ describe('openTwx', () => {
     const twx = await syntheticTwx({ extended: true });
     const all = await twx.readAll();
     expect(all.map((o) => [o.id, o.kind])).toEqual([
-      [BPD_ID, 'unknown'],
+      [BPD_ID, 'bpd'],
       [PRICE_SERVICE_ID, 'service'],
       [DISCOUNT_SERVICE_ID, 'service'],
       [ROUTE_SERVICE_ID, 'service'],
       [EDIT_SERVICE_ID, 'service'],
       [CARRIER_SERVICE_ID, 'service'],
+      [TRACK_BPD_ID, 'bpd'],
+      [PARCEL_BO_ID, 'businessObject'],
+      [SHIPPING_EPV_ID, 'epv'],
+      [ENV_SET_ID, 'environmentVariables'],
+      [CARRIER_UCA_ID, 'uca'],
+      [NIGHTLY_UCA_ID, 'uca'],
+      [CLERKS_ID, 'unknown'],
     ]);
     expect(JSON.parse(JSON.stringify(all))).toEqual(all);
   });

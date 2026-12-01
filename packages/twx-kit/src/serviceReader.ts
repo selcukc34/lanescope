@@ -28,7 +28,9 @@
 //
 // Every child of a step is read, skipped on purpose (docs/design.md, reader
 // rule) or reported as an "unknown-child" issue. A container child that is
-// not a known step is a TwxUnknownNode.
+// not a known step is a TwxUnknownNode. readNode and readFlow are shared with
+// the BPD reader (./bpdReader), which passes its own classic positions,
+// pre/post assignments and loops through NodeReadContext.
 
 import {
   mergeClassicParameters,
@@ -45,12 +47,15 @@ import {
   readVariable,
 } from './activities';
 import type {
+  TwxClassicPosition,
   TwxCoachBoundaryEvent,
   TwxCoachControl,
   TwxEventDefinition,
   TwxEventNode,
   TwxFlow,
   TwxIssue,
+  TwxLoop,
+  TwxMessageDefinition,
   TwxNode,
   TwxNodeDiagram,
   TwxOperation,
@@ -61,6 +66,7 @@ import type {
   TwxService,
   TwxServiceType,
   TwxTimerDefinition,
+  TwxUserTaskSettings,
 } from './model';
 import { parseRef } from './resolver';
 import { readLayoutPoint, readLinkVisual, readNodeVisual } from './visual';
@@ -87,18 +93,20 @@ export const CONTAINER_CHILDREN = new Set([
 ]);
 
 /** Children every step may have: read, or skipped on purpose (incoming/outgoing repeat the flows). */
-const STEP_CHILDREN = new Set([
+export const STEP_CHILDREN = new Set([
   'documentation', 'extensionElements', 'incoming', 'outgoing', 'dataInputAssociation', 'dataOutputAssociation',
   'ioSpecification', 'inputSet', 'outputSet', 'dataInput', 'dataOutput', 'standardLoopCharacteristics',
   'multiInstanceLoopCharacteristics', 'resourceRole', 'performer', 'auditing', 'monitoring',
 ]);
 
 /** extensionElements children of a step: read, or skipped on purpose (see docs/design.md, reader rule). */
-const STEP_EXTENSIONS = new Set([
+export const STEP_EXTENSIONS = new Set([
   'nodeVisualInfo', 'activityType', 'preAssignmentScript', 'postAssignmentScript', 'externalServiceRefPO',
   'externalServiceRef', 'endStateId', 'saveExecutionContext', 'loopSettings', 'activityExtension',
   'deleteTaskOnCompletion', 'default', 'correlationParameterId', 'validationStayOnPagePaths', 'mobileReady',
   'exposedAs', 'exposedInApp', 'isEmbedded', 'activityPerformer', 'userTaskSettings',
+  // Client-side human service end events: where the browser goes next (coach UI, out of scope).
+  'navigationInstructions',
 ]);
 
 /** Children of a sequence flow and of its extensionElements: read or skipped on purpose. */
@@ -123,12 +131,28 @@ const GATEWAY_TYPES: Readonly<Record<string, 'exclusive' | 'inclusive' | 'parall
 
 const TASK_ELEMENTS = new Set(['task', 'serviceTask', 'userTask', 'sendTask', 'receiveTask', 'manualTask', 'businessRuleTask']);
 
-interface ReadContext {
+/** Sub-process elements: nodes of a BPD whose children are nodes too. */
+export const SUB_PROCESS_ELEMENTS = new Set(['subProcess', 'adHocSubProcess', 'transaction']);
+
+/** What readNode needs from the object reader (service or BPD). */
+export interface NodeReadContext {
   objectId: string;
   scriptKind: TwxScriptKind;
   issues: TwxIssue[];
-  /** Classic layoutData by processItemId, and by the id without its "2025." prefix. */
-  classic: Map<string, TwxPoint>;
+  /** The classic model's position of a node, when the reader knows it while reading the node. */
+  classicPosition(id: string): TwxClassicPosition | undefined;
+  /** Pre- and post-assignments of a node (scripts in services, assignment lists in BPDs). */
+  prePost(el: XmlElement, id: string): TwxPrePost;
+  /** Loop settings of an activity. */
+  loop(el: XmlElement, id: string): TwxLoop | undefined;
+  /** BPDs: sub-processes are nodes whose children the caller reads. Services read them as unknown nodes. */
+  subProcesses?: boolean;
+  /** Children and extensionElements children known to this reader besides the shared ones. */
+  stepChildren?: ReadonlySet<string>;
+  stepExtensions?: ReadonlySet<string>;
+}
+
+interface ReadContext extends NodeReadContext {
   /** Classic pre/post scripts by node id. */
   prePosts: Map<string, { pre?: string; post?: string }>;
 }
@@ -183,11 +207,17 @@ export function readService(root: XmlElement, objectId: string, issues: TwxIssue
       children(process, 'processVariable').map(readClassicVariable),
       report,
     );
+    const classic = classicPositions(process);
     const ctx: ReadContext = {
       objectId,
       scriptKind: serviceType === 'clientSideHumanService' ? 'clientSide' : 'server',
       issues,
-      classic: classicPositions(process),
+      classicPosition: (id) => {
+        const at = classic.get(id);
+        return at ? { kind: 'absolute', location: at } : undefined;
+      },
+      prePost: (el, id) => prePost(el, id, ctx),
+      loop: (el) => readLoop(el),
       prePosts: classicPrePosts(process),
     };
     readContainer(container!, service, ctx);
@@ -326,7 +356,8 @@ function readContainer(container: XmlElement, service: TwxService, ctx: ReadCont
   }
 }
 
-function readFlow(el: XmlElement, ctx: ReadContext): TwxFlow {
+/** A sequence flow: ids, condition (kept as written), coach event binding, ports. */
+export function readFlow(el: XmlElement, ctx: NodeReadContext): TwxFlow {
   const id = attr(el, 'id') ?? '';
   const flow: TwxFlow = {
     id,
@@ -358,7 +389,8 @@ function readFlow(el: XmlElement, ctx: ReadContext): TwxFlow {
   return flow;
 }
 
-function readNode(el: XmlElement, id: string, ctx: ReadContext): TwxNode {
+/** A flow node of a service or a BPD; a sub-process's children are left to the caller. */
+export function readNode(el: XmlElement, id: string, ctx: NodeReadContext): TwxNode {
   const base = {
     id,
     // Names are kept as written, trailing spaces included.
@@ -371,13 +403,13 @@ function readNode(el: XmlElement, id: string, ctx: ReadContext): TwxNode {
   const diagram: TwxNodeDiagram = {};
   const visual = readNodeVisual(el);
   if (visual) diagram.visual = visual;
-  const at = ctx.classic.get(id);
-  if (at) diagram.classic = { kind: 'absolute', location: at };
+  const classic = ctx.classicPosition(id);
+  if (classic) diagram.classic = classic;
   const common = {
     ...base,
     ...(documentation !== undefined ? { documentation } : {}),
     ...(defaultFlowId !== undefined ? { defaultFlowId } : {}),
-    ...(visual || at ? { diagram } : {}),
+    ...(visual || classic ? { diagram } : {}),
   };
 
   let node: TwxNode;
@@ -393,21 +425,23 @@ function readNode(el: XmlElement, id: string, ctx: ReadContext): TwxNode {
     if (eventGatewayType !== undefined) node.eventGatewayType = eventGatewayType;
     if (attr(el, 'instantiate') !== undefined) node.instantiate = attr(el, 'instantiate') === 'true';
   } else if (el.name === 'scriptTask') {
-    node = { kind: 'script', ...common, ...prePost(el, id, ctx), ...activityExtras(el) };
+    node = { kind: 'script', ...common, ...ctx.prePost(el, id), ...activityExtras(el, id, ctx) };
     const script = readScript(el, ctx.scriptKind);
     if (script) node.script = script;
     extra.add('script');
   } else if (el.name === 'callActivity') {
-    node = { kind: 'call', ...common, ...prePost(el, id, ctx), ...activityExtras(el), mappings: readMappings(el) };
+    node = { kind: 'call', ...common, ...ctx.prePost(el, id), ...activityExtras(el, id, ctx), mappings: readMappings(el) };
     const activityType = childText(extensions, 'activityType');
     const called = attr(el, 'calledElement');
     if (activityType !== undefined) node.activityType = activityType;
     if (called) node.calledElement = parseRef(called);
+    const settings = child(extensions, 'userTaskSettings');
+    if (settings) node.userTask = readUserTask(settings);
   } else if (el.name === 'serviceTask' && childText(extensions, 'externalServiceRefPO') !== undefined) {
     node = {
       kind: 'integration',
       ...common,
-      ...prePost(el, id, ctx),
+      ...ctx.prePost(el, id),
       externalService: parseRef(childText(extensions, 'externalServiceRefPO')!),
       mappings: readMappings(el),
     };
@@ -421,19 +455,52 @@ function readNode(el: XmlElement, id: string, ctx: ReadContext): TwxNode {
     if (paths !== undefined) node.validationStayOnPagePaths = paths;
     extra.add('formDefinition');
   } else if (TASK_ELEMENTS.has(el.name)) {
-    node = { kind: 'task', ...common, ...activityExtras(el) };
+    node = { kind: 'task', ...common, ...activityExtras(el, id, ctx) };
+  } else if (ctx.subProcesses && SUB_PROCESS_ELEMENTS.has(el.name)) {
+    node = { kind: 'subProcess', ...common, triggeredByEvent: attr(el, 'triggeredByEvent') === 'true', ...activityExtras(el, id, ctx) };
+    // Its children are nodes and flows, read by the caller; only extensionElements is checked here.
+    for (const c of el.children) extra.add(c.name);
   } else {
     return { kind: 'unknown', ...common, raw: el };
   }
-  reportUnknownChildren(el, id, new Set([...STEP_CHILDREN, ...extra]), STEP_EXTENSIONS, ctx);
+  const known = new Set([...STEP_CHILDREN, ...(ctx.stepChildren ?? []), ...extra]);
+  const knownExtensions = ctx.stepExtensions ? new Set([...STEP_EXTENSIONS, ...ctx.stepExtensions]) : STEP_EXTENSIONS;
+  reportUnknownChildren(el, id, known, knownExtensions, ctx);
   return node;
 }
 
 /** Loop and activity condition of an activity, each left out when absent. */
-function activityExtras(el: XmlElement) {
-  const loop = readLoop(el);
+function activityExtras(el: XmlElement, id: string, ctx: NodeReadContext) {
+  const loop = ctx.loop(el, id);
   const condition = readActivityCondition(el);
   return { ...(loop ? { loop } : {}), ...(condition ? { condition } : {}) };
+}
+
+/** extensionElements/userTaskSettings of a user task, values as written. */
+function readUserTask(settings: XmlElement): TwxUserTaskSettings {
+  const out: TwxUserTaskSettings = {};
+  const assignmentType = childText(settings, 'activityAssignmentType');
+  const priority = childText(child(settings, 'activityPriority'), 'priority');
+  const subject = childText(settings, 'subject');
+  if (assignmentType !== undefined) out.assignmentType = assignmentType;
+  if (priority !== undefined) out.priority = priority;
+  const due = child(settings, 'activityDueDate');
+  if (due) {
+    const dueDate: NonNullable<TwxUserTaskSettings['dueDate']> = {};
+    const type = attr(due, 'type');
+    const value = child(due, 'dueDate');
+    if (type !== undefined) dueDate.type = type;
+    if (value) {
+      dueDate.value = textContent(value);
+      const unit = attr(value, 'unit');
+      const timeOfDay = attr(value, 'timeOfDay');
+      if (unit !== undefined) dueDate.unit = unit;
+      if (timeOfDay !== undefined) dueDate.timeOfDay = timeOfDay;
+    }
+    out.dueDate = dueDate;
+  }
+  if (subject !== undefined) out.subject = subject;
+  return out;
 }
 
 /** Pre- and post-assignment scripts: BPMN2 first, the classic processPrePosts when BPMN2 has none. */
@@ -460,14 +527,18 @@ function prePost(el: XmlElement, id: string, ctx: ReadContext): TwxPrePost {
   return out;
 }
 
-function readEvent(el: XmlElement, common: Omit<TwxEventNode, 'kind' | 'position' | 'definitions'>, position: TwxEventNode['position'], ctx: ReadContext): TwxEventNode {
+function readEvent(el: XmlElement, common: Omit<TwxEventNode, 'kind' | 'position' | 'definitions'>, position: TwxEventNode['position'], ctx: NodeReadContext): TwxEventNode {
   const node: TwxEventNode = {
     kind: 'event',
     ...common,
     position,
     definitions: el.children.filter((c) => c.name.endsWith('EventDefinition')).map(eventDefinition),
-    ...prePost(el, common.id, ctx),
+    ...ctx.prePost(el, common.id),
   };
+  const correlation = childText(child(el, 'extensionElements'), 'correlationParameterId');
+  if (correlation !== undefined) {
+    for (const def of node.definitions) if (def.kind === 'message') def.correlationParameterId = correlation;
+  }
   const attached = attr(el, 'attachedToRef');
   if (attached !== undefined) node.attachedToId = attached;
   const cancel = attr(el, 'cancelActivity');
@@ -511,6 +582,8 @@ function eventDefinition(def: XmlElement): TwxEventDefinition {
       }
       return timer;
     }
+    case 'ucaMessageEventDefinition':
+      return messageDefinition(def);
     case 'stayOnPageEventDefinition':
       return { kind: 'stayOnPage' };
     case 'postponeTaskEventDefinition':
@@ -520,6 +593,22 @@ function eventDefinition(def: XmlElement): TwxEventDefinition {
     default:
       return { kind: 'unknown', element: def.name, raw: def };
   }
+}
+
+/** ucaMessageEventDefinition: the UCA, the BPD event and the event's script (triggerTargetInSnapshotCtx is skipped). */
+function messageDefinition(def: XmlElement): TwxMessageDefinition {
+  const out: TwxMessageDefinition = { kind: 'message' };
+  const uca = childText(def, 'attachedUCA');
+  const eventId = childText(def, 'bpdEventId');
+  const consume = childText(def, 'consumeMessage');
+  const durable = childText(def, 'durableSubscription');
+  if (uca !== undefined) out.uca = parseRef(uca);
+  if (eventId !== undefined) out.eventId = eventId;
+  if (consume !== undefined) out.consumeMessage = consume === 'true';
+  if (durable !== undefined) out.durableSubscription = durable === 'true';
+  const script = readScriptText(child(def, 'script'), 'messageEvent');
+  if (script) out.script = script;
+  return out;
 }
 
 /** Every control of a coach, nested ones (contributions of a section) included, in document order. */
@@ -545,7 +634,7 @@ function readControls(formTask: XmlElement): TwxCoachControl[] {
 }
 
 /** Reports the children of an element (and of its extensionElements) that are neither read nor skipped on purpose. */
-function reportUnknownChildren(el: XmlElement, elementId: string, known: ReadonlySet<string>, knownExtensions: ReadonlySet<string>, ctx: ReadContext): void {
+function reportUnknownChildren(el: XmlElement, elementId: string, known: ReadonlySet<string>, knownExtensions: ReadonlySet<string>, ctx: NodeReadContext): void {
   const report = (name: string) =>
     ctx.issues.push({
       code: 'unknown-child',

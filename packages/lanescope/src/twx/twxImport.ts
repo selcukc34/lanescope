@@ -1,13 +1,14 @@
-// Converts a whole .twx export, opened with twx-kit, into the shared model:
-// every BPD with a diagram becomes a Process, the app's business objects
-// become data types. A service a BPD calls is converted one level deep
+// Converts a whole .twx export, opened with twx-kit and read into its raw
+// model, into the shared model: every BPD with a diagram becomes a Process
+// (./bpdReader), the app's business objects become data types (./context).
+// A service a BPD calls is converted one level deep
 // (./serviceReader); its diagram, and the diagrams of the services it calls,
 // are read when the viewer opens them (./calleeDiagrams, through twx-kit's
 // lazy object reads). Of the packed toolkits only package.xml is read, and
 // only to name the coach views that controls use.
 
 import { openTwx, type TwxDependency, type TwxFile, TwxReadError, type TwxLimits } from 'twx-kit';
-import { DoctypeError, hasDoctype } from 'twx-kit/xml-guard';
+import { hasDoctype } from 'twx-kit/xml-guard';
 import { doctypeOpenErrorMessage, doctypeSkippedWarning } from '../input/doctypeMessages';
 import type { ProcessPackage, Process } from '../model/model';
 import { readBpd } from './bpdReader';
@@ -40,14 +41,7 @@ export async function twxToProcessPackage(file: TwxFile): Promise<ProcessPackage
   const processes: Process[] = [];
   for (const id of file.preloadedIds()) {
     if (!id.startsWith('25.')) continue;
-    let result;
-    try {
-      result = readBpd(file.preloadedXml(id)!, ctx, (other) => file.preloadedXml(other));
-    } catch (err) {
-      if (err instanceof DoctypeError) rejectedBpds.push(label(id));
-      else warnings.push(`Cannot read objects/${id}.xml: ${(err as Error).message}`);
-      continue;
-    }
+    const result = readBpd(id, ctx);
     if (result.kind === 'rejected') {
       rejectedBpds.push(label(id));
     } else if (result.kind === 'process') {

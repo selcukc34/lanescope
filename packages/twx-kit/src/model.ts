@@ -1,6 +1,6 @@
 // Raw model of an IBM BAW .twx export: what the export holds, read into
-// plain data, free of any UI or layout. Types only; the readers come later
-// (see docs/design.md).
+// plain data, free of any UI or layout. Types only; the readers are in
+// ./bpdReader, ./serviceReader and ./objectReaders (see docs/design.md).
 //
 // Principles:
 //   - Every element keeps its stable TWX id and its name as written (trailing
@@ -396,7 +396,10 @@ export interface TwxLaneDiagram {
 export interface TwxLane extends TwxNamed {
   /** Flow nodes in the lane (attached boundary events included), in document order. */
   nodeIds: string[];
-  /** Classic <height>, else the BPMN2 lane's nodeVisualInfo height. */
+  /**
+   * Classic lanes: <height> (undefined when missing or not a positive
+   * number). Lanes only the BPMN2 laneSet has: its nodeVisualInfo height.
+   */
   height?: number;
   /** Where the lane was read: the classic model, or only the BPMN2 laneSet. */
   source: 'classic' | 'bpmn2';
@@ -754,9 +757,19 @@ export interface TwxFlow extends TwxNamed {
 // ---------------------------------------------------------------------------
 // BPD
 
-/** A business process definition (objects/25.*.xml). */
+/**
+ * A business process definition (objects/25.*.xml). BAW also keeps the
+ * diagram of each sub-process as an object of its own, 25.<sub-process id>,
+ * with parentBpdId and no BPMN2 model: its BPD reads it into the
+ * sub-process node (TwxSubProcessNode.lanes, and laneId and classic position
+ * of the nodes inside); read on its own it is a TwxProcess with hasModel false.
+ */
 export interface TwxProcess extends TwxNamed {
   kind: 'bpd';
+  /** False when the object holds no readable BPMN2 model (see issues), e.g. a sub-process diagram object. */
+  hasModel: boolean;
+  /** parentBpdId: the BPD a sub-process diagram object belongs to. */
+  parentBpdId?: string;
   /** Id of the BPMN2 process element (usually the object id). */
   bpmnId?: string;
   /** Classic bpd/description, when the BPMN2 process has no documentation. */
@@ -764,7 +777,7 @@ export interface TwxProcess extends TwxNamed {
   inputs: TwxParameter[];
   outputs: TwxParameter[];
   variables: TwxVariable[];
-  /** EPVs the BPD uses (ioSpecification/extensionElements/epvProcessLinks). */
+  /** EPVs the BPD uses (ioSpecification/extensionElements/epvProcessLinks, else the classic pool/epv). */
   epvs: TwxRef[];
   /** Every flow node, nested ones included (parentId names the sub-process). */
   nodes: TwxNode[];

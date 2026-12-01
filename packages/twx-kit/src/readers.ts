@@ -1,6 +1,7 @@
-// Element-level readers into the raw model, for consumers that walk object
-// XML themselves (Lanescope's BPD reader until the BPD reader moves here).
-// Most consumers use openTwx (twx-kit) instead.
+// Readers into the raw model, for consumers that parse object XML themselves:
+// the object readers openTwx uses (readBpd, readService, readBusinessObject,
+// readEpv, readEnvironmentVariables, readUca) and the element-level readers
+// they share. Most consumers use openTwx (twx-kit) instead.
 
 export {
   associations,
@@ -15,5 +16,7 @@ export {
   readScriptText,
   readVariable,
 } from './activities';
+export { readBpd } from './bpdReader';
+export { readBusinessObject, readEnvironmentVariables, readEpv, readUca } from './objectReaders';
 export { CONTAINER_CHILDREN, readService } from './serviceReader';
 export { readLayoutPoint, readLinkVisual, readNodeVisual } from './visual';

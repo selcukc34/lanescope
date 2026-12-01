@@ -55,6 +55,7 @@ const archive = {
 
 const bpd = {
   kind: 'bpd',
+  hasModel: true,
   id: '25.00000000-0000-4000-8000-000000000001',
   name: 'Order Example',
   documentation: '<html><body>Reviews an order.</body></html>',

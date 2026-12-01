@@ -4,8 +4,6 @@
 // Shared by the BPD converter and the service converter.
 
 import type { TwxLinkVisual, TwxVisual } from 'twx-kit';
-import { readLinkVisual, readNodeVisual } from 'twx-kit/readers';
-import type { XmlElement } from 'twx-kit/xml';
 import { XmlIdMap } from '../model/ids';
 import type { Bounds, Flow, PortLocation, PortSide, Process } from '../model/model';
 
@@ -14,22 +12,12 @@ export function visualBounds(visual: TwxVisual | undefined): Bounds | undefined 
   return visual ? { x: visual.x, y: visual.y, width: visual.width, height: visual.height } : undefined;
 }
 
-/** extensionElements/nodeVisualInfo x, y, width, height of a flow node. */
-export function nodeVisualInfo(el: XmlElement): Bounds | undefined {
-  return visualBounds(readNodeVisual(el));
-}
-
 /** Sets sourcePort / targetPort of a flow from a raw linkVisualInfo. */
 export function setPorts(flow: Flow, visual: TwxLinkVisual | undefined): void {
   const sourcePort = portLocation(visual?.sourcePort);
   const targetPort = portLocation(visual?.targetPort);
   if (sourcePort) flow.sourcePort = sourcePort;
   if (targetPort) flow.targetPort = targetPort;
-}
-
-/** Sets sourcePort / targetPort of a flow from its extensionElements/linkVisualInfo. */
-export function readLinkPorts(el: XmlElement, flow: Flow): void {
-  setPorts(flow, readLinkVisual(el));
 }
 
 const PORT_SIDES: ReadonlyArray<[string, PortSide]> = [
