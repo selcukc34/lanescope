@@ -40,6 +40,9 @@ afterEach(() => vi.restoreAllMocks());
 /** A Bob package plus `extra` entries. */
 const bobZip = (extra: Record<string, string | Uint8Array>) => zipOf({ 'p.bpmn': craftedBpmn(), ...extra });
 
+/** Compressing tens of MB of zeros takes a few seconds when the test files run in parallel. */
+const ZIP_BOMB_TIMEOUT_MS = 20_000;
+
 describe('zip bombs', () => {
   it('the spy sees inflation (control)', async () => {
     await readBpmnZip(await bobZip({}), 'ok.zip');
@@ -57,12 +60,12 @@ describe('zip bombs', () => {
     const data = await bobZip({ 'ignored.bin': zeros(51 * MB) });
     await expect(readBpmnZip(data, 'bomb.zip')).rejects.toThrow('when uncompressed');
     expect(inflations).not.toHaveBeenCalled();
-  });
+  }, ZIP_BOMB_TIMEOUT_MS);
 
   it('Bob .zip: an entry that declares a small size is stopped by the bytes actually inflated', async () => {
     const data = patchEntry(await bobZip({ 'big.xsd': zeros(20 * MB) }), 'big.xsd', { size: 10 });
     await expect(readBpmnZip(data, 'liar.zip', { maxUncompressedBytes: 2 * MB })).rejects.toThrow('larger than 2097152 bytes when uncompressed');
-  });
+  }, ZIP_BOMB_TIMEOUT_MS);
 
   it('TWX: refused before inflating when the declared total is over the limit', async () => {
     const data = await craftedTwx({ extra: { 'files/big.bin': zeros(20 * MB) } });
@@ -70,7 +73,7 @@ describe('zip bombs', () => {
       'larger than 10485760 bytes when uncompressed',
     );
     expect(inflations).not.toHaveBeenCalled();
-  });
+  }, ZIP_BOMB_TIMEOUT_MS);
 
   it('TWX: an object that lies about its size is stopped by the per-entry limit', async () => {
     const id = '25.00000000-0000-4000-8000-0000000000ff';
