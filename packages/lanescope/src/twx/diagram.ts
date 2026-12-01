@@ -1,32 +1,35 @@
-// Diagram information that BPDs and services write the same way: node
-// positions and sizes (extensionElements/nodeVisualInfo), flow ports
-// (extensionElements/linkVisualInfo), and the mapping of BAW ids onto ids
-// that are valid in XML. Shared by the BPD reader and the service reader.
+// Diagram information of the converted model: BAW's node sizes and flow
+// ports (read as raw values by twx-kit) as Lanescope bounds and port
+// locations, and the mapping of BAW ids onto ids that are valid in XML.
+// Shared by the BPD converter and the service converter.
 
+import type { TwxLinkVisual, TwxVisual } from 'twx-kit';
+import { readLinkVisual, readNodeVisual } from 'twx-kit/readers';
+import type { XmlElement } from 'twx-kit/xml';
 import { XmlIdMap } from '../model/ids';
 import type { Bounds, Flow, PortLocation, PortSide, Process } from '../model/model';
-import { attr, child, childText, type XmlElement } from 'twx-kit/xml';
+
+/** A raw nodeVisualInfo as bounds (its color left out). */
+export function visualBounds(visual: TwxVisual | undefined): Bounds | undefined {
+  return visual ? { x: visual.x, y: visual.y, width: visual.width, height: visual.height } : undefined;
+}
 
 /** extensionElements/nodeVisualInfo x, y, width, height of a flow node. */
 export function nodeVisualInfo(el: XmlElement): Bounds | undefined {
-  const info = child(child(el, 'extensionElements'), 'nodeVisualInfo');
-  if (!info) return undefined;
-  const b = {
-    x: Number(attr(info, 'x')),
-    y: Number(attr(info, 'y')),
-    width: Number(attr(info, 'width')),
-    height: Number(attr(info, 'height')),
-  };
-  return Object.values(b).every(Number.isFinite) ? b : undefined;
+  return visualBounds(readNodeVisual(el));
+}
+
+/** Sets sourcePort / targetPort of a flow from a raw linkVisualInfo. */
+export function setPorts(flow: Flow, visual: TwxLinkVisual | undefined): void {
+  const sourcePort = portLocation(visual?.sourcePort);
+  const targetPort = portLocation(visual?.targetPort);
+  if (sourcePort) flow.sourcePort = sourcePort;
+  if (targetPort) flow.targetPort = targetPort;
 }
 
 /** Sets sourcePort / targetPort of a flow from its extensionElements/linkVisualInfo. */
 export function readLinkPorts(el: XmlElement, flow: Flow): void {
-  const link = child(child(el, 'extensionElements'), 'linkVisualInfo');
-  const sourcePort = portLocation(childText(link, 'sourcePortLocation'));
-  const targetPort = portLocation(childText(link, 'targetPortLocation'));
-  if (sourcePort) flow.sourcePort = sourcePort;
-  if (targetPort) flow.targetPort = targetPort;
+  setPorts(flow, readLinkVisual(el));
 }
 
 const PORT_SIDES: ReadonlyArray<[string, PortSide]> = [

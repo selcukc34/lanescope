@@ -13,7 +13,7 @@ import { PROCESSES_ONLY_NOTE, ViewerSession } from '../../src/views/viewerSessio
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { changeGroups } from '../../webview/panelText';
 import { hasLocalTwx, localTwx } from '../localFixtures';
-import { CHECK_STOCK_ID, ON_ERROR_ID, SUB_LANE_IDS, syntheticTwxPackage } from '../syntheticTwx';
+import { CHECK_STOCK_ID, ON_ERROR_ID, SUB_LANE_IDS, syntheticTwxPackage } from '../syntheticPackage';
 
 const node = (id: string, kind: FlowNode['kind'], extra: Partial<FlowNode> = {}): FlowNode => ({
   id,

@@ -84,7 +84,7 @@ describe('zip bombs', () => {
   it('TWX: entries the reader does not need are never inflated, whatever their size', async () => {
     const data = await craftedTwx({ extra: { 'files/big.bin': zeros(30 * MB), 'objects/64.big.xml': zeros(30 * MB) } });
     const archive = await readTwxArchive(data, 'ok.twx', { maxTotalUncompressedBytes: 100 * MB, maxEntryBytes: 1 * MB });
-    expect(archive.objects.size).toBe(3);
+    expect(archive.preloaded.size).toBe(3);
     // package.xml and the three objects.
     expect(inflations).toHaveBeenCalledTimes(4);
   });
@@ -140,8 +140,8 @@ describe('unsafe and nested entries', () => {
   it('TWX: unsafe entries are skipped with a warning and never inflated', async () => {
     const data = await craftedTwx({ extra: { '../objects/25.evil.xml': '<x/>', '/objects/25.abs.xml': '<x/>' } });
     const archive = await readTwxArchive(data, 'evil.twx');
-    expect(archive.warnings.filter((w) => w.includes('unsafe path'))).toHaveLength(2);
-    expect([...archive.objects.keys()].some((k) => k.includes('evil') || k.includes('abs'))).toBe(false);
+    expect(archive.archive.issues.filter((i) => i.message.includes('unsafe path'))).toHaveLength(2);
+    expect([...archive.preloaded.keys()].some((k) => k.includes('evil') || k.includes('abs'))).toBe(false);
     expect(inflations).toHaveBeenCalledTimes(4);
   });
 
@@ -161,8 +161,8 @@ describe('unsafe and nested entries', () => {
     const archive = await readTwxArchive(await craftedTwx({ extra: { 'toolkits/kit.zip': toolkit } }), 'kit.twx', {
       maxTotalUncompressedBytes: 2 * MB,
     });
-    const { packages, warnings } = await archive.lazy!.toolkitPackages();
-    expect(warnings).toEqual([]);
+    const { packages, issues } = await archive.readToolkitPackages();
+    expect(issues).toEqual([]);
     expect(packages).toHaveLength(1);
     // package.xml, three objects, the toolkit zip, its package.xml.
     expect(inflations).toHaveBeenCalledTimes(6);
@@ -174,9 +174,9 @@ describe('unsafe and nested entries', () => {
     const archive = await readTwxArchive(await craftedTwx({ extra: { 'toolkits/kit.zip': await zipOf(files) } }), 'kit.twx', {
       maxEntries: 10,
     });
-    const { packages, warnings } = await archive.lazy!.toolkitPackages();
+    const { packages, issues } = await archive.readToolkitPackages();
     expect(packages).toEqual([]);
-    expect(warnings[0]).toContain('more than 10 entries');
+    expect(issues[0].message).toContain('more than 10 entries');
   });
 
   it('checks the CRC-32 of what it inflates (the archive is no longer checked as a whole when opened)', async () => {

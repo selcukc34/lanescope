@@ -17,10 +17,12 @@
     ".": "./src/index.ts",
     "./archive": "./src/twxReader.ts",
     "./package-xml": "./src/packageXml.ts",
+    "./readers": "./src/readers.ts",
     "./xml": "./src/xml.ts",
     "./xml-guard": "./src/xmlGuard.ts",
     "./zip": "./src/zip.ts",
-    "./text": "./src/text.ts"
+    "./text": "./src/text.ts",
+    "./testing": "./src/testing/syntheticTwx.ts"
   },
   "scripts": {
     "typecheck": "tsc -p . --noEmit",

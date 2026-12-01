@@ -8,7 +8,8 @@ import type { Process, ProcessPackage } from '../../src/model/model';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import { buildRenderMessage } from '../../src/views/viewModel';
 import { DEFAULT_VIEW_OPTIONS } from '../../src/views/protocol';
-import { BPD_ID, syntheticTwxArchive } from '../syntheticTwx';
+import { TwxFile } from 'twx-kit';
+import { BPD_ID, syntheticTwxContent } from '../syntheticPackage';
 
 const RICH =
   '<HTML><HEAD>\r\n<STYLE type=text/css> p{margin:0px;}</STYLE>\r\n</HEAD>\r\n' +
@@ -25,8 +26,8 @@ let pkg: ProcessPackage;
 let main: Process;
 
 beforeAll(async () => {
-  const archive = await syntheticTwxArchive();
-  let xml = archive.objects.get(BPD_ID)!;
+  const content = await syntheticTwxContent();
+  let xml = content.preloaded.get(BPD_ID)!;
   // The activity: right after the opening tag of the "Review Order" call.
   const call = xml.indexOf('name="Review Order"');
   const tagEnd = xml.indexOf('&gt;', call) + '&gt;'.length;
@@ -36,9 +37,9 @@ beforeAll(async () => {
   const plain = escapeXml('<bpmn:documentation>Reviews an order and approves or rejects it.</bpmn:documentation>');
   expect(xml).toContain(plain);
   xml = xml.replace(plain, doc);
-  archive.objects.set(BPD_ID, xml);
+  content.preloaded.set(BPD_ID, xml);
 
-  pkg = await twxToProcessPackage(archive);
+  pkg = await twxToProcessPackage(TwxFile.fromContent(content));
   main = pkg.processes.find((p) => p.name === 'Synthetic Order')!;
 });
 

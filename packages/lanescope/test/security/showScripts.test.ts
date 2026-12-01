@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { readBpmnZip } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
-import { readTwxArchive } from 'twx-kit/archive';
+import { openTwx } from 'twx-kit';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import type { HostMessage, RenderMessage, ViewerSettings } from '../../src/views/protocol';
 import { ViewerSession, type Timers } from '../../src/views/viewerSession';
@@ -35,7 +35,7 @@ class ManualTimers implements Timers {
   }
 }
 
-const twxPackage = async () => twxToProcessPackage(await readTwxArchive(await craftedTwx(), 'crafted.twx'));
+const twxPackage = async () => twxToProcessPackage(await openTwx(await craftedTwx(), { path: 'crafted.twx' }));
 const bobPackage = async () => readProcessPackage(await readBpmnZip(await craftedBobZip(), 'crafted.zip'));
 
 /**

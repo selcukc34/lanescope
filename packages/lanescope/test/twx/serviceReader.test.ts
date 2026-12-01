@@ -1,17 +1,16 @@
 // The inside of called services, read one level deep from TWX exports.
 // Expected values were checked against the local exports (../localFixtures;
-// skipped when they are not there). ./syntheticTwx.test.ts covers the reader
-// without them.
+// skipped when they are not there). ./syntheticTwx.test.ts covers the
+// conversion without them.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CalleeInternals, CalleeStep, ProcessPackage } from '../../src/model/model';
-import { readPackageXml } from 'twx-kit/package-xml';
-import { TwxResolver } from '../../src/twx/resolver';
-import { readServiceInternals } from '../../src/twx/serviceReader';
+import { openTwx } from 'twx-kit';
+import { TwxConversion } from '../../src/twx/context';
+import { serviceInternals } from '../../src/twx/serviceReader';
 import { readTwxPackage } from '../../src/twx/twxImport';
-import { readTwxFile } from 'twx-kit/archive';
-import { parseXml } from 'twx-kit/xml';
 import { hasLocalTwx, localTwx } from '../localFixtures';
+import { conversionOf } from './inMemoryTwx';
 
 const REAL = hasLocalTwx('services', 'orderDelivery');
 
@@ -22,14 +21,13 @@ const DB_CONNECTION = '1.81a17321-aed7-4455-bf32-bb3001ef61af';
 
 let services: ProcessPackage;
 let orderDelivery: ProcessPackage;
-let servicesResolver: TwxResolver;
+let servicesResolver: TwxConversion;
 
 beforeAll(async () => {
   if (!REAL) return;
   services = await readTwxPackage(localTwx('services'));
   orderDelivery = await readTwxPackage(localTwx('orderDelivery'));
-  const archive = await readTwxFile(localTwx('services'));
-  servicesResolver = new TwxResolver(archive.objects, readPackageXml(archive.packageXml!), archive.lazy);
+  servicesResolver = new TwxConversion(await openTwx(localTwx('services')));
 });
 
 function insideOf(pkg: ProcessPackage, processName: string, nodeName: string): CalleeInternals {
@@ -274,15 +272,17 @@ describe.skipIf(!REAL)('order-delivery-process (no toolkits packed)', () => {
 
 describe('shapes not seen in a real export', () => {
   const service = (body: string) =>
-    parseXml(`<teamworks><process id="1.s" name="S"><processType>12</processType><bpmn2Model>
+    conversionOf({
+      '1.s': `<teamworks><process id="1.s" name="S"><processType>12</processType><bpmn2Model>
       <ns16:definitions xmlns:ns16="http://www.omg.org/spec/BPMN/20100524/MODEL"><ns16:process id="1.s">
-      <ns16:startEvent id="a" name="Start"/>${body}</ns16:process></ns16:definitions></bpmn2Model></process></teamworks>`);
+      <ns16:startEvent id="a" name="Start"/>${body}</ns16:process></ns16:definitions></bpmn2Model></process></teamworks>`,
+    });
 
   it('reads an unknown step as "unknown" and warns once', () => {
-    const resolver = new TwxResolver(new Map());
     const body = `<ns16:sequenceFlow id="f1" sourceRef="a" targetRef="p"/><ns16:parallelGateway id="p" name="Fork"/>`;
-    const inside = readServiceInternals(service(body), resolver)!;
-    readServiceInternals(service(body), resolver);
+    const resolver = service(body);
+    const inside = serviceInternals(resolver.service('1.s')!, resolver)!;
+    serviceInternals(resolver.service('1.s')!, resolver);
     expect(inside.steps.map((s) => [s.kind, s.name, s.originalType])).toEqual([
       ['start', 'Start', 'startEvent'],
       ['unknown', 'Fork', 'parallelGateway'],
@@ -291,22 +291,15 @@ describe('shapes not seen in a real export', () => {
   });
 
   it('puts steps no flow reaches last, in document order, and reads CRLF scripts as LF', () => {
-    const resolver = new TwxResolver(new Map());
-    const inside = readServiceInternals(
-      service(`<ns16:scriptTask id="x" name="Orphan"><ns16:script>a();\r\nb();</ns16:script></ns16:scriptTask>
-        <ns16:sequenceFlow id="f1" sourceRef="a" targetRef="e"/><ns16:endEvent id="e" name="End"/>`),
-      resolver,
-    )!;
+    const inside = service(`<ns16:scriptTask id="x" name="Orphan"><ns16:script>a();\r\nb();</ns16:script></ns16:scriptTask>
+        <ns16:sequenceFlow id="f1" sourceRef="a" targetRef="e"/><ns16:endEvent id="e" name="End"/>`).internals('1.s')!;
     expect(inside.steps.map((s) => s.name)).toEqual(['Start', 'End', 'Orphan']);
     expect(step(inside, 'Orphan').script).toEqual({ text: 'a();\nb();' });
   });
 
   it('reads a timer boundary as an unknown step', () => {
-    const resolver = new TwxResolver(new Map());
-    const inside = readServiceInternals(
-      service(`<ns16:scriptTask id="x" name="Work"/><ns16:boundaryEvent id="b" name="Late" attachedToRef="x"><ns16:timerEventDefinition/></ns16:boundaryEvent>`),
-      resolver,
-    )!;
+    const resolver = service(`<ns16:scriptTask id="x" name="Work"/><ns16:boundaryEvent id="b" name="Late" attachedToRef="x"><ns16:timerEventDefinition/></ns16:boundaryEvent>`);
+    const inside = resolver.internals('1.s')!;
     expect(step(inside, 'Late').kind).toBe('unknown');
     expect(step(inside, 'Work').errorBoundaries).toBeUndefined();
     expect(resolver.warnings).toHaveLength(1);

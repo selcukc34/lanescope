@@ -1,7 +1,7 @@
-// A small TWX export built in memory, so the TWX readers are tested without
-// real exports (CI has none, see ./localFixtures). The XML is written for
-// these tests in the shape the readers expect; it holds no content from a
-// real export or an IBM toolkit.
+// A small TWX export built in memory, so the TWX readers (and their
+// consumers' tests, through the subpath twx-kit/testing) run without real
+// exports: CI has none. The XML is written by hand in the shape the readers
+// expect; it holds no content from a real export or an IBM toolkit.
 //
 //   BPD "Synthetic Order"   lanes Customer (height 200) and System (height 160)
 //     Customer: Start -> Review Order (system task calling "Price Order")
@@ -21,11 +21,24 @@
 // has one with two lanes (Warehouse: Check Start, Count Items; Shipping:
 // Reserve Items, Check End), On Error one with All Users and an empty lane
 // Escalation, Reserve Items none (its nodes have no lane and no positions).
+//
+// With `extended`, the export also holds objects no BPD calls, for the raw
+// model readers:
+//   service flow "Route Shipment"   Start -> Pick Zone (script, pre/post
+//     scripts) -> Heavy? (conditions tested in classic seq order) ->
+//     Call Price (mappings: a literal, an output, an unknown parameter; an
+//     error boundary; a post script only the classic model holds) |
+//     Book Carrier (an integration step) -> Shipped | Failed (error end).
+//     Also: a child element and a container element the reader does not know,
+//     classic parameters and variables with defaults, an EPV link.
+//   client-side human service "Edit Shipment"   Start -> Prepare (client-side
+//     script) -> Shipment Form (coach: controls, a button's boundary event)
+//     -> Done; Stay (stay on page)
+//   external service "Carrier API"   operation "book" with its business signature
 
 import JSZip from 'jszip';
-import { readTwxArchive, type TwxArchiveFiles } from 'twx-kit/archive';
-import { twxToProcessPackage } from '../src/twx/twxImport';
-import type { ProcessPackage } from '../src/model/model';
+import { readTwxArchive, type TwxArchiveContent } from '../twxReader';
+import { openTwx, type TwxFile } from '../twxFile';
 
 export const SYNTHETIC_FILE = 'synthetic.twx';
 export const BPD_ID = '25.00000000-0000-4000-8000-000000000001';
@@ -294,6 +307,211 @@ function withSubProcesses(bpdObject: string): string {
     .replace(`${flowObject('node:gateway', 400, 60)}`, `${flowObject(CHECK_STOCK_ID, 480, 50)}${flowObject(ON_ERROR_ID, 700, 20)}${flowObject('node:gateway', 400, 60)}`);
 }
 
+// ---------------------------------------------------------------------------
+// The `extended` objects
+
+export const ROUTE_SERVICE_ID = '1.00000000-0000-4000-8000-000000000004';
+export const EDIT_SERVICE_ID = '1.00000000-0000-4000-8000-000000000005';
+export const CARRIER_SERVICE_ID = '1.00000000-0000-4000-8000-000000000006';
+/** The EPV "Route Shipment" links to (not in the export). */
+export const ROUTE_EPV_ID = '21.00000000-0000-4000-8000-000000000007';
+/** A coach view of a toolkit (not in the export). */
+const TEXT_VIEW = '/64.00000000-0000-4000-8000-000000000008';
+/** System Data String. */
+const STRING = '12.db884a3c-c533-44b7-bb2d-47bec8ad4022';
+
+const EXTENDED_OBJECTS = `
+    <object id="${ROUTE_SERVICE_ID}" name="Route Shipment" type="process"/>
+    <object id="${EDIT_SERVICE_ID}" name="Edit Shipment" type="process"/>
+    <object id="${CARRIER_SERVICE_ID}" name="Carrier API" type="process"/>`;
+
+const classicParameter = (id: string, name: string, type: 1 | 2, seq: number, def?: string) =>
+  `<processParameter name="${name}"><processParameterId>${id}</processParameterId><parameterType>${type}</parameterType><classId>${DECIMAL}</classId><isArrayOf>false</isArrayOf><seq>${seq}</seq>` +
+  (def === undefined ? '<hasDefault>false</hasDefault>' : `<hasDefault>true</hasDefault><defaultValue>${def}</defaultValue>`) +
+  '</processParameter>';
+
+/** A service flow with every step form the service reader knows, and a few it does not. */
+const ROUTE_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${ROUTE_SERVICE_ID}" name="Route Shipment">
+    <processType>12</processType>
+    <description>&lt;p&gt;Chooses a carrier.&lt;/p&gt;</description>
+    ${classicParameter('2055.weight', 'weight', 1, 2, '0')}
+    ${classicParameter('2055.express', 'express', 1, 1)}
+    ${classicParameter('2055.carrier', 'carrier', 2, 3)}
+    <processVariable name="zone"><processVariableId>2056.zone</processVariableId><hasDefault>true</hasDefault><defaultValue>"north"</defaultValue><isTransient>true</isTransient></processVariable>
+    <EPV_PROCESS_LINK><epvId>/${ROUTE_EPV_ID}</epvId></EPV_PROCESS_LINK>
+    <startPoint><layoutData x="10" y="90"/></startPoint>
+    <item><processItemId>2025.route:pick</processItemId><layoutData x="100" y="70"/></item>
+    <item>
+      <processItemId>2025.route:call</processItemId>
+      <processPrePosts><location>2</location><script>tw.local.priced = true;</script></processPrePosts>
+    </item>
+    <item>
+      <processItemId>2025.route:heavy</processItemId>
+      <TWComponent>
+        <SwitchCondition><seq>2</seq><endStateId>guid:light</endStateId><condition>tw.local.weight &lt;= 10</condition></SwitchCondition>
+        <SwitchCondition><seq>1</seq><endStateId>guid:heavy</endStateId><condition>tw.local.weight &gt; 10</condition></SwitchCondition>
+      </TWComponent>
+    </item>
+    <link><processLinkId>2027.route:flow:heavy</processLinkId><endStateId>guid:heavy</endStateId></link>
+    <link><processLinkId>2027.route:flow:light</processLinkId><endStateId>guid:light</endStateId></link>
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext">
+        <ns3:process id="route">
+          <ns3:documentation>&lt;p&gt;Routes a shipment.&lt;/p&gt;</ns3:documentation>
+          <ns3:ioSpecification>
+            <ns3:dataInput id="2055.express" name="express" itemSubjectRef="itm.${STRING}"/>
+            <ns3:dataInput id="2055.weight" name="weight" itemSubjectRef="itm.${DECIMAL}"/>
+            <ns3:dataOutput id="2055.carrier" name="carrier" itemSubjectRef="itm.${STRING}"/>
+          </ns3:ioSpecification>
+          <ns3:dataObject id="2056.zone" name="zone" itemSubjectRef="itm.${STRING}">
+            <ns3:extensionElements><ext:defaultValue useDefault="true">"north"</ext:defaultValue></ns3:extensionElements>
+          </ns3:dataObject>
+          <ns3:property id="route:property" name="future"/>
+          <ns3:startEvent id="route:start" name="Start"/>
+          <ns3:scriptTask id="route:pick" name="Pick Zone" scriptFormat="text/x-javascript">
+            <ns3:extensionElements>
+              <ext:preAssignmentScript>tw.local.zone = null;</ext:preAssignmentScript>
+              <ext:postAssignmentScript>log.info(tw.local.zone);</ext:postAssignmentScript>
+              <ext:futureSetting>on</ext:futureSetting>
+            </ns3:extensionElements>
+            <ns3:script>if (tw.local.weight &gt; 10) {\r\n\ttw.local.zone = "south";\r\n}</ns3:script>
+          </ns3:scriptTask>
+          <ns3:exclusiveGateway id="route:heavy" name="Heavy?" default="route:flow:other"/>
+          <ns3:callActivity id="route:call" name="Call Price" calledElement="${PRICE_SERVICE_ID}">
+            <ns3:extensionElements><ext:activityType>CalledProcess</ext:activityType></ns3:extensionElements>
+            <ns3:dataInputAssociation>
+              <ns3:targetRef>2055.amount</ns3:targetRef>
+              <ns3:assignment>
+                <ns3:from>""10""</ns3:from>
+                <ns3:to>tw.inputs.amount</ns3:to>
+                <ns3:extensionElements><ext:mappingMode>literal</ext:mappingMode></ns3:extensionElements>
+              </ns3:assignment>
+            </ns3:dataInputAssociation>
+            <ns3:dataInputAssociation>
+              <ns3:targetRef>2055.gone</ns3:targetRef>
+              <ns3:assignment><ns3:from>tw.local.weight * 2</ns3:from><ns3:to>tw.inputs.gone</ns3:to></ns3:assignment>
+            </ns3:dataInputAssociation>
+            <ns3:dataOutputAssociation>
+              <ns3:sourceRef>2055.total</ns3:sourceRef>
+              <ns3:assignment><ns3:from>tw.outputs.total</ns3:from><ns3:to evaluatesToTypeRef="${DECIMAL}">tw.local.price</ns3:to></ns3:assignment>
+            </ns3:dataOutputAssociation>
+          </ns3:callActivity>
+          <ns3:boundaryEvent id="route:timeout" name="Price Error" attachedToRef="route:call" cancelActivity="true">
+            <ns3:errorEventDefinition><ns3:extensionElements><ext:errorEventSettings><ext:catchAll>true</ext:catchAll></ext:errorEventSettings></ns3:extensionElements></ns3:errorEventDefinition>
+          </ns3:boundaryEvent>
+          <ns3:serviceTask id="route:book" name="Book Carrier" operationRef="carrier:op:book">
+            <ns3:extensionElements>
+              <ext:externalServiceRefPO>/${CARRIER_SERVICE_ID}</ext:externalServiceRefPO>
+              <ext:externalServiceRef>carrier:service</ext:externalServiceRef>
+            </ns3:extensionElements>
+            <ns3:dataInputAssociation>
+              <ns3:targetRef>carrier:in:weight</ns3:targetRef>
+              <ns3:assignment><ns3:from>tw.local.weight</ns3:from><ns3:to>tw.inputs.weight</ns3:to></ns3:assignment>
+            </ns3:dataInputAssociation>
+          </ns3:serviceTask>
+          <ns3:endEvent id="route:shipped" name="Shipped">
+            <ns3:extensionElements><ext:endStateId>guid:shipped</ext:endStateId></ns3:extensionElements>
+          </ns3:endEvent>
+          <ns3:endEvent id="route:failed" name="Failed">
+            <ns3:errorEventDefinition><ns3:extensionElements><ext:errorEventSettings><ext:errorCode>NO_CARRIER</ext:errorCode></ext:errorEventSettings></ns3:extensionElements></ns3:errorEventDefinition>
+          </ns3:endEvent>
+          <ns3:sequenceFlow id="route:flow:start" sourceRef="route:start" targetRef="route:pick"/>
+          <ns3:sequenceFlow id="route:flow:pick" sourceRef="route:pick" targetRef="route:heavy"/>
+          <ns3:sequenceFlow id="route:flow:light" name="light" sourceRef="route:heavy" targetRef="route:book">
+            <ns3:conditionExpression type="text/x-javascript">tw.local.weight\t&lt;=\t10</ns3:conditionExpression>
+          </ns3:sequenceFlow>
+          <ns3:sequenceFlow id="route:flow:heavy" name="heavy" sourceRef="route:heavy" targetRef="route:call">
+            <ns3:conditionExpression>tw.local.weight\t&gt;\t10</ns3:conditionExpression>
+          </ns3:sequenceFlow>
+          <ns3:sequenceFlow id="route:flow:other" sourceRef="route:heavy" targetRef="route:failed"/>
+          <ns3:sequenceFlow id="route:flow:call" sourceRef="route:call" targetRef="route:shipped"/>
+          <ns3:sequenceFlow id="route:flow:error" sourceRef="route:timeout" targetRef="route:failed"/>
+          <ns3:sequenceFlow id="route:flow:book" sourceRef="route:book" targetRef="route:shipped"/>
+        </ns3:process>
+      </ns3:definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+/** A client-side human service with a coach. */
+const EDIT_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${EDIT_SERVICE_ID}" name="Edit Shipment">
+    <processType>10</processType>
+    <coachflow>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext">
+        <ns3:globalUserTask id="edit" name="Edit Shipment">
+          <ns3:extensionElements>
+            <ext:isShadow>false</ext:isShadow>
+            <ext:userTaskImplementation id="edit:impl">
+              <ns3:startEvent id="edit:start" name="Start"/>
+              <ns3:scriptTask id="edit:prepare" name="Prepare" scriptFormat="text/x-javascript">
+                <ns3:script>tw.local.note = "";</ns3:script>
+              </ns3:scriptTask>
+              <ext:formTask id="edit:form" name="Shipment Form">
+                <ext:extensionElements><ext:validationStayOnPagePaths>okbutton</ext:validationStayOnPagePaths></ext:extensionElements>
+                <ext:formDefinition>
+                  <ext:coachDefinition>
+                    <ext:layout>
+                      <ext:layoutItem>
+                        <ext:layoutItemId>Note1</ext:layoutItemId>
+                        <ext:configData><ext:optionName>@label</ext:optionName><ext:value>Note</ext:value></ext:configData>
+                        <ext:viewUUID>${TEXT_VIEW}</ext:viewUUID>
+                        <ext:binding>tw.local.note</ext:binding>
+                      </ext:layoutItem>
+                      <ext:layoutItem>
+                        <ext:layoutItemId>Section1</ext:layoutItemId>
+                        <ext:contributions>
+                          <ext:layoutItemId>okbutton</ext:layoutItemId>
+                          <ext:configData><ext:optionName>@label</ext:optionName><ext:value>OK</ext:value></ext:configData>
+                        </ext:contributions>
+                      </ext:layoutItem>
+                    </ext:layout>
+                  </ext:coachDefinition>
+                </ext:formDefinition>
+              </ext:formTask>
+              <ns3:intermediateThrowEvent id="edit:stay" name="Stay"><ext:stayOnPageEventDefinition/></ns3:intermediateThrowEvent>
+              <ns3:endEvent id="edit:end" name="Done"/>
+              <ns3:sequenceFlow id="edit:flow:start" sourceRef="edit:start" targetRef="edit:prepare"/>
+              <ns3:sequenceFlow id="edit:flow:prepare" sourceRef="edit:prepare" targetRef="edit:form"/>
+              <ns3:sequenceFlow id="edit:flow:ok" name="OK" sourceRef="edit:form" targetRef="edit:end">
+                <ns3:extensionElements>
+                  <ext:coachEventBinding id="binding:ok"><ext:coachEventPath>okbutton</ext:coachEventPath></ext:coachEventBinding>
+                </ns3:extensionElements>
+              </ns3:sequenceFlow>
+            </ext:userTaskImplementation>
+          </ns3:extensionElements>
+          <ns3:ioSpecification>
+            <ns3:dataOutput id="2055.note" name="note" itemSubjectRef="itm.${STRING}"/>
+          </ns3:ioSpecification>
+        </ns3:globalUserTask>
+      </ns3:definitions>
+    </coachflow>
+  </process>
+</teamworks>`;
+
+/** An external service with one operation. */
+const CARRIER_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${CARRIER_SERVICE_ID}" name="Carrier API">
+    <processType>11</processType>
+    <definitions>
+      <interface id="carrier:service" name="Carrier API">
+        <operation id="book" name="book">
+          <extensionElements>
+            <businessSignature>
+              <input id="carrier:in:weight"><name>weight</name><isCollection>false</isCollection><typeRefPO>/${DECIMAL}</typeRefPO></input>
+              <output id="carrier:out:code"><name>code</name><isCollection>false</isCollection><typeRefPO>/${STRING}</typeRefPO></output>
+            </businessSignature>
+          </extensionElements>
+        </operation>
+      </interface>
+    </definitions>
+  </process>
+</teamworks>`;
+
 /** Id of the BPD in the variant with other ids. */
 export const OTHER_BPD_ID = '25.00000000-0000-4000-8000-0000000000b2';
 
@@ -305,6 +523,8 @@ export interface SyntheticOptions {
   otherIds?: boolean;
   /** The BPD with a sub-process (with a nested one) and an event sub-process, and their diagram objects. */
   subProcess?: boolean;
+  /** Also the services no BPD calls, for the raw model readers (see the header). */
+  extended?: boolean;
 }
 
 const withOtherIds = (xml: string) => xml.replaceAll(BPD_ID, OTHER_BPD_ID).replace(/\b(node|flow|lane):/g, '$1-b2:');
@@ -313,7 +533,8 @@ const withOtherIds = (xml: string) => xml.replaceAll(BPD_ID, OTHER_BPD_ID).repla
 export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise<Uint8Array> {
   const zip = new JSZip();
   const bpdId = options.otherIds ? OTHER_BPD_ID : BPD_ID;
-  zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(PACKAGE_XML) : PACKAGE_XML);
+  const packageXml = options.extended ? PACKAGE_XML.replace('\n  </objects>', `${EXTENDED_OBJECTS}\n  </objects>`) : PACKAGE_XML;
+  zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
   if (options.subProcess) {
@@ -322,13 +543,20 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   }
   zip.file(`objects/${PRICE_SERVICE_ID}.xml`, PRICE_SERVICE);
   zip.file(`objects/${DISCOUNT_SERVICE_ID}.xml`, DISCOUNT_SERVICE);
+  if (options.extended) {
+    zip.file(`objects/${ROUTE_SERVICE_ID}.xml`, ROUTE_SERVICE);
+    zip.file(`objects/${EDIT_SERVICE_ID}.xml`, EDIT_SERVICE);
+    zip.file(`objects/${CARRIER_SERVICE_ID}.xml`, CARRIER_SERVICE);
+  }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
-export async function syntheticTwxArchive(options: SyntheticOptions = {}): Promise<TwxArchiveFiles> {
+/** The export as read by the archive reader (before the raw model), e.g. to change an object's XML in a test. */
+export async function syntheticTwxContent(options: SyntheticOptions = {}): Promise<TwxArchiveContent> {
   return readTwxArchive(await syntheticTwxBytes(options), SYNTHETIC_FILE);
 }
 
-export async function syntheticTwxPackage(options: SyntheticOptions = {}): Promise<ProcessPackage> {
-  return twxToProcessPackage(await syntheticTwxArchive(options));
+/** The export opened with openTwx. */
+export async function syntheticTwx(options: SyntheticOptions = {}): Promise<TwxFile> {
+  return openTwx(await syntheticTwxBytes(options), { path: SYNTHETIC_FILE });
 }

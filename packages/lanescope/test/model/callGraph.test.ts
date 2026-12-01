@@ -7,7 +7,7 @@ import { buildCallGraph, refKey, type CallNodeRef } from '../../src/model/callGr
 import type { CalleeDiagramSource, FlowNode, Process, ProcessPackage, ServiceEntry } from '../../src/model/model';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
-import { BPD_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
+import { BPD_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const keys = (refs: CallNodeRef[]) => refs.map(refKey);
 

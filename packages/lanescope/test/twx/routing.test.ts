@@ -10,7 +10,7 @@ import type { Bounds, PortLocation, Process } from '../../src/model/model';
 import { portLocation } from '../../src/twx/bpdReader';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, LOCAL_TWX, localTwx, type LocalTwx } from '../localFixtures';
-import { SYNTHETIC_FILE, syntheticTwxPackage } from '../syntheticTwx';
+import { SYNTHETIC_FILE, syntheticTwxPackage } from '../syntheticPackage';
 
 // The synthetic export always; the local exports when they are there.
 const FIXTURES: LocalTwx[] = ['orderDelivery', 'activities', 'services', 'events'];

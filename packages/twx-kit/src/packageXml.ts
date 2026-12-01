@@ -1,93 +1,107 @@
-// Reads META-INF/package.xml of a TWX: the app's identity, its toolkit
-// dependencies and the declared object list. Verified on BAW 8.6.6 exports.
+// Reads META-INF/package.xml of a TWX (or of a packed toolkit) into
+// TwxPackageInfo: the app's identity, its toolkit dependencies and the
+// declared object list. Verified on BAW 8.6.6 exports.
 
-import { attr, child, children, parseXml } from './xml';
-
-export interface PackageXmlProject {
-  id?: string;
-  name?: string;
-  shortName?: string;
-  isToolkit: boolean;
-}
-
-export interface PackageXmlDependency {
-  /** dependency@id without "2069.": the prefix of "<prefix>/12.…" references. */
-  prefix?: string;
-  projectId?: string;
-  name?: string;
-  shortName?: string;
-  snapshotId?: string;
-  snapshotName?: string;
-  isSystem: boolean;
-}
-
-export interface DeclaredObject {
-  id: string;
-  name?: string;
-  type?: string;
-  versionId?: string;
-}
-
-export interface PackageXmlInfo {
-  project: PackageXmlProject;
-  branch?: string;
-  snapshot?: string;
-  snapshotId?: string;
-  /** buildVersion, e.g. "8.6.6". */
-  buildVersion?: string;
-  /** fixPack, e.g. "23020". */
-  fixPack?: string;
-  buildDescription?: string;
-  dependencies: PackageXmlDependency[];
-  /** Objects declared in package.xml, by id, in document order. */
-  objects: Map<string, DeclaredObject>;
-}
+import type { TwxDependency, TwxObjectEntry, TwxObjectKind, TwxPackageInfo, TwxProject } from './model';
+import { attr, child, children, parseXml, type XmlElement } from './xml';
 
 export const DEPENDENCY_ID_PREFIX = '2069.';
 
-/** Parses package.xml. Throws on XML that is not well formed. */
-export function readPackageXml(xml: string): PackageXmlInfo {
+/** Object kinds by id prefix (the part before the first "."), as seen in BAW 8.6.6 exports. */
+const OBJECT_KINDS: Readonly<Record<string, TwxObjectKind>> = {
+  '25': 'bpd',
+  '1': 'service',
+  '12': 'businessObject',
+  '21': 'epv',
+  '62': 'environmentVariables',
+  '4': 'uca',
+  '24': 'participant',
+  '64': 'coachView',
+  '61': 'managedAsset',
+  '63': 'projectDefaults',
+  '14': 'trackingGroup',
+  '6023': 'externalServiceFile',
+  '51': 'userAttributeDefinition',
+  '50': 'resourceBundleGroup',
+  '72': 'uiTheme',
+  '2051': 'restService',
+};
+
+/** The kind of an object by its id ("25.…" is a BPD); "unknown" for a prefix not seen before. */
+export function objectKindOf(id: string): TwxObjectKind {
+  return OBJECT_KINDS[id.slice(0, id.indexOf('.'))] ?? 'unknown';
+}
+
+const isTrue = (value: string | undefined) => value?.toLowerCase() === 'true';
+
+function project(el: XmlElement | undefined): TwxProject {
+  const out: TwxProject = {
+    isToolkit: isTrue(attr(el, 'isToolkit') ?? attr(el, 'toolkit')),
+    isSystem: isTrue(attr(el, 'isSystem')),
+  };
+  const id = attr(el, 'id');
+  const name = attr(el, 'name');
+  const shortName = attr(el, 'shortName');
+  if (id !== undefined) out.id = id;
+  if (name !== undefined) out.name = name;
+  if (shortName !== undefined) out.shortName = shortName;
+  return out;
+}
+
+function namedRef(el: XmlElement | undefined): { id?: string; name?: string } {
+  const out: { id?: string; name?: string } = {};
+  const id = attr(el, 'id');
+  const name = attr(el, 'name');
+  if (id !== undefined) out.id = id;
+  if (name !== undefined) out.name = name;
+  return out;
+}
+
+/**
+ * Parses package.xml. Throws on XML that is not well formed. Objects are
+ * returned in document order with `inArchive` false; the archive reader
+ * sets it for the object files it finds.
+ */
+export function readPackageXml(xml: string): TwxPackageInfo {
   const root = parseXml(xml);
   const target = child(root, 'target');
-  const project = child(target, 'project');
-  const branch = child(target, 'branch');
-  const snapshot = child(target, 'snapshot');
 
-  const dependencies: PackageXmlDependency[] = children(child(root, 'dependencies'), 'dependency').map((d) => {
-    const p = child(d, 'project');
-    const s = child(d, 'snapshot');
+  const dependencies: TwxDependency[] = children(child(root, 'dependencies'), 'dependency').map((d) => {
     const id = attr(d, 'id');
-    return {
-      prefix: id?.startsWith(DEPENDENCY_ID_PREFIX) ? id.slice(DEPENDENCY_ID_PREFIX.length) : id,
-      projectId: attr(p, 'id'),
-      name: attr(p, 'name'),
-      shortName: attr(p, 'shortName'),
-      snapshotId: attr(s, 'id'),
-      snapshotName: attr(s, 'name'),
-      isSystem: attr(p, 'isSystem')?.toLowerCase() === 'true',
-    };
+    const prefix = id?.startsWith(DEPENDENCY_ID_PREFIX) ? id.slice(DEPENDENCY_ID_PREFIX.length) : id;
+    return { ...(prefix !== undefined ? { prefix } : {}), project: project(child(d, 'project')), snapshot: namedRef(child(d, 'snapshot')) };
   });
 
-  const objects = new Map<string, DeclaredObject>();
+  const objects: TwxObjectEntry[] = [];
+  const seen = new Set<string>();
   for (const o of children(child(root, 'objects'), 'object')) {
     const id = attr(o, 'id');
-    if (id) objects.set(id, { id, name: attr(o, 'name'), type: attr(o, 'type'), versionId: attr(o, 'versionId') });
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const entry: TwxObjectEntry = { id, kind: objectKindOf(id), inArchive: false };
+    const name = attr(o, 'name');
+    const type = attr(o, 'type');
+    const versionId = attr(o, 'versionId');
+    if (name !== undefined) entry.name = name;
+    if (type !== undefined) entry.declaredType = type;
+    if (versionId !== undefined) entry.versionId = versionId;
+    objects.push(entry);
   }
 
-  return {
-    project: {
-      id: attr(project, 'id'),
-      name: attr(project, 'name'),
-      shortName: attr(project, 'shortName'),
-      isToolkit: (attr(project, 'isToolkit') ?? attr(project, 'toolkit'))?.toLowerCase() === 'true',
-    },
-    branch: attr(branch, 'name'),
-    snapshot: attr(snapshot, 'name'),
-    snapshotId: attr(snapshot, 'id'),
-    buildVersion: attr(root, 'buildVersion') ?? attr(root, 'productVersion') ?? attr(root, 'version'),
-    fixPack: attr(root, 'fixPack'),
-    buildDescription: attr(root, 'buildDescription'),
-    dependencies,
-    objects,
-  };
+  const format: TwxPackageInfo['format'] = {};
+  const buildId = attr(root, 'buildId');
+  const buildVersion = attr(root, 'buildVersion') ?? attr(root, 'productVersion') ?? attr(root, 'version');
+  const fixPack = attr(root, 'fixPack');
+  const buildDescription = attr(root, 'buildDescription');
+  if (buildId !== undefined) format.buildId = buildId;
+  if (buildVersion !== undefined) format.buildVersion = buildVersion;
+  if (fixPack !== undefined) format.fixPack = fixPack;
+  if (buildDescription !== undefined) format.buildDescription = buildDescription;
+
+  const info: TwxPackageInfo = { format, project: project(child(target, 'project')), dependencies, objects };
+  const branch = child(target, 'branch');
+  const snapshot = child(target, 'snapshot');
+  if (branch) info.branch = namedRef(branch);
+  if (snapshot) info.snapshot = namedRef(snapshot);
+  return info;
 }

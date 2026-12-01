@@ -13,7 +13,7 @@ import { readBpmnZip } from '../../src/input/bpmnInput';
 import { hasDoctype } from 'twx-kit/xml-guard';
 import { readBpmn, readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
-import { readTwxArchive } from 'twx-kit/archive';
+import { openTwx } from 'twx-kit';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import { parseXml } from 'twx-kit/xml';
 import { readXsd } from '../../src/xsd/xsdReader';
@@ -181,7 +181,7 @@ describe('names, documentation, conditions, lanes and XSD text reach the webview
   });
 
   it('TWX: the process, its service diagram and the service called from it carry the payload as text', async () => {
-    const pkg = await twxToProcessPackage(await readTwxArchive(await craftedTwx(), 'crafted.twx'));
+    const pkg = await twxToProcessPackage(await openTwx(await craftedTwx(), { path: 'crafted.twx' }));
     const messages = await sessionMessages(pkg, [
       { type: 'openCallee', calleeId: SERVICE_ID, path: [] },
       { type: 'openCallee', calleeId: INNER_SERVICE_ID, path: [] },
@@ -202,7 +202,7 @@ describe('names, documentation, conditions, lanes and XSD text reach the webview
   });
 
   it('TWX rich documentation is plain text: no tag, attribute, script, style or comment is left', async () => {
-    const pkg = await twxToProcessPackage(await readTwxArchive(await craftedTwx(), 'crafted.twx'));
+    const pkg = await twxToProcessPackage(await openTwx(await craftedTwx(), { path: 'crafted.twx' }));
     const msg = await buildRenderMessage(pkg, DEFAULT_VIEW_OPTIONS);
     const docs = [
       msg.process.documentation,
@@ -262,7 +262,7 @@ describe.each([
   it('as a TWX object: the BPD is not read', async () => {
     expect(() => parseXml(`${doctype}<root/>`)).toThrow('DOCTYPE');
     // The export's only BPD is the one with the DOCTYPE: nothing is left to show.
-    const archive = await readTwxArchive(await craftedTwx({ bpdProlog: doctype }), 'crafted.twx');
+    const archive = await openTwx(await craftedTwx({ bpdProlog: doctype }), { path: 'crafted.twx' });
     await expect(twxToProcessPackage(archive)).rejects.toThrow(/^Lanescope could not open this file: .* contains a DOCTYPE declaration/);
   });
 });

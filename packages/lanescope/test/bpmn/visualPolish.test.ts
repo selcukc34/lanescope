@@ -20,7 +20,7 @@ import { emptyLane, validateProcess } from '../../src/validate/validate';
 import type { HostMessage, RenderMessage } from '../../src/views/protocol';
 import { ViewerSession } from '../../src/views/viewerSession';
 import { hasLocalTwx, localTwx } from '../localFixtures';
-import { syntheticTwxPackage } from '../syntheticTwx';
+import { syntheticTwxPackage } from '../syntheticPackage';
 
 const BOB = BOB_ZIP;
 /** The local exports these tests use (../localFixtures); skipped when they are not there. */
