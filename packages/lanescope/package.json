@@ -171,7 +171,7 @@
     "package": "vsce package --no-dependencies --baseContentUrl https://github.com/selcukc34/lanescope/blob/main/packages/lanescope --baseImagesUrl https://github.com/selcukc34/lanescope/raw/main/packages/lanescope"
   },
   "dependencies": {
-    "bpmn-js": "18.31.1",
+    "bpmn-js": "18.33.1",
     "bpmn-moddle": "^10.3.1",
     "elkjs": "^0.12.1",
     "fast-xml-parser": "^5.12.1",
