@@ -3,8 +3,8 @@
 // variables (type names resolved), and call mappings joined with the callee's
 // signature, with the warnings the viewer shows.
 
-import type { TwxMapping, TwxMappings, TwxParameter, TwxScript, TwxVariable } from 'twx-kit';
-import type { DataMapping, DataParameter, ProcessVariable, Script } from '../model/model';
+import type { TwxLoop, TwxMapping, TwxMappings, TwxParameter, TwxScript, TwxVariable } from 'twx-kit';
+import type { ActivityLoop, DataMapping, DataParameter, ProcessVariable, Script } from '../model/model';
 import type { CalleeInfo, TwxConversion } from './context';
 
 /**
@@ -26,6 +26,39 @@ export function toScript(script: TwxScript | undefined): Script | undefined {
   const text = script.text.replace(/\r\n?/g, '\n');
   if (text.trim().length === 0) return undefined;
   return script.language ? { language: script.language, text } : { text };
+}
+
+/**
+ * How an activity repeats, as the viewer shows it: expressions as written
+ * (blank ones left out), conditions with line ends normalised. Loop settings
+ * of an unknown form keep only their type (xsi:type, else the element name).
+ */
+export function toLoop(loop: TwxLoop | undefined): ActivityLoop | undefined {
+  if (!loop) return undefined;
+  const expression = (text: string | undefined) => (text !== undefined && text.trim().length > 0 ? text : undefined);
+  switch (loop.kind) {
+    case 'standard': {
+      const out: ActivityLoop = { kind: 'standard' };
+      const maximum = expression(loop.maximum);
+      const condition = toScript(loop.condition)?.text;
+      if (maximum !== undefined) out.maximum = maximum;
+      if (condition !== undefined) out.condition = condition;
+      return out;
+    }
+    case 'multiInstance': {
+      const out: ActivityLoop = { kind: 'multiInstance', sequential: loop.isSequential };
+      const instances = expression(loop.instances);
+      const flowCondition = expression(loop.flowCondition);
+      const completion = toScript(loop.completionCondition)?.text;
+      if (instances !== undefined) out.instances = instances;
+      if (flowCondition !== undefined) out.flowCondition = flowCondition;
+      if (completion !== undefined) out.completionCondition = completion;
+      out.cancelRemaining = loop.cancelRemainingInstances;
+      return out;
+    }
+    default:
+      return { kind: 'unknown', type: loop.raw.attrs.type || loop.raw.name };
+  }
 }
 
 /** A parameter with its type name. */

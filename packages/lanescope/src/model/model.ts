@@ -220,6 +220,49 @@ export interface FlowNode {
   attachedToId?: string;
   /** Error boundary and error end events: what is caught or thrown. */
   errorEvent?: { catchAll?: boolean; errorCode?: string };
+  /**
+   * Activities of a process (tasks, calls, sub-processes): how the activity
+   * repeats. Undefined when it runs once. Service steps have none.
+   */
+  loop?: ActivityLoop;
+}
+
+/**
+ * How an activity repeats. The expressions and conditions are code: the
+ * views treat them as scripts (lanescope.showScripts), and an export never
+ * holds them.
+ */
+export type ActivityLoop = StandardLoop | MultiInstanceLoop | UnknownLoop;
+
+/** The activity runs again while a condition holds. */
+export interface StandardLoop {
+  kind: 'standard';
+  /** Expression for the most runs, as written; undefined when empty. */
+  maximum?: string;
+  /** Loop condition (line ends normalised to LF); undefined when empty. */
+  condition?: string;
+}
+
+/** Several instances of the activity, one after another or in parallel. */
+export interface MultiInstanceLoop {
+  kind: 'multiInstance';
+  /** True when the instances run one after another; false when in parallel. */
+  sequential: boolean;
+  /** Expression for the number of instances, as written; undefined when empty. */
+  instances?: string;
+  /** TWX: "All" waits for every instance, "Complex" until the completion condition holds. */
+  flowCondition?: string;
+  /** Condition that completes the activity (line ends normalised to LF); undefined when empty. */
+  completionCondition?: string;
+  /** TWX: when the completion condition holds, the instances still running are cancelled. */
+  cancelRemaining?: boolean;
+}
+
+/** Loop settings of a form the viewer does not know: no marker, only their type in the details. */
+export interface UnknownLoop {
+  kind: 'unknown';
+  /** What the source calls them, e.g. an xsi:type or an element name. */
+  type: string;
 }
 
 export interface Script {

@@ -5,6 +5,7 @@
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 import { XMLParser } from 'fast-xml-parser';
 import type {
+  ActivityLoop,
   Bounds,
   DataParameter,
   Flow,
@@ -289,12 +290,48 @@ function mapNode(el: ModdleElement, parentId: string | undefined): FlowNode {
     }
   }
 
+  if (el.$instanceOf('bpmn:Activity')) {
+    const loop = mapLoop(el.loopCharacteristics as ModdleElement | undefined);
+    if (loop) node.loop = loop;
+  }
+
   const io = el.ioSpecification as ModdleElement | undefined;
   if (io) {
     node.inputs = list(io.dataInputs).map(mapParameter);
     node.outputs = list(io.dataOutputs).map(mapParameter);
   }
   return node;
+}
+
+/**
+ * bpmn:standardLoopCharacteristics (loopMaximum, loopCondition) and
+ * bpmn:multiInstanceLoopCharacteristics (isSequential, loopCardinality as the
+ * number of instances, completionCondition). Expressions are kept as written,
+ * line ends normalised; blank ones are left out.
+ */
+function mapLoop(el: ModdleElement | undefined): ActivityLoop | undefined {
+  if (!el) return undefined;
+  const expression = (value: unknown): string | undefined => {
+    const body = (value as ModdleElement | undefined)?.body;
+    const text = typeof body === 'string' ? body.replace(/\r\n?/g, '\n') : '';
+    return text.trim().length > 0 ? text : undefined;
+  };
+  if (el.$instanceOf('bpmn:StandardLoopCharacteristics')) {
+    const loop: ActivityLoop = { kind: 'standard' };
+    if (typeof el.loopMaximum === 'number' || (typeof el.loopMaximum === 'string' && el.loopMaximum.trim())) loop.maximum = String(el.loopMaximum);
+    const condition = expression(el.loopCondition);
+    if (condition !== undefined) loop.condition = condition;
+    return loop;
+  }
+  if (el.$instanceOf('bpmn:MultiInstanceLoopCharacteristics')) {
+    const loop: ActivityLoop = { kind: 'multiInstance', sequential: el.isSequential === true };
+    const instances = expression(el.loopCardinality);
+    const completion = expression(el.completionCondition);
+    if (instances !== undefined) loop.instances = instances;
+    if (completion !== undefined) loop.completionCondition = completion;
+    return loop;
+  }
+  return { kind: 'unknown', type: el.$type };
 }
 
 function mapParameter(el: ModdleElement): DataParameter {

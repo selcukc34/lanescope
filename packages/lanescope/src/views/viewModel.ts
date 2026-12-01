@@ -3,6 +3,7 @@
 
 import * as path from 'node:path';
 import type {
+  ActivityLoop,
   CalledElement,
   CalleeInternals,
   CalleeStep,
@@ -16,7 +17,7 @@ import type {
   ProcessVariable,
 } from '../model/model';
 import { toDiagramXml } from '../bpmn/toDiagramXml';
-import { KIND_LABELS } from '../model/labels';
+import { KIND_LABELS, loopTypeText } from '../model/labels';
 import { childCounts, subProcessLevelId } from '../model/subProcess';
 import { validateProcess } from '../validate/validate';
 import {
@@ -26,6 +27,7 @@ import {
   type CoachDetails,
   type ElementDetails,
   type LevelSummary,
+  type LoopDetails,
   type ErrorMessage,
   type MappingDetails,
   type NodeDetails,
@@ -136,6 +138,7 @@ export async function buildRenderMessage(
       details.userTask = { ...node.userTask, ...(lane ? { lane } : {}), ...(node.performer ? { performer: node.performer } : {}) };
     }
     if (node.timer) details.timer = { ...node.timer };
+    if (node.loop) details.loop = loopDetails(node.loop, settings);
     const called = node.calledElement;
     if (called?.internals) {
       callees[called.id] ??= calleeDetails(called, called.internals, settings);
@@ -322,6 +325,25 @@ function scriptDetails(script: NonNullable<FlowNode['script']>, settings: Viewer
     text: script.text,
     lineCount: script.text.split('\n').length,
   };
+}
+
+/** A loop as the panel shows it; its expressions only when showScripts is on (dropped here, on the host). */
+function loopDetails(loop: ActivityLoop, settings: ViewerSettings): LoopDetails {
+  const out: LoopDetails = { type: loopTypeText(loop)!, settings: [], expressions: [], hiddenExpressions: 0 };
+  const expressions: Array<[string, string | undefined]> = [];
+  if (loop.kind === 'standard') {
+    expressions.push(['Maximum', loop.maximum], ['Loop condition', loop.condition]);
+  } else if (loop.kind === 'multiInstance') {
+    expressions.push(['Instances', loop.instances], ['Completion condition', loop.completionCondition]);
+    if (loop.flowCondition !== undefined) out.settings.push(['Flow condition', loop.flowCondition]);
+    if (loop.cancelRemaining !== undefined) out.settings.push(['Cancel remaining', loop.cancelRemaining ? 'yes' : 'no']);
+  }
+  for (const [label, text] of expressions) {
+    if (text === undefined) continue;
+    if (settings.showScripts) out.expressions.push({ label, text });
+    else out.hiddenExpressions++;
+  }
+  return out;
 }
 
 /** A mapping row, typed by the callee's parameter it names. */

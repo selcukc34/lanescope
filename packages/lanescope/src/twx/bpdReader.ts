@@ -19,8 +19,9 @@
 //                     activities and events)
 //   activity details  user task settings, timers, scripts, call mappings and
 //                     signatures, variables and parameters (./convert)
+//   loops             of tasks, calls and sub-processes (./convert toLoop)
 //
-// Loops, pre/post assignments, activity conditions, message definitions and
+// Pre/post assignments, activity conditions, message definitions and
 // EPV links are in the raw model but not shown. Shapes not seen in a real
 // export are not guessed at: they are reported as warnings and left out.
 
@@ -29,7 +30,7 @@ import { docText } from 'twx-kit/text';
 import { nodeSize } from '../bpmn/layout';
 import type { Flow, FlowNode, FlowNodeKind, Lane, Process, TimerSettings, UserTaskSettings } from '../model/model';
 import type { TwxConversion } from './context';
-import { callMappings, NON_FLOW_ELEMENTS, parametersOf, toDataParameter, toScript, toVariable } from './convert';
+import { callMappings, NON_FLOW_ELEMENTS, parametersOf, toDataParameter, toLoop, toScript, toVariable } from './convert';
 import { setPorts, visualBounds, withXmlIds } from './diagram';
 
 export { portLocation } from './diagram';
@@ -217,6 +218,10 @@ function convertNode(source: TwxNode, ctx: TwxConversion, label: string, warning
     }
   } else if (source.kind === 'call') {
     convertCall(source, node, ctx, `${label}: "${node.name || node.id}"`, warnings);
+  }
+  if (source.kind === 'call' || source.kind === 'task' || source.kind === 'script' || source.kind === 'subProcess') {
+    const loop = toLoop(source.loop);
+    if (loop) node.loop = loop;
   }
   return node;
 }

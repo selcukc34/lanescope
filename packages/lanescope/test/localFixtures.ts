@@ -25,6 +25,8 @@ export const LOCAL_TWX = {
   orderDelivery: 'order-delivery-process.no-toolkits.twx',
   /** The same app as exported, with its packed toolkits. */
   orderDeliveryFull: 'order-delivery-process.twx',
+  /** A BPD with three looping activities (a standard loop, a sequential and a parallel multi-instance loop). */
+  twMockSample2: 'tw-mock-sample-2.twx',
 } as const;
 
 export type LocalTwx = keyof typeof LOCAL_TWX;

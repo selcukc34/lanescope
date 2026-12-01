@@ -231,12 +231,15 @@ export function groupIcon(group: Pick<SearchGroup, 'target' | 'kind'>, object: P
 /** What a field label is about, for the colour-free pill style of the Search tab. */
 export type PillCategory = 'name' | 'documentation' | 'script' | 'condition' | 'mapping' | 'data' | 'setting' | 'call' | 'coach' | 'field';
 
-const SETTING_LABELS = new Set(['Lane', 'Performer', 'Assignment', 'Priority', 'Due date', 'Subject', 'Timer', 'Event', 'Catches']);
+const SETTING_LABELS = new Set(['Lane', 'Performer', 'Assignment', 'Priority', 'Due date', 'Subject', 'Timer', 'Event', 'Catches', 'Loop']);
+
+/** A loop's expressions and conditions: code, searched like scripts. */
+const LOOP_CODE_LABELS = new Set(['Loop maximum', 'Loop condition', 'Loop instances', 'Completion condition']);
 
 export function pillCategory(label: string): PillCategory {
   if (label === 'Name') return 'name';
   if (label === 'Documentation') return 'documentation';
-  if (label === 'Script') return 'script';
+  if (label === 'Script' || LOOP_CODE_LABELS.has(label)) return 'script';
   if (label === 'Condition') return 'condition';
   if (/mapping$/i.test(label)) return 'mapping';
   if (label === 'Field') return 'field';

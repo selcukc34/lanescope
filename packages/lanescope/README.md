@@ -130,6 +130,8 @@ Click a node to see what the source holds for it. A section appears only when th
 | Gateway | **Outgoing conditions**: target, condition and default flow of every outgoing flow (also for Bob output). |
 | Empty canvas | The process: its **Inputs**, **Outputs** and **Variables** (type, list, default value, tracked). |
 
+A task, call or sub-process that repeats is drawn with the standard BPMN loop marker (a circular arrow for a standard loop, three lines for a multi-instance loop: vertical in parallel, horizontal in sequence), and its **Loop** section shows the type, the flow condition and cancel-remaining setting, and the maximum, loop condition, number of instances and completion condition as code, hidden like scripts by `lanescope.showScripts` and never exported.
+
 The viewer only shows what is in the file. It does not judge, score or rewrite any of it.
 
 ## Export

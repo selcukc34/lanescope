@@ -26,8 +26,8 @@
 // the nodes inside too.
 //
 // Compared: names, kinds, lanes, documentation, performers, called elements,
-// inputs and outputs, user task and timer settings, conditions and default
-// flows, process variables and data type fields. Not compared: positions,
+// inputs and outputs, user task and timer settings, loops, conditions and
+// default flows, process variables and data type fields. Not compared: positions,
 // sizes, ports and label positions, and the ids themselves.
 //
 // Sub-processes. A sub-process with added, changed or removed elements inside
@@ -39,9 +39,10 @@
 //
 // Script text and mapped values never appear in the result: a changed
 // script is reported as "Script changed", a changed mapping by the names of
-// its parameters only.
+// its parameters only, a loop by its type ("Loop settings changed" when only
+// its expressions or settings differ).
 
-import { KIND_LABELS } from '../model/labels';
+import { KIND_LABELS, loopTypeText } from '../model/labels';
 import type {
   DataField,
   DataMapping,
@@ -552,7 +553,20 @@ function compareNodes(b: FlowNode, c: FlowNode, ctx: Context): string[] {
   }
   mappingChange(out, 'Input mappings changed', b.inputMappings, c.inputMappings);
   mappingChange(out, 'Output mappings changed', b.outputMappings, c.outputMappings);
+  loopChange(out, b, c);
   return out;
+}
+
+/**
+ * "Loop: (none) → "Multi-instance, parallel"" when a loop is added, removed
+ * or of another type; "Loop settings changed" when only its settings differ.
+ * Its expressions and conditions are code and never shown.
+ */
+function loopChange(out: string[], b: FlowNode, c: FlowNode): void {
+  const before = loopTypeText(b.loop);
+  const after = loopTypeText(c.loop);
+  if (before !== after) textChange(out, 'Loop', before, after);
+  else if (JSON.stringify(b.loop ?? null) !== JSON.stringify(c.loop ?? null)) out.push('Loop settings changed');
 }
 
 function compareFlows(b: Flow, c: Flow, ctx: Context): string[] {

@@ -172,6 +172,23 @@ export interface NodeDetails {
   eventType?: string;
   /** Error boundary events: the node they are attached to and what they catch. */
   boundary?: { attachedTo: string; catchAll?: boolean; errorCode?: string };
+  /** Activities that repeat: how. */
+  loop?: LoopDetails;
+}
+
+/**
+ * How an activity repeats. The expressions and conditions are code: with
+ * showScripts off they are dropped on the host and only counted.
+ */
+export interface LoopDetails {
+  /** "Standard loop", "Multi-instance, parallel", "unknown (type …)". */
+  type: string;
+  /** Settings that are not code, e.g. ["Flow condition", "All"], ["Cancel remaining", "yes"]. */
+  settings: Array<[string, string]>;
+  /** Maximum, loop condition, instances, completion condition, in that order; empty when hidden. */
+  expressions: Array<{ label: string; text: string }>;
+  /** How many expressions showScripts hid. */
+  hiddenExpressions: number;
 }
 
 export interface FlowDetails {
