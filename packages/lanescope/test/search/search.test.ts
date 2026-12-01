@@ -21,7 +21,7 @@ import {
   type SearchResult,
 } from '../../src/search/search';
 import { buildSearchIndex } from '../../src/search/searchIndex';
-import { CHECK_STOCK_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
+import { CHECK_STOCK_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const VALIDATE_ID = 'bpmnid-ca534cf5-ff40-5898-873c-68c5b8ff5674';
 const ROUTE_GATEWAY_ID = 'bpmnid-77703ca3-6892-5eb3-99bb-7aace6e9d4d5';

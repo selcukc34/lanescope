@@ -16,8 +16,9 @@
 // relative to the lane of its activity. When a node has no position, the
 // layout lays out the whole diagram again.
 //
-// Activity details (scripts, call mappings and parameters are read by
-// ./activities, shared with the service reader):
+// Activity details (scripts, call mappings, parameters and variables are
+// read by twx-kit's element readers and converted by ./convert, shared with
+// the service converter):
 //   user task         callActivity/extensionElements/userTaskSettings
 //   timer             timerEventDefinition/extensionElements/timerEventSettings;
 //                     boundaryEvent@cancelActivity, @parallelMultiple
@@ -39,9 +40,10 @@ import type {
   TimerSettings,
   UserTaskSettings,
 } from '../model/model';
-import { dataObjectVariable, ioParameters, NON_FLOW_ELEMENTS, parametersOf, readCallMappings, readScript } from './activities';
+import { readIoParameters, readMappings, readScript, readVariable } from 'twx-kit/readers';
+import type { TwxConversion } from './context';
+import { callMappings, NON_FLOW_ELEMENTS, parametersOf, toDataParameter, toScript, toVariable } from './convert';
 import { nodeVisualInfo, readLinkPorts, withXmlIds } from './diagram';
-import type { TwxResolver } from './resolver';
 import { docText } from 'twx-kit/text';
 import { DoctypeError } from 'twx-kit/xml-guard';
 import { attr, child, childText, children, descendants, first, parseXml, textContent, type XmlElement } from 'twx-kit/xml';
@@ -112,7 +114,7 @@ const SERVICE_TYPES: Readonly<Record<string, string>> = {
  * @param objectXml the XML of another object of the export by id, for the
  *   diagrams of the BPD's sub-processes; without it their nodes have no bounds.
  */
-export function readBpd(objectXml: string, resolver: TwxResolver, otherObject?: (id: string) => string | undefined): BpdReadResult {
+export function readBpd(objectXml: string, resolver: TwxConversion, otherObject?: (id: string) => string | undefined): BpdReadResult {
   const root = parseXml(objectXml);
   const bpd = child(root, 'bpd') ?? first(root, 'bpd');
   if (!bpd) return { kind: 'skipped', warning: 'An object file under objects/25.* holds no <bpd> element.' };
@@ -170,7 +172,9 @@ export function readBpd(objectXml: string, resolver: TwxResolver, otherObject?: 
   const process: Process = { id, name, documentation, source: { kind: 'bpd' }, lanes, nodes, flows };
   const variables = readVariables(bpmnProcess, bpd, resolver);
   if (variables.length > 0) process.variables = variables;
-  const { inputs, outputs } = ioParameters(bpmnProcess, resolver);
+  const io = readIoParameters(bpmnProcess);
+  const inputs = io.inputs.map((p) => toDataParameter(p, resolver));
+  const outputs = io.outputs.map((p) => toDataParameter(p, resolver));
   if (inputs.length > 0) process.inputs = inputs;
   if (outputs.length > 0) process.outputs = outputs;
 
@@ -189,7 +193,7 @@ interface WalkContext {
   visual: Map<string, Bounds>;
   /** User tasks that BAW assigns to the users of their lane. */
   assignedByLane: Set<string>;
-  resolver: TwxResolver;
+  resolver: TwxConversion;
   warnings: string[];
   label: string;
 }
@@ -246,7 +250,7 @@ function mapNode(el: XmlElement, ctx: WalkContext): FlowNode {
   if (kind) {
     node.kind = kind;
     if (el.name === 'scriptTask') {
-      const script = readScript(el);
+      const script = toScript(readScript(el, 'server'));
       if (script) node.script = script;
     }
     if (EVENTS[el.name]) {
@@ -301,7 +305,7 @@ function mapCallActivity(el: XmlElement, node: FlowNode, ctx: WalkContext): void
       if (internals) node.calledElement.internals = internals;
     }
   }
-  Object.assign(node, readCallMappings(el, node.inputs, node.outputs, callee !== undefined, label, ctx.warnings));
+  Object.assign(node, callMappings(readMappings(el), node.inputs, node.outputs, callee !== undefined, label, ctx.warnings));
 }
 
 function readUserTask(settings: XmlElement, label: string, warnings: string[]): UserTaskSettings | undefined {
@@ -365,7 +369,7 @@ function readTimer(el: XmlElement, label: string, warnings: string[]): TimerSett
  * BPD variables: BPMN2 process/dataObject, with the default value from the
  * classic pool/privateVariable (same id) and tracking from pool/trackedField.
  */
-function readVariables(process: XmlElement, bpd: XmlElement, resolver: TwxResolver): ProcessVariable[] {
+function readVariables(process: XmlElement, bpd: XmlElement, resolver: TwxConversion): ProcessVariable[] {
   const pools = children(bpd, 'BusinessProcessDiagram').flatMap((d) => children(d, 'pool'));
   const classicById = new Map<string, XmlElement>();
   const classicByName = new Map<string, XmlElement>();
@@ -384,7 +388,7 @@ function readVariables(process: XmlElement, bpd: XmlElement, resolver: TwxResolv
   }
 
   return children(process, 'dataObject').map((obj) => {
-    const variable = dataObjectVariable(obj, resolver);
+    const variable = toVariable(readVariable(obj), resolver);
     if (trackedNames.has(variable.name)) variable.tracked = true;
     const classic = classicById.get(attr(obj, 'id') ?? '') ?? classicByName.get(variable.name);
     if (classic) {

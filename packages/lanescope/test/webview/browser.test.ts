@@ -24,7 +24,7 @@ import { buildCsp } from '../../src/views/webviewHtml';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
-import { DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
+import { DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 

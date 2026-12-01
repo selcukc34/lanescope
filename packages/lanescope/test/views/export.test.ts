@@ -23,7 +23,7 @@ import { MAX_EXPORT_BYTES, parseWebviewMessage, type HostMessage, type RenderMes
 import { ViewerSession, type ExportHost, type ExportRequest } from '../../src/views/viewerSession';
 import { exportSvg, MAX_PNG_PIXELS, MAX_PNG_SIDE, pngScale, svgDataUrl, svgViewBox } from '../../webview/exportSvg';
 import { hasLocalTwx, localTwx } from '../localFixtures';
-import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
+import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const BOB = BOB_ZIP;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { readBpmnZip, type BpmnPackageInput } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import { readTwxArchive } from 'twx-kit/archive';
+import { openTwx } from 'twx-kit';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import { BPD_ID, craftedBpmn, craftedTwx, craftedXsd, zipOf } from './crafted';
 
@@ -16,7 +16,7 @@ const REJECTED_BPD = `<?xml version="1.0"?>${DOCTYPE}<teamworks><bpd id="x" name
 const OPEN_ERROR = /^Lanescope could not open this file: .+ contains? a DOCTYPE declaration, which is rejected for security reasons \(XML entity expansion\)\. Export the process again without a DOCTYPE\.$/;
 
 const twx = async (options: Parameters<typeof craftedTwx>[0]) =>
-  twxToProcessPackage(await readTwxArchive(await craftedTwx(options), 'crafted.twx'));
+  twxToProcessPackage(await openTwx(await craftedTwx(options), { path: 'crafted.twx' }));
 
 /** The error message of a rejected promise. */
 async function failure(promise: Promise<unknown>): Promise<string> {

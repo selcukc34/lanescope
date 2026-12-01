@@ -42,11 +42,33 @@ describe('readTwxArchive', () => {
       'files/61.x/y': 'binary',
       'toolkits/2064.e.zip': 'not read',
     });
-    const archive = await readTwxArchive(data, 'app.twx');
-    expect(archive.packageXml).toBe(PACKAGE);
-    expect([...archive.objects.keys()].sort()).toEqual(['1.svc', '12.bo', '25.bpd']);
-    expect(archive.toolkitEntries).toEqual(['toolkits/2064.e.zip']);
-    expect(archive.warnings).toEqual([]);
+    const { archive, preloaded } = await readTwxArchive(data, 'app.twx');
+    expect(archive.package?.project.name).toBe('My App');
+    expect([...preloaded.keys()].sort()).toEqual(['1.svc', '12.bo', '25.bpd']);
+    expect(archive.packedToolkits).toEqual([{ entry: 'toolkits/2064.e.zip' }]);
+    expect(archive.issues).toEqual([]);
+  });
+
+  it('indexes every object: package.xml order first, then the files it does not declare', async () => {
+    const data = await zipOf({
+      'META-INF/package.xml': PACKAGE,
+      'objects/25.bpd.xml': '<teamworks/>',
+      'objects/12.bo.xml': '<teamworks/>',
+      'objects/64.view.xml': '<teamworks/>',
+    });
+    const { archive } = await readTwxArchive(data, 'app.twx');
+    expect(archive.objects).toEqual([
+      { id: '1.svc', name: 'Declared Service', kind: 'service', declaredType: 'process', inArchive: false },
+      { id: '12.bo', name: 'Customer', kind: 'businessObject', declaredType: 'twClass', inArchive: true },
+      { id: '25.bpd', kind: 'bpd', inArchive: true },
+      { id: '64.view', kind: 'coachView', inArchive: true },
+    ]);
+  });
+
+  it('rejects a package.xml that is not well formed', async () => {
+    await expect(readTwxArchive(await zipOf({ 'META-INF/package.xml': '<p:package' }), 'a.twx')).rejects.toThrow(
+      /^META-INF\/package.xml could not be parsed: /,
+    );
   });
 
   it('reads other objects and the package.xml of packed toolkits only on demand', async () => {
@@ -60,14 +82,19 @@ describe('readTwxArchive', () => {
     zip.file('toolkits/2064.e.zip', await toolkit.generateAsync({ type: 'uint8array' }));
     zip.file('toolkits/2064.f.zip', 'not a zip');
     const archive = await readTwxArchive(await zip.generateAsync({ type: 'uint8array' }), 'app.twx');
-    expect(archive.objects.has('64.view')).toBe(false);
-    expect(await archive.lazy!.readObject('64.view')).toContain('My View');
-    expect(await archive.lazy!.readObject('64.none')).toBeUndefined();
-    const first = archive.lazy!.toolkitPackages();
-    expect(archive.lazy!.toolkitPackages()).toBe(first); // read once, cached
-    const { packages, warnings } = await first;
-    expect(packages).toEqual([toolkitPackage]);
-    expect(warnings).toEqual(['The packed toolkit toolkits/2064.f.zip could not be read (not a valid zip archive); names from it are not shown.']);
+    expect(archive.preloaded.has('64.view')).toBe(false);
+    expect(await archive.readObjectXml('64.view')).toContain('My View');
+    expect(await archive.readObjectXml('64.none')).toBeUndefined();
+    const first = archive.readToolkitPackages();
+    expect(archive.readToolkitPackages()).toBe(first); // read once, cached
+    const { packages, issues } = await first;
+    expect(packages).toEqual([{ entry: 'toolkits/2064.e.zip', xml: toolkitPackage }]);
+    expect(issues).toEqual([
+      {
+        code: 'toolkit-unreadable',
+        message: 'The packed toolkit toolkits/2064.f.zip could not be read (not a valid zip archive); names from it are not shown.',
+      },
+    ]);
   });
 
   it('skips entries with unsafe paths and says so', async () => {
@@ -76,10 +103,10 @@ describe('readTwxArchive', () => {
       '../objects/25.evil.xml': '<teamworks/>',
       'objects/../25.evil2.xml': '<teamworks/>',
     });
-    const archive = await readTwxArchive(data, 'app.twx');
-    expect(archive.objects.size).toBe(0);
-    expect(archive.warnings).toHaveLength(2);
-    expect(archive.warnings[0]).toMatch(/unsafe path/);
+    const { archive, preloaded } = await readTwxArchive(data, 'app.twx');
+    expect(preloaded.size).toBe(0);
+    expect(archive.issues).toHaveLength(2);
+    expect(archive.issues[0]).toMatchObject({ code: 'unsafe-entry', message: expect.stringMatching(/unsafe path/) });
   });
 
   it('rejects more entries than the limit', async () => {
@@ -117,20 +144,26 @@ describe('readTwxArchive', () => {
 describe('readPackageXml', () => {
   it('reads the app, its dependencies and the declared objects', () => {
     const info = readPackageXml(PACKAGE);
-    expect(info.project).toMatchObject({ name: 'My App', shortName: 'MA', isToolkit: false });
-    expect(info).toMatchObject({ branch: 'Main', snapshot: '1.0', buildVersion: '8.6.6', fixPack: '23020' });
+    expect(info.project).toEqual({ id: '2066.a', name: 'My App', shortName: 'MA', isToolkit: false, isSystem: false });
+    expect(info).toMatchObject({
+      branch: { id: '2063.b', name: 'Main' },
+      snapshot: { id: '2064.c', name: '1.0' },
+      format: { buildVersion: '8.6.6', fixPack: '23020' },
+    });
     expect(info.dependencies).toEqual([
       {
         prefix: '4a3cac48-f159-4406-bd35-a23dc495d265',
-        projectId: '2066.d',
-        name: 'System Data',
-        shortName: 'TWSYS',
-        snapshotId: '2064.e',
-        snapshotName: '8.6.0.0',
-        isSystem: true,
+        project: { id: '2066.d', name: 'System Data', shortName: 'TWSYS', isToolkit: true, isSystem: true },
+        snapshot: { id: '2064.e', name: '8.6.0.0' },
       },
     ]);
-    expect(info.objects.get('12.bo')).toMatchObject({ name: 'Customer', type: 'twClass' });
+    expect(info.objects.find((o) => o.id === '12.bo')).toEqual({
+      id: '12.bo',
+      name: 'Customer',
+      kind: 'businessObject',
+      declaredType: 'twClass',
+      inArchive: false,
+    });
   });
 });
 

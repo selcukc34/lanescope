@@ -1,19 +1,18 @@
-// The TWX readers on the synthetic export of ../syntheticTwx: runs everywhere,
-// with or without the real exports under local/fixtures/.
+// The TWX conversion on twx-kit's synthetic export (twx-kit/testing): runs
+// everywhere, with or without the real exports under local/fixtures/.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { layoutProcess } from '../../src/bpmn/layout';
 import type { CalleeStep, Process, ProcessPackage } from '../../src/model/model';
 import { readServiceDiagram } from '../../src/twx/serviceReader';
-import { TwxResolver } from '../../src/twx/resolver';
-import { readPackageXml } from 'twx-kit/package-xml';
+import { TwxConversion } from '../../src/twx/context';
 import {
   BPD_ID,
   DISCOUNT_SERVICE_ID,
   PRICE_SERVICE_ID,
-  syntheticTwxArchive,
+  syntheticTwx,
   syntheticTwxPackage,
-} from '../syntheticTwx';
+} from '../syntheticPackage';
 
 let pkg: ProcessPackage;
 let bpd: Process;
@@ -30,14 +29,14 @@ beforeAll(async () => {
 
 describe('synthetic TWX: archive and package.xml', () => {
   it('reads package.xml and the BPD and service objects', async () => {
-    const archive = await syntheticTwxArchive();
-    expect([...archive.objects.keys()].sort()).toEqual([DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, BPD_ID].sort());
-    expect(archive.toolkitEntries).toEqual([]);
-    expect(archive.warnings).toEqual([]);
-    const info = readPackageXml(archive.packageXml!);
+    const twx = await syntheticTwx();
+    expect(twx.preloadedIds().sort()).toEqual([DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, BPD_ID].sort());
+    expect(twx.archive.packedToolkits).toEqual([]);
+    expect(twx.archive.issues).toEqual([]);
+    const info = twx.archive.package!;
     expect(info.project.name).toBe('Synthetic App');
-    expect(info.snapshot).toBe('1.0');
-    expect(info.buildVersion).toBe('8.6.6');
+    expect(info.snapshot?.name).toBe('1.0');
+    expect(info.format.buildVersion).toBe('8.6.6');
   });
 
   it('describes the source', () => {
@@ -156,9 +155,7 @@ describe('synthetic TWX: service flow', () => {
   });
 
   it('takes the positions from the classic model when nodeVisualInfo is missing', async () => {
-    const archive = await syntheticTwxArchive();
-    const resolver = new TwxResolver(archive.objects, readPackageXml(archive.packageXml!));
-    const p = readServiceDiagram(DISCOUNT_SERVICE_ID, resolver)!;
+    const p = readServiceDiagram(DISCOUNT_SERVICE_ID, new TwxConversion(await syntheticTwx()))!;
     expect(p.nodes.map((n) => [n.name, n.bounds?.x, n.bounds?.y])).toEqual([
       ['Start', 40, 60],
       ['End', 200, 60],

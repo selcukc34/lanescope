@@ -6,9 +6,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FlowNode, Process, ProcessPackage } from '../../src/model/model';
 import { readBpd } from '../../src/twx/bpdReader';
-import { TwxResolver } from '../../src/twx/resolver';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
+import { conversionOf } from './inMemoryTwx';
 
 const REAL = hasLocalTwx('services', 'orderDelivery');
 
@@ -264,7 +264,7 @@ const SERVICE = `<teamworks><process id="1.svc" name="Svc"><processType>12</proc
 </process></teamworks>`;
 
 function read(processBody: string) {
-  const result = readBpd(bpd(processBody), new TwxResolver(new Map([['1.svc', SERVICE]])));
+  const result = readBpd(bpd(processBody), conversionOf({ '1.svc': SERVICE }));
   if (result.kind !== 'process') throw new Error(`not a process: ${result.kind}`);
   return result;
 }

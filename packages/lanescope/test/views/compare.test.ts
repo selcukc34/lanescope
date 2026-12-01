@@ -11,7 +11,7 @@ import type { ProcessPackage } from '../../src/model/model';
 import { parseWebviewMessage, type HostMessage, type RenderMessage } from '../../src/views/protocol';
 import { PROCESSES_ONLY_NOTE, ViewerSession, type CompareHost, type ExportHost, type Timers } from '../../src/views/viewerSession';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
-import { PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticTwx';
+import { PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 let v1: ProcessPackage;
 let v2: ProcessPackage;

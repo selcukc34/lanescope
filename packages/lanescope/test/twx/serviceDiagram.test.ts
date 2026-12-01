@@ -7,13 +7,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { layoutProcess } from '../../src/bpmn/layout';
 import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
 import type { FlowNode, Process, ProcessPackage } from '../../src/model/model';
-import { readPackageXml } from 'twx-kit/package-xml';
-import { TwxResolver } from '../../src/twx/resolver';
+import { openTwx } from 'twx-kit';
+import { TwxConversion } from '../../src/twx/context';
 import { readServiceDiagram } from '../../src/twx/serviceReader';
 import { readTwxPackage } from '../../src/twx/twxImport';
-import { readTwxFile } from 'twx-kit/archive';
-import { parseXml } from 'twx-kit/xml';
 import { hasLocalTwx, localTwx } from '../localFixtures';
+import { conversionOf } from './inMemoryTwx';
 
 const REAL = hasLocalTwx('services', 'orderDelivery');
 
@@ -25,14 +24,13 @@ const GET_WEATHER = '1.0b7a1dc5-6b81-49c2-82ae-dd4e33e9647f';
 const OPEN_METEO = '1.48614562-7bf3-45f0-baa9-b687ae2dfc11';
 const SQL_EXECUTE = '1.8ca80af0-a727-4b90-9e04-21b32cd0c65c';
 
-let resolver: TwxResolver;
+let resolver: TwxConversion;
 let services: ProcessPackage;
 let orderDelivery: ProcessPackage;
 
 beforeAll(async () => {
   if (!REAL) return;
-  const archive = await readTwxFile(localTwx('services'));
-  resolver = new TwxResolver(archive.objects, readPackageXml(archive.packageXml!), archive.lazy);
+  resolver = new TwxConversion(await openTwx(localTwx('services')));
   services = await readTwxPackage(localTwx('services'));
   orderDelivery = await readTwxPackage(localTwx('orderDelivery'));
 });
@@ -216,14 +214,10 @@ describe.skipIf(!REAL)('the package reads service diagrams on demand', () => {
 
 describe('shapes not seen in a real export', () => {
   const service = (body: string, classic = '') =>
-    parseXml(`<teamworks><process id="1.s" name="S"><processType>12</processType>${classic}<bpmn2Model>
+    `<teamworks><process id="1.s" name="S"><processType>12</processType>${classic}<bpmn2Model>
       <ns16:definitions xmlns:ns16="http://www.omg.org/spec/BPMN/20100524/MODEL"><ns16:process id="1.s">
-      <ns16:startEvent id="a" name="Start"/>${body}</ns16:process></ns16:definitions></bpmn2Model></process></teamworks>`);
-  const inMemory = (root: ReturnType<typeof parseXml>) => {
-    const r = new TwxResolver(new Map());
-    r.object = (id: string) => (id === '1.s' ? root : undefined);
-    return r;
-  };
+      <ns16:startEvent id="a" name="Start"/>${body}</ns16:process></ns16:definitions></bpmn2Model></process></teamworks>`;
+  const inMemory = (xml: string) => conversionOf({ '1.s': xml });
 
   it('draws an unknown step as kind "unknown" and warns', () => {
     const warnings: string[] = [];
