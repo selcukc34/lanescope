@@ -20,7 +20,7 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 | `src/model/` | Shared intermediate model |
 | `src/bpmn/` | BPMN reading and layout |
 | `src/xsd/` | XSD handling |
-| `src/twx/` | TWX import (the archive, `package.xml`, XML tree and text helpers come from `twx-kit`) |
+| `src/twx/` | TWX conversion: twx-kit reads the export (archive, objects, services into its raw model); `src/twx` converts it into the shared model (BPDs are still read here until their reader moves to twx-kit) |
 | `src/validate/` | Validation |
 | `src/diff/` | Version comparison |
 | `src/trace/` | Description traceability check |
@@ -51,7 +51,7 @@ Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs
 ## Tests
 
 - vitest. Tests live in `test/**/*.test.ts`. Committed fixtures (Bob output) are in `test/fixtures/synthetic/bob/`; `test/paths.ts` names the folders.
-- TWX readers are covered in CI by the in-memory synthetic export in `test/syntheticTwx.ts`. Write its XML by hand; never copy from a real export or an IBM toolkit. The archive, `package.xml`, zip, DOCTYPE and text helpers are tested in `packages/twx-kit/test/`.
+- The TWX conversion is covered in CI by twx-kit's in-memory synthetic export, imported by package name (`twx-kit/testing`, wrapped by `test/syntheticPackage.ts`). Write its XML by hand; never copy from a real export or an IBM toolkit. The readers into the raw model (archive, `package.xml`, services, zip, DOCTYPE, text) are tested in `packages/twx-kit/test/`.
 - Tests against real BAW exports take their paths from `test/localFixtures.ts` (files in `<repo root>/local/fixtures/`) and are skipped (`describe.skipIf` / `it.skipIf`) when the file is not there.
 - Tests write files only to `<repo root>/local/output/lanescope/` or the OS temp folder.
 - Run `npm test` and `npm run build` at the root before finishing any task.

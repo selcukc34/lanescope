@@ -1,6 +1,6 @@
 # twx-kit design
 
-Status: **in progress**. The raw model types are designed (decisions in section e) and the archive infrastructure has moved from Lanescope; the readers into the raw model are next.
+Status: **in progress**. The archive infrastructure, the API (`openTwx`, `readObject`, `readAll`) and the **service** reader are in twx-kit, and Lanescope converts their raw model. The BPD, business object, EPV, environment variable and UCA readers are next (the second step of the split).
 
 ## Status
 
@@ -10,15 +10,47 @@ Status: **in progress**. The raw model types are designed (decisions in section 
 | --- | --- | --- |
 | `src/input/zip.ts` | `src/zip.ts` | `twx-kit/zip` |
 | `src/input/xmlGuard.ts` (the guard: `hasDoctype`, `assertNoDoctype`, `DoctypeError`) | `src/xmlGuard.ts` | `twx-kit/xml-guard` |
-| `src/twx/xml.ts` (`XmlElement` is now an alias of `TwxRawElement`) | `src/xml.ts` | `twx-kit/xml` |
+| `src/twx/xml.ts` (`XmlElement` is an alias of `TwxRawElement`) | `src/xml.ts` | `twx-kit/xml` |
 | `src/model/plainText.ts` | `src/plainText.ts` | `twx-kit/text` |
 | `src/twx/text.ts` | `src/text.ts` | `twx-kit/text` |
-| `src/twx/twxReader.ts` (`TwxArchive` renamed `TwxArchiveFiles`) | `src/twxReader.ts` | `twx-kit/archive` |
-| `src/twx/packageXml.ts` (`TwxPackageInfo`, `TwxProject`, `TwxDependency` renamed `PackageXmlInfo`, `PackageXmlProject`, `PackageXmlDependency`) | `src/packageXml.ts` | `twx-kit/package-xml` |
+| `src/twx/twxReader.ts` (now produces `TwxArchive`) | `src/twxReader.ts` | `twx-kit/archive` |
+| `src/twx/packageXml.ts` (now produces `TwxPackageInfo`, `TwxProject`, `TwxDependency`, `TwxObjectEntry`) | `src/packageXml.ts` | `twx-kit/package-xml` |
+| `src/twx/resolver.ts` (raw: `TwxCallee` with `TwxParameter`s; Lanescope's display kinds and `CalleeInternals` stay in Lanescope) | `src/resolver.ts` | `twx-kit` |
+| `src/twx/activities.ts` (raw: `TwxScript`, `TwxMapping`, `TwxParameter`, `TwxVariable`, `TwxLoop`; the join with a signature is `withNotMapped`) | `src/activities.ts` | `twx-kit/readers`, `twx-kit` |
+| `test/syntheticTwx.ts` (with new `extended` services) | `src/testing/syntheticTwx.ts` | `twx-kit/testing` |
+| `test/twx/resolver.test.ts` (the business object part stays in Lanescope's `test/twx/context.test.ts`) | `test/resolver.test.ts` | |
 
-The renames keep the reader's file view apart from the raw model's `TwxArchive` and `TwxPackageInfo`, which have other shapes; the readers will produce the raw model in the next step. **Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`) and `dependencyLabel` (in `src/twx/twxImport.ts`), which are display text.
+**Split** (the reading part is a new file in twx-kit; the Lanescope file keeps its path and history and becomes the converter):
 
-**Next** (not moved yet): `resolver.ts`, `activities.ts`, the reading parts of `bpdReader.ts`, `serviceReader.ts` and `diagram.ts`, and the synthetic export `test/syntheticTwx.ts`. The synthetic export stays in Lanescope for now: no twx-kit test needs it yet. When the readers move, it moves to twx-kit as `src/testing/syntheticTwx.ts` behind a subpath export `twx-kit/testing`, and Lanescope's tests import it by that name (a relative import of another package's test file is not allowed). It is plain runtime code that uses `jszip`, already a twx-kit dependency, so no build or test-only package is needed; `twxImport.ts` then becomes the converter from the raw model to Lanescope's `ProcessPackage`. A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) must stay identical across each step.
+| Lanescope file (kept) | Reading part in twx-kit (new) |
+| --- | --- |
+| `src/twx/serviceReader.ts`: `CalleeInternals` / `CalleeStep` shaping, flow order, `StepCondition`, `stepNode`, `nodeBounds`, the warning texts | `src/serviceReader.ts`: `TwxService` |
+| `src/twx/diagram.ts`: `portLocation`, `withXmlIds`, raw values to bounds and ports | `src/visual.ts`: `nodeVisualInfo`, `linkVisualInfo`, classic `layoutData` |
+
+New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warnings, callees as the viewer names them, services one level deep, business objects as data types) and `src/twx/convert.ts` (scripts, parameters, variables and call mappings to the diagram model). `twxImport.ts` opens the export with `openTwx` and converts it.
+
+**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view issues), and, until the second step, `src/twx/bpdReader.ts` (it uses twx-kit's element readers through `twx-kit/readers`) and the business object conversion.
+
+**Next:** the BPD reader (`TwxProcess`: lanes, classic positions, sub-process diagrams, loops, BPD pre/post assignments, activity conditions, message and timer definitions, correlators) and the readers of business objects, EPVs, environment variables and UCAs; then `readObject` returns them instead of `TwxUnknownObject`, and `bpdReader.ts` becomes the BPD converter. A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) stays identical across each step (it did for this one).
+
+## API
+
+| Function | What it does |
+| --- | --- |
+| `openTwx(path \| bytes, { limits?, path?, keepRaw? })` | Reads the archive index at once: `package.xml`, every object (declared or present), the packed toolkits, archive issues. Returns a `TwxFile`. |
+| `TwxFile.archive` | The index (`TwxArchive`), plain data. |
+| `TwxFile.readObject(id)` | One object read into the raw model on first use, then cached (the same object every time). Services are `TwxService`; other kinds are `TwxUnknownObject` until their readers follow. Undefined when the archive has none or it cannot be parsed (an issue). |
+| `TwxFile.readObjectNow(id)` | The same, synchronously, for the objects read up front (BPDs, services, business objects). |
+| `TwxFile.readAll()` | Every object of the archive, in index order. |
+| `TwxFile.issues`, `readIssues` | Everything the readers reported (`TwxIssue`: code, message, object, element). |
+| `TwxFile.toolkitPackages()` | `package.xml` of each packed toolkit, read once. |
+| `TwxFile.resolver` | `TwxResolver`: `callee(ref)` (classic signature in `seq` order), `typeName(ref)`, `objectName(id)`, `coachViewName(ref)` (async: app views, then packed toolkits). |
+| `withNotMapped(mappings, signature)` | Joins a call's mappings with the callee's signature: one entry per parameter (its first mapping or `notMapped`), then the rest (decision 4). |
+| `isLiteralMapping(mapping)` | Process Designer's literal form (`""text""` or `mappingMode` "literal"). |
+| `parseRef`, `localRef`, `SYSTEM_DATA_TYPES` | References as written → object id and toolkit prefix; System Data type names. |
+| `twx-kit/archive`: `readTwxArchive`, `readTwxFile` | The archive layer under the API (`TwxArchiveContent`: index, objects read up front, lazy reads). |
+| `twx-kit/readers` | Element-level readers (script, mappings, parameters, variables, loop, activity condition, diagram data, `readService`). |
+| `twx-kit/testing` | The synthetic export (`syntheticTwx`, `syntheticTwxBytes`, `syntheticTwxContent`, ids). Plain runtime code over `jszip`; it is to be left out of `"files"` / `"exports"` when the package is published. |
 
 ## Purpose
 
@@ -95,7 +127,7 @@ The reader takes the BPMN2 `loopSettings`; the classic fields are skipped (they 
 
 ### Reader rule: nothing is lost silently
 
-For each element it maps to a node or a flow, a reader handles every child element (and every child of its `extensionElements`) in one of three ways:
+Applied by the service reader (`src/serviceReader.ts`: `CONTAINER_CHILDREN`, `STEP_CHILDREN`, `STEP_EXTENSIONS`, `FLOW_CHILDREN`, `FLOW_EXTENSIONS`); the BPD reader follows the same rule when it moves. For each element it maps to a node or a flow, a reader handles every child element (and every child of its `extensionElements`) in one of three ways:
 
 1. **Read** into the model.
 2. **Skipped on purpose**, because it is listed in the table below with the reason.
@@ -103,7 +135,7 @@ For each element it maps to a node or a flow, a reader handles every child eleme
 
 A child of a process, a sub-process or a service container that is not a known node becomes a `TwxUnknownNode` (kept whole). A test runs the readers over every local export and lists the `unknown-child` issues, so new forms show up instead of disappearing. The issue codes and `element` make it possible to collect unknown forms across many exports.
 
-Elements Lanescope's readers know today but do not read (`NON_FLOW_ELEMENTS` in `activities.ts`, plus extension elements seen in 8.6.6 exports):
+Elements the readers know but do not read (Lanescope's former `NON_FLOW_ELEMENTS`, plus extension elements seen in 8.6.6 exports):
 
 | Element | Decision |
 | --- | --- |
@@ -383,5 +415,7 @@ A third run used the maintainer's second sample export (kept locally, never comm
   7. A scheduled UCA's `freqType` and list codes, and `schedEventName` against the BPD event: **still unverified** (`freqType` 1 only).
   8. Loops at run time: the export holds every setting (verified); when `loopMaximum` and a Complex condition are evaluated, and what "cancel remaining" cancels, is **still unverified** (tw-mock golden tests against a server).
 - **Run-time facts observed on a BAW 8.6.6 server** (not readable from an export; inputs for tw-mock golden tests): a list variable without a default is `undefined`; a service gateway takes the first condition in `seq` order that holds, and a reached non-default flow without a condition throws; service names in `executeServiceByName` are case sensitive and an unprefixed name finds the app's object before a toolkit's; a toolkit's environment variable is reachable as `tw.env.<name>` and `tw.env.toolkit.<toolkit>.<name>`, a toolkit's EPV as `tw.epv.toolkit.<toolkit>.<epv>.<variable>`; a non-interrupting boundary timer leaves its task open.
+- **Found by the service reader over the local exports** (`unknown-child` issues, counted by `test/localExports.test.ts` into `local/output/twx-kit/`): only `navigationInstructions` (`endEvent/extensionElements` of client-side human services, with a `targetType` such as "Default": where the browser goes when the human service ends). Reported, not read; whether tw-mock needs it is **unverified**.
+- **Parser note:** the XML parser normalises line ends (a raw CRLF in a script becomes LF), so "text as parsed" has LF line ends; a CR written as `&#13;` would stay as written (not decoded). No sample export writes `&#13;`.
 - **Next sample export, most useful items** (each settles an unverified point): (1) a BPD activity with two or more post-assignments; (2) a service step other than a script task (a call, an end event) with pre/post scripts; (3) time-started UCAs with other frequencies (daily, weekly, monthly) to decode `freqType` and the lists; (4) a BPD message catch event bound to a UCA that is in the export, to relate `schedEventName` and `bpdEventId`; (5) a business object field with a default, if Process Designer offers one; (6) a BPD exclusive gateway with two or more conditioned flows; (7) a multi-instance loop over a list (the instance count from `listLength`) and its output; (8) a `complexGateway` or a timer with a `dateType` other than Now; (9) a managed server file (`assetTypeCode` J) of the app; (10) a BPD input marked as instance correlator used by a message event.
-- **Prompt 26 and later: the real move.** `git mv` the files of section a (history kept), split the readers, make Lanescope import `twx-kit` by package name only, keep every Lanescope test green (805 locally today) and the `.vsix` contents unchanged apart from the bundle.
+- **The real move, first step (done):** resolver, activities and the synthetic export moved (`git mv`, history kept), the service reader split, Lanescope converts the raw model; the golden snapshot is identical and the `.vsix` file list unchanged. **Second step:** the BPD and the remaining object readers (see Status).
