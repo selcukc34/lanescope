@@ -69,6 +69,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Check a diagram against `<name>-description.md` or `<name>.md` when it is next to the opened file. The Trace tab lists the result; nothing is written."
+        },
+        "lanescope.explorer.followSelection": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Select the element chosen in the Lanescope editor in the **Lanescope Contents** tree of the Explorer (when the tree is shown)."
         }
       }
     },
@@ -100,6 +105,32 @@
       {
         "command": "lanescope.newDescription",
         "title": "Lanescope: New or Open Process Description"
+      },
+      {
+        "command": "lanescope.tree.collapseAll",
+        "title": "Lanescope: Collapse All",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "lanescope.tree.revealSelection",
+        "title": "Lanescope: Reveal in Explorer Tree"
+      },
+      {
+        "command": "lanescope.calls.showCalledBy",
+        "title": "Show Called By",
+        "category": "Lanescope",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "lanescope.calls.showCalls",
+        "title": "Show Calls",
+        "category": "Lanescope",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "lanescope.tree.open",
+        "title": "Show in Editor",
+        "category": "Lanescope"
       }
     ],
     "menus": {
@@ -137,6 +168,22 @@
         {
           "command": "lanescope.newDescription",
           "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.tree.revealSelection",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.calls.showCalledBy",
+          "when": "false"
+        },
+        {
+          "command": "lanescope.calls.showCalls",
+          "when": "false"
+        },
+        {
+          "command": "lanescope.tree.open",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -155,8 +202,45 @@
           "when": "activeCustomEditorId == lanescope.processViewer",
           "group": "1_lanescope@3"
         }
+      ],
+      "view/title": [
+        {
+          "command": "lanescope.calls.showCalledBy",
+          "when": "view == lanescope.calls && lanescope.calls.mode != calledBy",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lanescope.calls.showCalls",
+          "when": "view == lanescope.calls && lanescope.calls.mode == calledBy",
+          "group": "navigation@1"
+        }
       ]
-    }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "lanescope.contents",
+          "name": "Lanescope Contents",
+          "contextualTitle": "Lanescope"
+        },
+        {
+          "id": "lanescope.calls",
+          "name": "Lanescope Calls",
+          "contextualTitle": "Lanescope",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "lanescope.contents",
+        "contents": "Open a .twx, .zip or .bpmn file with Lanescope.\n[Open in Lanescope](command:lanescope.open)"
+      },
+      {
+        "view": "lanescope.calls",
+        "contents": "Open a .twx, .zip or .bpmn file with Lanescope.\n[Open in Lanescope](command:lanescope.open)"
+      }
+    ]
   },
   "scripts": {
     "build": "npm run typecheck && node esbuild.mjs",

@@ -154,7 +154,7 @@ describe('read-only: no API that writes, deletes, edits or runs anything', () =>
     ).toEqual([]);
   });
 
-  it('contributes seven commands: open a file, export the shown diagram to a new file, compare with a file and clear that, check against a description, clear that and write a new one', () => {
+  it('contributes the commands: open a file, export the shown diagram to a new file, compare with a file and clear that, check against a description, clear that and write a new one; and the Explorer tree commands, which only show things', () => {
     const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
       contributes: { commands: Array<{ command: string }>; menus: { commandPalette: Array<{ command: string; when?: string }> } };
     };
@@ -166,8 +166,18 @@ describe('read-only: no API that writes, deletes, edits or runs anything', () =>
       'lanescope.checkDescription',
       'lanescope.clearDescription',
       'lanescope.newDescription',
+      'lanescope.tree.collapseAll',
+      'lanescope.tree.revealSelection',
+      'lanescope.calls.showCalledBy',
+      'lanescope.calls.showCalls',
+      'lanescope.tree.open',
     ]);
+    // The tree's own commands (a click, the mode buttons) are not in the palette.
+    for (const command of ['lanescope.calls.showCalledBy', 'lanescope.calls.showCalls', 'lanescope.tree.open']) {
+      expect(pkg.contributes.menus.commandPalette).toContainEqual({ command, when: 'false' });
+    }
     for (const command of [
+      'lanescope.tree.revealSelection',
       'lanescope.export',
       'lanescope.compare',
       'lanescope.clearComparison',

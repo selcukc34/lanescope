@@ -153,6 +153,21 @@ export class TwxConversion {
     return this.insides.get(id);
   }
 
+  /** Objects of the packed toolkits by id (their names), from their package.xml; read once, on first use. */
+  private toolkitObjects: Promise<Map<string, string | undefined>> | undefined;
+
+  /** The object `id` of a packed toolkit, when one holds it. Only the toolkits' package.xml is read. */
+  async toolkitObject(id: string): Promise<{ name?: string } | undefined> {
+    this.toolkitObjects ??= this.file.toolkitPackages().then(
+      (packages) => new Map(packages.flatMap((p) => p.objects.map((o) => [o.id, o.name] as const))),
+      () => new Map(),
+    );
+    const objects = await this.toolkitObjects;
+    if (!objects.has(id)) return undefined;
+    const name = objects.get(id);
+    return name !== undefined ? { name } : {};
+  }
+
   /** Every service whose internals were read so far. */
   readInternals(): CalleeInternals[] {
     return [...this.insides.values()].filter((i): i is CalleeInternals => i !== undefined);

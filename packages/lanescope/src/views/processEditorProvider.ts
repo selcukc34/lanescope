@@ -31,6 +31,7 @@ import { MAX_DESCRIPTION_BYTES } from '../trace/description';
 import { DESCRIPTION_TEMPLATE } from '../trace/template';
 import { checkNewDescriptionTarget, newDescriptionPath } from './descriptionFiles';
 import { buildWebviewHtml, createNonce } from './webviewHtml';
+import { ExplorerTrees } from './explorerTree';
 
 export const VIEW_TYPE = 'lanescope.processViewer';
 export const OPEN_COMMAND = 'lanescope.open';
@@ -50,8 +51,10 @@ const SUPPORTED = new Set(['.bpmn', '.zip', '.twx']);
 
 export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvider {
   static register(context: vscode.ExtensionContext): vscode.Disposable {
-    const provider = new ProcessEditorProvider(context);
+    const trees = new ExplorerTrees(() => vscode.workspace.getConfiguration(CONFIG_SECTION).get<boolean>('explorer.followSelection', true) !== false);
+    const provider = new ProcessEditorProvider(context, trees);
     return vscode.Disposable.from(
+      trees,
       vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
         supportsMultipleEditorsPerDocument: true,
       }),
@@ -72,7 +75,10 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
 
   private readonly extensionUri: vscode.Uri;
 
-  private constructor(private readonly context: vscode.ExtensionContext) {
+  private constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly trees: ExplorerTrees,
+  ) {
     this.extensionUri = context.extensionUri;
   }
 
@@ -270,7 +276,10 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
         create: () => void this.newDescription(session, document.uri),
         exists: () => this.descriptionExists(document.uri),
       }),
+      rendered: (state) => this.trees.rendered(panel, state),
+      selectionChanged: (selection) => this.trees.selectionChanged(panel, selection),
     });
+    const tree = this.trees.attach(panel, session, fileName);
     this.sessions.set(panel, session);
     this.documents.set(panel, document.uri);
     // Listen before setting the HTML so the webview's "ready" is never missed.
@@ -283,6 +292,7 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
       this.sessions.delete(panel);
       this.documents.delete(panel);
       session.dispose();
+      tree.dispose();
       watcher?.dispose();
       descriptionWatcher?.dispose();
       config.dispose();

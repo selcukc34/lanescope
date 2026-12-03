@@ -68,8 +68,10 @@ Changing a toggle redraws the diagram and keeps the zoom and the selection. The 
 | **Lanescope: Check Against Description…** | Command Palette, editor **…** menu, **Trace ▾** | Picks a description and opens the Trace tab (see [Description traceability](#description-traceability)). |
 | **Lanescope: New or Open Process Description** | Command Palette, editor **…** menu, **Trace ▾** | Opens `<name>-description.md` next to the opened file, writing it from the template first when it is not there. |
 | **Lanescope: Clear Description Check** | Command Palette, **Trace ▾** | Stops checking against the description. |
+| **Lanescope: Reveal in Explorer Tree** | Command Palette | Selects the element chosen in the editor in the **Lanescope Contents** tree (see [Explorer tree](#explorer-tree)). |
+| **Lanescope: Collapse All** | Command Palette (and the **Collapse All** button of each tree) | Closes every item of the **Lanescope Contents** and **Lanescope Calls** trees. |
 
-All commands except **Lanescope: Open** are available while a Lanescope viewer is the active editor.
+All commands except **Lanescope: Open** and **Lanescope: Collapse All** are available while a Lanescope viewer is the active editor.
 
 ## Supported inputs
 
@@ -362,12 +364,24 @@ Revealing an element (a row of the Search, Changes or Trace tab, or the selectio
 
 The index is built in the extension the first time you search, and again after the file changes or `lanescope.showScripts` does; only the results go to the diagram view. The query runs again after a live refresh or a toggle. Exports are not affected.
 
+## Explorer tree
+
+Two sections in the Explorer side bar show the file of the Lanescope editor you used last (until you close it). Without one, they say "Open a .twx, .zip or .bpmn file with Lanescope."
+
+- **Lanescope Contents:** the file, then **Processes**, **Services** and **Business objects**, each with its count (an empty group is left out). A process lists its activities, events and gateways in diagram order (left to right, top to bottom; no sequence flows), and a sub-process holds the nodes inside it. A service lists the steps of its diagram; a service without a diagram (an external service, for example) has none. Each kind has its icon, and an activity that repeats says **loop** or **multi-instance**. Toolkit contents are not listed.
+- **Lanescope Calls:** who calls whom. It starts from the processes nothing calls; services nothing calls are in **Not called**. Under each process or service are the processes and services it calls, with the calling activity ("via Approve order"). The arrow button in the title switches to **Called by**: every process and service, with what calls it (the same as a **Callers** list in Search). A call that comes back to a process or service already in the chain is a **(cycle)** item, and a chain deeper than 20 levels ends with **…**. A call of a toolkit's service is a **(toolkit)** item and a call of something the file does not hold is **(not found)**; neither opens.
+
+Click an item to go there in the editor, as a search result goes: the process, service or sub-process opens, the node is selected, brought into view and shown in Details. A business object opens the Data tab. In **Lanescope Calls**, an item with "via" selects that calling activity; a process or service at the top opens it.
+
+The other way round, the element you select in the editor is selected in **Lanescope Contents** while the tree is shown (`lanescope.explorer.followSelection`). While a comparison is shown and **Highlight changes** is on, the added and changed nodes of the compared process, and the process itself, carry an **A** or **M** badge in the colours of the Source Control view; removed ones are not listed. The trees are updated with the diagram (live refresh) and keep what you opened. They show names only, never script or mapping text.
+
 ## Settings
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `lanescope.showScripts` | `true` | When `false`, the details panel shows "Script content hidden by the lanescope.showScripts setting." instead of the code, and script text is not sent to the diagram view at all, in opened services too; [Search](#search) does not search scripts. Open viewers update when the setting changes. |
 | `lanescope.trace.autoDetectDescription` | `true` | Attach `<name>-description.md` or `<name>.md` next to the opened file as the [description](#description-traceability) to check against. Applies to viewers opened after the change. |
+| `lanescope.explorer.followSelection` | `true` | Select the element chosen in the editor in the **Lanescope Contents** tree of the [Explorer](#explorer-tree), while the tree is shown. |
 
 ## Privacy
 

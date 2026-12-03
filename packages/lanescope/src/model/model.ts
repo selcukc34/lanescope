@@ -55,6 +55,12 @@ export interface CalleeDiagramSource {
   list(): ServiceEntry[];
   /** The service id a reference stands for (a calledElement id), as list() and read() take it. */
   key(ref: string): string;
+  /**
+   * The object a reference names in a toolkit packed in the export (its
+   * name, when package.xml gives one); undefined when no packed toolkit
+   * holds it. Reads the toolkits' package.xml once, never their objects.
+   */
+  toolkitObject?(ref: string): Promise<{ name?: string } | undefined>;
 }
 
 /** A service of an export, as CalleeDiagramSource.list() gives it. */

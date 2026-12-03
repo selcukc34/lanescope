@@ -25,7 +25,7 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 | `src/diff/` | Version comparison |
 | `src/trace/` | Description traceability check |
 | `src/search/` | Keyword search index and query |
-| `src/views/` | Custom editor |
+| `src/views/` | Custom editor and the Explorer trees (`treeData.ts` builds their items, vscode-free) |
 | `webview/` | bpmn-js UI |
 
 Parsing, model, layout, validation, comparison, trace and search code (`src/input`, `src/model`, `src/bpmn`, `src/xsd`, `src/twx`, `src/validate`, `src/diff`, `src/trace`, `src/search`) must **not** import the `vscode` module, so it is unit-testable in plain Node. ESLint (root `eslint.config.mjs`) enforces this.

@@ -27,3 +27,9 @@ export function loopTypeText(loop: ActivityLoop | undefined): string | undefined
   if (loop.kind === 'multiInstance') return `Multi-instance, ${loop.sequential ? 'sequential' : 'parallel'}`;
   return `unknown (type ${loop.type})`;
 }
+
+/** The short form for a list: "loop" or "multi-instance"; undefined for an activity that runs once. */
+export function loopShortText(loop: ActivityLoop | undefined): string | undefined {
+  if (!loop) return undefined;
+  return loop.kind === 'multiInstance' ? 'multi-instance' : 'loop';
+}

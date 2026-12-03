@@ -24,7 +24,7 @@ import { buildCsp } from '../../src/views/webviewHtml';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
-import { DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 
@@ -1438,6 +1438,73 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
         expect(await page.eval<string[]>(crumbsText)).toEqual(['MyFirstProcess', 'Service flow1']);
         expect(await page.eval<string>(picker)).toBe('MyFirstProcess');
       }, 60_000);
+    });
+  });
+
+  describe('Explorer tree', () => {
+    /** Posts a host message to the page as the host does, then lets the page and the host answer each other. */
+    async function fromHost(message: unknown): Promise<void> {
+      await page.eval(`window.postMessage(${JSON.stringify(message)}, '*')`);
+      await pump();
+    }
+
+    /** Waits out the selection debounce and takes what the page told the host about its selection. */
+    async function selectionPosted(): Promise<Array<Record<string, unknown>>> {
+      await page.eval('new Promise((r) => setTimeout(r, 250))');
+      return page.eval<Array<Record<string, unknown>>>(`(() => { const s = window.__posted.filter((m) => m.type === 'selectionChanged'); window.__posted = window.__posted.filter((m) => m.type !== 'selectionChanged'); return s; })()`);
+    }
+
+    it('a clicked item inside a sub-process opens its level, selects the node, shows its details and tells the host', async () => {
+      const pkg = await syntheticTwxPackage({ subProcess: true });
+      const first = await openHosted(async () => pkg, { fileName: 'order.twx' });
+      await selectionPosted();
+      const order = pkg.processes[0];
+      const check = order.nodes.find((n) => n.name === 'Check Stock')!;
+      const count = order.nodes.find((n) => n.name === 'Count Items')!;
+      const sub = `sub:${check.originalId ?? check.id}`;
+      await fromHost({ type: 'reveal', target: { kind: 'level', processId: first.rootProcessId, levelId: BPD_ID, below: [sub], nodeId: count.id } });
+      expect(await page.eval<{ crumbs: string[]; details: string; selected: string[]; tab: string }>(`({ crumbs: ${crumbsText}, details: ${details}, selected: ${selected}, tab: document.querySelector('.tab.active').textContent })`)).toEqual({
+        crumbs: ['Synthetic Order', 'Check Stock'],
+        details: 'Count Items',
+        selected: [count.id],
+        tab: 'Details',
+      });
+      // The page told the host where it is now (pump handed it over).
+      await page.eval('new Promise((r) => setTimeout(r, 250))');
+      await pump();
+      expect(host!.s.currentSelection).toEqual({ path: [BPD_ID, sub], nodeId: count.id });
+      expect(await page.eval<string[]>('window.__errors')).toEqual([]);
+    });
+
+    it('opens a service on its own, or below the process that shows it when it is open there', async () => {
+      const pkg = await syntheticTwxPackage();
+      const first = await openHosted(async () => pkg, { fileName: 'order.twx' });
+      const step = { kind: 'level', serviceId: PRICE_SERVICE_ID, levelId: PRICE_SERVICE_ID, below: [], nodeId: 'svc_call' };
+      await fromHost({ type: 'reveal', target: step });
+      expect(await page.eval<{ crumb: string | undefined; details: string; selected: string[] }>(`({ crumb: (${crumbsText}).pop(), details: ${details}, selected: ${selected} })`)).toEqual({
+        crumb: 'Service: Price Order',
+        details: 'Call Discount',
+        selected: ['svc_call'],
+      });
+      // Back to the process, open the service from its call: a step of it stays below the process.
+      await fromHost({ type: 'reveal', target: { kind: 'level', processId: first.rootProcessId, levelId: BPD_ID, below: [] } });
+      await page.eval(`window.__posted.push({ type: 'openCallee', calleeId: ${JSON.stringify(PRICE_SERVICE_ID)}, path: [${JSON.stringify(BPD_ID)}] })`);
+      await pump();
+      expect(await page.eval<string[]>(crumbsText)).toEqual(['Synthetic Order', 'Price Order']);
+      await fromHost({ type: 'reveal', target: { ...step, nodeId: 'svc_gateway' } });
+      expect(await page.eval<{ crumbs: string[]; selected: string[] }>(`({ crumbs: ${crumbsText}, selected: ${selected} })`)).toEqual({ crumbs: ['Synthetic Order', 'Price Order'], selected: ['svc_gateway'] });
+    });
+
+    it('a business object opens the Data tab; a click in the diagram tells the host the selection', async () => {
+      const first = await openHosted(async () => v1Package);
+      await selectionPosted();
+      await fromHost({ type: 'reveal', target: { kind: 'dataType', name: 'OrderRequest' } });
+      expect(await page.eval<string>(`document.querySelector('.tab.active').textContent`)).toBe('Data');
+      await page.clickSelector(`[data-element-id="${MANAGER_TASK_ID}"]`);
+      expect(await selectionPosted()).toEqual([{ type: 'selectionChanged', path: [first.path[0].id], nodeId: MANAGER_TASK_ID }]);
+      // A message of another shape is dropped.
+      await fromHost({ type: 'reveal', target: { kind: 'level', levelId: 'x', below: [] } });
+      expect(await page.eval<string[]>(selected)).toEqual([MANAGER_TASK_ID]);
     });
   });
 });
