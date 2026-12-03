@@ -36,9 +36,9 @@ import {
   type SearchResult,
   type SearchResultGroup,
   type SearchResultObject,
-  type SearchScope,
   type SearchTarget,
 } from '../src/search/search';
+import { rawMatchesSummary, rawTruncatedNote, type RawFileInfo, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from '../src/search/rawSearch';
 import type { TraceRow, TraceTarget } from '../src/trace/trace';
 import { clear, h } from './dom';
 import {
@@ -65,7 +65,10 @@ import {
   groupIcon,
   objectIcon,
   pillCategory,
+  rawSearchTabTitle,
   searchTabTitle,
+  splitRawPath,
+  type SearchView,
   traceTabTitle,
 } from './panelText';
 import { icon } from './icons';
@@ -94,9 +97,16 @@ export interface ChangesActions {
   showCaller(caller: SearchCaller): void;
   /** Arrow up from the first search result: back to the search box. */
   focusSearchBox(): void;
-  /** The All file / Shown process choice changed. */
-  searchScopeChanged(scope: SearchScope): void;
+  /** The All file / Shown process / Raw XML choice changed. */
+  searchScopeChanged(scope: SearchView): void;
+  /** Match case or Whole word of the Raw XML search changed. */
+  rawOptionsChanged(options: RawSearchOptions): void;
+  /** A Raw XML result was clicked: open its file at the line (a file name result: at its first line). */
+  openRaw(path: string, hit: Pick<RawLineHit, 'line' | 'column' | 'length'>): void;
 }
+
+/** Files of a Raw XML result shown open; the rest start folded. */
+export const OPEN_RAW_FILES = 20;
 
 /** Objects of a search result shown open; the rest start folded. */
 export const OPEN_SEARCH_OBJECTS = 10;
@@ -126,6 +136,10 @@ export class SidePanel {
   private data: RenderMessage | undefined;
   private selectedId: string | undefined;
   private readonly scopeSelect: HTMLSelectElement;
+  /** Match case and Whole word of the Raw XML search, shown while it is chosen. */
+  private readonly rawToggles: HTMLElement;
+  private readonly matchCaseInput: HTMLInputElement;
+  private readonly wholeWordInput: HTMLInputElement;
   /** The scroll box of the tab bodies, shared by every tab. */
   private readonly scroller: HTMLElement;
   /** Where each tab was scrolled to when it was left. */
@@ -142,17 +156,33 @@ export class SidePanel {
     private readonly changes: ChangesActions,
     /** The tab shown first, e.g. the one saved before the webview was hidden; not reported to onTabChange. */
     initialTab: TabId = 'details',
-    /** The All file / Shown process choice the Search tab starts with. */
-    searchScope: SearchScope = 'file',
+    /** The All file / Shown process / Raw XML choice the Search tab starts with. */
+    searchScope: SearchView = 'file',
+    /** Match case and Whole word of the Raw XML search, as saved. */
+    rawOptions: RawSearchOptions = { matchCase: false, wholeWord: false },
   ) {
     this.scopeSelect = h(
       'select',
       { class: 'search-scope', title: 'What the search looks at', 'aria-label': 'What the search looks at' },
       h('option', { value: 'file' }, 'All file'),
       h('option', { value: 'shown' }, 'Shown process'),
+      h('option', { value: 'raw', title: 'The text of every file inside the open file (XML, toolkits included)' }, 'Raw XML'),
     );
     this.scopeSelect.value = searchScope;
     this.scopeSelect.addEventListener('change', () => this.changes.searchScopeChanged(this.searchScope));
+    this.matchCaseInput = h('input', { type: 'checkbox', class: 'raw-match-case' });
+    this.wholeWordInput = h('input', { type: 'checkbox', class: 'raw-whole-word' });
+    this.matchCaseInput.checked = rawOptions.matchCase;
+    this.wholeWordInput.checked = rawOptions.wholeWord;
+    for (const input of [this.matchCaseInput, this.wholeWordInput]) {
+      input.addEventListener('change', () => this.changes.rawOptionsChanged(this.rawOptions));
+    }
+    this.rawToggles = h(
+      'span',
+      { class: 'raw-toggles' },
+      h('label', { class: 'toggle', title: 'Match upper and lower case as typed' }, this.matchCaseInput, 'Match case'),
+      h('label', { class: 'toggle', title: 'Match whole words only (no letter, digit or _ just before or after)' }, this.wholeWordInput, 'Whole word'),
+    );
     const tabBar = h('div', { class: 'tabs', role: 'tablist' });
     const bodies = h('div', { class: 'tab-bodies' });
     this.scroller = bodies;
@@ -243,8 +273,14 @@ export class SidePanel {
   }
 
   /** What the search looks at, as chosen in the Search tab. */
-  get searchScope(): SearchScope {
-    return this.scopeSelect.value === 'shown' ? 'shown' : 'file';
+  get searchScope(): SearchView {
+    const v = this.scopeSelect.value;
+    return v === 'shown' || v === 'raw' ? v : 'file';
+  }
+
+  /** Match case and Whole word of the Raw XML search. */
+  get rawOptions(): RawSearchOptions {
+    return { matchCase: this.matchCaseInput.checked, wholeWord: this.wholeWordInput.checked };
   }
 
   /** True while the Search tab is there (a search is on). */
@@ -260,12 +296,13 @@ export class SidePanel {
    * Callers lists, keeps the row last gone to where it was on screen when
    * it is still listed, and else the scroll position for the same query.
    */
-  setSearch(result: SearchResult | undefined): void {
+  setSearch(result: SearchResult | RawSearchResult | undefined): void {
     const { button, body } = this.tabs.get('search')!;
     const folded = new Set(
       [...body.querySelectorAll<HTMLDetailsElement>('details.search-object')].filter((d) => !d.open).map((d) => d.dataset.key ?? ''),
     );
-    const sameQuery = result !== undefined && body.dataset.query === result.query && body.dataset.scope === result.scope;
+    const scopeKey = result === undefined ? undefined : 'files' in result ? `raw:${Number(result.options.matchCase)}${Number(result.options.wholeWord)}` : result.scope;
+    const sameQuery = result !== undefined && body.dataset.query === result.query && body.dataset.scope === scopeKey;
     const shown = this.active === 'search';
     const scrollTop = shown ? this.scroller.scrollTop : (this.tabScroll.get('search') ?? 0);
     const activeBefore = shown ? this.activeElement() : null;
@@ -281,7 +318,28 @@ export class SidePanel {
       return;
     }
     body.dataset.query = result.query;
-    body.dataset.scope = result.scope;
+    body.dataset.scope = scopeKey;
+    if ('files' in result) {
+      this.renderRawSearch(result, folded, sameQuery);
+    } else {
+      this.renderModelSearch(result, folded, sameQuery);
+    }
+
+    // Put the list back where it was.
+    const active = this.activeElement();
+    if (active) this.markActive(active);
+    if (!shown) {
+      this.tabScroll.set('search', sameQuery ? scrollTop : 0);
+    } else if (active && activeOffset !== undefined) {
+      this.scroller.scrollTop += active.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top - activeOffset;
+    } else {
+      this.scroller.scrollTop = sameQuery ? scrollTop : 0;
+    }
+  }
+
+  /** The Search tab's list for the keyword search of the model. */
+  private renderModelSearch(result: SearchResult, folded: Set<string>, sameQuery: boolean): void {
+    const { button, body } = this.tabs.get('search')!;
     button.textContent = searchTabTitle(result);
     const top = h('div', { class: 'search-top' });
     if (!result.tooShort && result.objects.length > 0) top.append(h('span', { class: 'search-summary' }, matchesSummary(result)), h('span', { class: 'muted', 'aria-hidden': 'true' }, '·'));
@@ -304,17 +362,105 @@ export class SidePanel {
         body.append(this.searchObject(o, key, open));
       });
     }
+  }
 
-    // Put the list back where it was.
-    const active = this.activeElement();
-    if (active) this.markActive(active);
-    if (!shown) {
-      this.tabScroll.set('search', sameQuery ? scrollTop : 0);
-    } else if (active && activeOffset !== undefined) {
-      this.scroller.scrollTop += active.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top - activeOffset;
+  /**
+   * The Search tab's list for the Raw XML search: one folding group per
+   * file (its path, the match count), one row per line (line number, the
+   * line with each match marked). Every text is set as text: file contents
+   * are untrusted.
+   */
+  private renderRawSearch(result: RawSearchResult, folded: Set<string>, sameQuery: boolean): void {
+    const { button, body } = this.tabs.get('search')!;
+    button.textContent = rawSearchTabTitle(result);
+    const top = h('div', { class: 'search-top' });
+    if (!result.tooShort && (result.files.length > 0 || result.names.length > 0)) top.append(h('span', { class: 'search-summary' }, rawMatchesSummary(result)), h('span', { class: 'muted', 'aria-hidden': 'true' }, '·'));
+    top.append(this.scopeSelect, this.rawToggles);
+    body.append(top);
+    const notes = [result.unavailable, result.note, rawTruncatedNote(result)].filter((n): n is string => n !== undefined);
+    if (notes.length > 0) body.append(h('div', { class: 'search-info', role: 'note' }, ...notes.map((n) => h('p', { class: 'search-note' }, n))));
+    if (result.unavailable !== undefined) return;
+    if (result.tooShort) {
+      body.append(h('p', { class: 'empty' }, 'Type at least 2 characters to search.'));
+    } else if (result.files.length === 0 && result.names.length === 0) {
+      body.append(h('p', { class: 'empty search-empty' }, `No matches for "${result.query}" in ${result.searchedFiles} ${result.searchedFiles === 1 ? 'file' : 'files'}`));
     } else {
-      this.scroller.scrollTop = sameQuery ? scrollTop : 0;
+      if (result.names.length > 0) body.append(this.rawNames(result.names, sameQuery ? !folded.has('raw-names') : true));
+      result.files.forEach((f, i) => {
+        const key = `raw|${f.path}`;
+        body.append(this.rawFile(f, key, sameQuery ? !folded.has(key) : i < OPEN_RAW_FILES));
+      });
     }
+  }
+
+  /** "File names": files whose path or object name holds the query. A row opens the file (a binary one cannot be opened). */
+  private rawNames(names: RawNameHit[], open: boolean): HTMLElement {
+    const count = `${names.length} ${names.length === 1 ? 'file name' : 'file names'}`;
+    const details = h(
+      'details',
+      { class: 'search-object search-raw-names', 'data-key': 'raw-names' },
+      h('summary', { title: 'Files whose path or name holds the query' },
+        h('span', { class: 'search-object-line' },
+          icon('file'),
+          h('span', { class: 'search-object-name' }, h('strong', {}, 'File names')),
+          h('span', { class: 'count-badge', title: count }, String(names.length)),
+        ),
+      ),
+      h('ul', { class: 'search-list' }, ...names.map((n) => h('li', { class: 'search-hit' }, this.rawNameRow(n)))),
+    );
+    details.open = open;
+    return details;
+  }
+
+  private rawNameRow(n: RawNameHit): HTMLElement {
+    const text = h('span', { class: 'search-snippet raw-snippet' });
+    n.parts.forEach((part, i) => text.append(i % 2 === 1 ? h('mark', {}, part) : part));
+    const children = [
+      h('span', { class: 'search-pill', 'data-category': n.field === 'path' ? 'field' : 'name' }, n.field === 'path' ? 'Path' : 'Name'),
+      text,
+      h('span', { class: 'muted raw-name-info' }, ` ${rawInfoText(n, n.field === 'path')}`),
+    ];
+    if (!n.openable) {
+      return h('div', { class: 'search-row raw-row raw-binary', title: `${n.path} is not a text file` }, ...children, h('span', { class: 'muted' }, ' (binary)'));
+    }
+    return this.navButton(`raw-name|${n.path}`, 'search-row raw-row', `Open ${n.path}`, () => this.changes.openRaw(n.path, { line: 1, column: 0, length: 0 }), ...children);
+  }
+
+  /** A file of a Raw XML result: what it holds (name and kind) and its path as a sticky head with the match count, then its lines. Folds. */
+  private rawFile(file: RawFileResult, key: string, open: boolean): HTMLElement {
+    const { dir, name } = splitRawPath(file.path);
+    const count = `${file.hitCount} ${file.hitCount === 1 ? 'match' : 'matches'}`;
+    const head = file.title !== undefined
+      ? [h('strong', {}, file.title), h('span', { class: 'search-object-kind' }, ` — ${file.kind ?? 'Object'}`)]
+      : [h('span', { class: 'search-object-kind raw-dir' }, dir), h('strong', {}, name)];
+    const details = h(
+      'details',
+      { class: `search-object search-raw-file${file.toolkit !== undefined ? ' raw-toolkit' : ''}`, 'data-key': key, 'data-path': file.path },
+      h(
+        'summary',
+        { title: file.path },
+        h('span', { class: 'search-object-line' },
+          icon('file'),
+          h('span', { class: 'search-object-name' }, ...head),
+          h('span', { class: 'count-badge', title: count }, String(file.hitCount)),
+        ),
+        file.title !== undefined || file.toolkit !== undefined ? h('span', { class: 'search-called-by muted raw-path' }, rawInfoText(file, file.title === undefined)) : null,
+      ),
+      h('ul', { class: 'search-list' }, ...file.lines.map((hit) => h('li', { class: 'search-hit' }, this.rawRow(file.path, hit, `${key}|${hit.line}`)))),
+    );
+    details.open = open;
+    return details;
+  }
+
+  /** A line of a Raw XML result: its number and the line with the matches marked. It opens the file there. */
+  private rawRow(entryPath: string, hit: RawLineHit, key: string): HTMLButtonElement {
+    const snippet = h('span', { class: 'search-snippet raw-snippet' });
+    hit.parts.forEach((part, i) => snippet.append(i % 2 === 1 ? h('mark', {}, part) : part));
+    return this.navButton(key, 'search-row raw-row', `Open ${entryPath} at line ${hit.line}`, () => this.changes.openRaw(entryPath, hit),
+      h('span', { class: 'raw-line-no', 'aria-label': `Line ${hit.line}` }, String(hit.line)),
+      snippet,
+      hit.matches > 1 ? h('span', { class: 'muted raw-line-count', title: `${hit.matches} matches in this line` }, `×${hit.matches}`) : null,
+    );
   }
 
   /** The row last gone to loses its mark (the user selected something else on the canvas); the list does not move. */
@@ -1083,4 +1229,13 @@ function objectKey(o: SearchObject): string {
 function targetKey(t: SearchTarget): string {
   if (t.type === 'node' || t.type === 'flow') return `${t.type}:${t.id}`;
   return t.type === 'dataType' ? `dataType:${t.name}` : 'root';
+}
+
+/** "Toolkit: X · objects/1.y.xml": where a file is (the path left out when it is shown already). */
+function rawInfoText(f: RawFileInfo, pathShown: boolean): string {
+  const bits = [];
+  if (f.title !== undefined && pathShown) bits.push(`${f.title} — ${f.kind ?? 'Object'}`);
+  if (f.toolkit !== undefined) bits.push(`Toolkit: ${f.toolkit}`);
+  if (!pathShown) bits.push(f.path);
+  return bits.join(' · ');
 }

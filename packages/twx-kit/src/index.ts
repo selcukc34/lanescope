@@ -1,8 +1,9 @@
 // Public entry point of twx-kit: openTwx and the raw model types, plus the
 // helpers over the raw model. The archive infrastructure has subpath exports
 // of its own (twx-kit/archive, twx-kit/package-xml, twx-kit/zip,
-// twx-kit/xml-guard, twx-kit/xml, twx-kit/text); twx-kit/readers holds the
-// element-level readers; twx-kit/testing the synthetic export for tests.
+// twx-kit/xml-guard, twx-kit/xml, twx-kit/text, twx-kit/text-entries);
+// twx-kit/readers holds the element-level readers; twx-kit/testing the
+// synthetic export for tests.
 
 export type * from './model';
 export { openTwx, TwxFile, type OpenTwxOptions } from './twxFile';

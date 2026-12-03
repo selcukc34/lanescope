@@ -23,6 +23,8 @@ const PATHS: Readonly<Record<IconKind, string[]>> = {
   event: ['M8 3a5 5 0 1 1 0 10A5 5 0 0 1 8 3z'],
   flow: ['M1.5 8h10', 'M9 5l3 3-3 3'],
   field: ['M2.5 4.5h11M2.5 8h11M2.5 11.5h7'],
+  // Raw XML: a file inside the opened file.
+  file: ['M3.5 1.5h6l3 3v10h-9z', 'M9.5 1.5v3h3', 'M5.5 8h5M5.5 10h5M5.5 12h3'],
 };
 
 /** An icon; `label` is what it stands for, for screen readers (it adds no text to the row). */

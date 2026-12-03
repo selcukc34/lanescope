@@ -16,7 +16,7 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 
 | Path | Responsibility |
 | --- | --- |
-| `src/input/` | Bob file and zip readers, DOCTYPE messages (zip reading and the DOCTYPE guard are in twx-kit) |
+| `src/input/` | Bob file and zip readers, DOCTYPE messages (zip reading and the DOCTYPE guard are in twx-kit), the texts of the files inside the opened file for the Raw XML search (`rawText.ts`, through `twx-kit/text-entries`) |
 | `src/model/` | Shared intermediate model |
 | `src/bpmn/` | BPMN reading and layout |
 | `src/xsd/` | XSD handling |
@@ -24,7 +24,7 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 | `src/validate/` | Validation |
 | `src/diff/` | Version comparison |
 | `src/trace/` | Description traceability check |
-| `src/search/` | Keyword search index and query |
+| `src/search/` | Keyword search index and query; Raw XML search (`rawSearch.ts`: plain text over the raw files, no regular expressions) |
 | `src/views/` | Custom editor and the Explorer trees (`treeData.ts` builds their items, vscode-free) |
 | `webview/` | bpmn-js UI |
 

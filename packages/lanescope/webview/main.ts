@@ -23,14 +23,15 @@ import type {
 } from '../src/views/protocol';
 import { isRevealMessage } from '../src/views/protocol';
 import type { TraceTarget } from '../src/trace/trace';
-import type { SearchCaller, SearchLevel, SearchObject, SearchResult, SearchScope, SearchTarget } from '../src/search/search';
+import type { SearchCaller, SearchLevel, SearchObject, SearchResult, SearchTarget } from '../src/search/search';
+import type { RawSearchResult } from '../src/search/rawSearch';
 import { clear, h } from './dom';
 import { addDrilldownArrows, keepImportedRoot, NO_BPMN_DRILLDOWN } from './drilldown';
 import { renderExportPng, renderExportSvg } from './exportImage';
 import { LOAD_TIMEOUT_MS, startLoadWatchdog } from './loadWatchdog';
 import { DropdownMenu } from './menu';
 import { isTabId, SidePanel, type TabId } from './panel';
-import { traceTabTitle } from './panelText';
+import { isSearchView, traceTabTitle, type SearchView } from './panelText';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -43,8 +44,11 @@ interface PersistedState {
   tab?: TabId;
   /** The text in the search box (the state is per editor tab, so per document). */
   search?: string;
-  /** What the search looks at: the whole file (default) or the shown process. */
-  searchScope?: SearchScope;
+  /** What the search looks at: the whole file (default), the shown process, or the raw files (Raw XML). */
+  searchScope?: SearchView;
+  /** Raw XML: Match case and Whole word. */
+  rawMatchCase?: boolean;
+  rawWholeWord?: boolean;
 }
 
 interface Viewbox {
@@ -250,11 +254,19 @@ const panel = new SidePanel(
       vscode.setState(state);
       runSearch(false);
     },
+    rawOptionsChanged: (options) => {
+      state.rawMatchCase = options.matchCase;
+      state.rawWholeWord = options.wholeWord;
+      vscode.setState(state);
+      runSearch(false);
+    },
+    openRaw: (path, hit) => vscode.postMessage({ type: 'openRawEntry', path, line: hit.line, column: hit.column, length: hit.length }),
   },
   // A hidden webview is rebuilt when its editor tab is shown again: start on
   // the tab it had (the state is per editor tab), else on Details.
   isTabId(state.tab) && (state.tab !== 'search' || searchInput.value.trim() !== '') ? state.tab : 'details',
-  state.searchScope === 'shown' ? 'shown' : 'file',
+  isSearchView(state.searchScope) ? state.searchScope : 'file',
+  { matchCase: state.rawMatchCase === true, wholeWord: state.rawWholeWord === true },
 );
 
 const root = document.getElementById('root')!;
@@ -688,11 +700,17 @@ function runSearch(typed: boolean): void {
   // One character does not start a search; it only updates one that is on.
   if (query.trim().length < 2 && !panel.searching) return;
   searchWasTyped = typed;
-  vscode.postMessage({ type: 'search', requestId: ++searchRequest, query: query.slice(0, 500), scope: panel.searchScope });
+  const scope = panel.searchScope;
+  if (scope === 'raw') {
+    const { matchCase, wholeWord } = panel.rawOptions;
+    vscode.postMessage({ type: 'rawSearch', requestId: ++searchRequest, query: query.slice(0, 500), matchCase, wholeWord });
+  } else {
+    vscode.postMessage({ type: 'search', requestId: ++searchRequest, query: query.slice(0, 500), scope });
+  }
 }
 
-/** The host's answer to a search; an answer to an older request is dropped. */
-function showSearchResult(requestId: number, result: SearchResult): void {
+/** The host's answer to a search (of the model or Raw XML); an answer to an older request is dropped. */
+function showSearchResult(requestId: number, result: SearchResult | RawSearchResult): void {
   if (requestId !== searchRequest || !current || searchInput.value.trim() === '') return;
   panel.setSearch(result);
   if (searchWasTyped && !result.tooShort && panel.activeTab !== 'search') panel.showTab('search');
@@ -1034,7 +1052,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     showBanner(msg);
   } else if (msg?.type === 'descriptionStatus' && typeof msg.exists === 'boolean') {
     showDescriptionStatus(msg);
-  } else if (msg?.type === 'searchResult' && typeof msg.requestId === 'number') {
+  } else if ((msg?.type === 'searchResult' || msg?.type === 'rawSearchResult') && typeof msg.requestId === 'number') {
     showSearchResult(msg.requestId, msg.result);
   } else if (msg?.type === 'exportSource' && (msg.format === 'svg' || msg.format === 'png')) {
     void exportImage(msg);

@@ -19,7 +19,10 @@ import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
 import type { HostMessage, RenderMessage } from '../../src/views/protocol';
-import { ViewerSession, type Timers } from '../../src/views/viewerSession';
+import { ViewerSession, type RawHost, type Timers } from '../../src/views/viewerSession';
+import { readRawArchive } from '../../src/input/rawText';
+import { syntheticTwxBytes } from 'twx-kit/testing';
+import JSZip from 'jszip';
 import { buildCsp } from '../../src/views/webviewHtml';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
@@ -825,13 +828,13 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
   let host: { s: ViewerSession; out: HostMessage[]; liveRefresh: () => Promise<void> } | undefined;
 
   /** Opens the page on the first render of a session on `load`, which then answers the page. */
-  async function openHosted(load: () => Promise<ProcessPackage>, options: { fileName?: string; query?: string } = {}): Promise<RenderMessage> {
+  async function openHosted(load: () => Promise<ProcessPackage>, options: { fileName?: string; query?: string; raw?: RawHost } = {}): Promise<RenderMessage> {
     const out: HostMessage[] = [];
     // The session's timers (the live refresh debounce) run when a test says so, not after a real wait.
     const due = new Map<number, () => void>();
     let lastTimer = 0;
     const timers: Timers = { setTimeout: (callback) => (due.set(++lastTimer, callback), lastTimer), clearTimeout: (id) => void due.delete(id as number) };
-    const s = new ViewerSession({ fileName: options.fileName ?? 'order.zip', load, post: (m) => void out.push(m), timers });
+    const s = new ViewerSession({ fileName: options.fileName ?? 'order.zip', load, post: (m) => void out.push(m), timers, ...(options.raw ? { raw: options.raw } : {}) });
     await s.handleMessage({ type: 'ready' });
     const first = out.find((m): m is RenderMessage => m.type === 'render')!;
     out.length = 0;
@@ -1491,6 +1494,74 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
         expect(await page.eval<string[]>(crumbsText)).toEqual(['MyFirstProcess', 'Service flow1']);
         expect(await page.eval<string>(picker)).toBe('MyFirstProcess');
       }, 60_000);
+    });
+  });
+
+  describe('Raw XML search', () => {
+    /** The synthetic export with a script holding markup and a managed file: what the Raw XML search reads. */
+    async function rawHost(opened: unknown[]): Promise<RawHost> {
+      const zip = await JSZip.loadAsync(await syntheticTwxBytes());
+      zip.file('files/61.00000000-0000-4000-8000-0000000000f1/orders-openapi.json', '{ "openapi": "3.0.1" }');
+      zip.file('objects/1.00000000-0000-4000-8000-0000000000f9.xml', '<teamworks>\n  <script>tw.local.order = "&lt;img src=x onerror=window.__xss=1&gt;"; tw.local.orderId = 1; tw.local.order.items = [];</script>\n</teamworks>');
+      const bytes = await zip.generateAsync({ type: 'uint8array' });
+      return { read: () => readRawArchive(bytes), open: (t) => void opened.push(t) };
+    }
+    const rawUi = `({
+      tab: document.getElementById('tab-search').textContent,
+      scope: document.querySelector('.search-scope').value,
+      toggles: [...document.querySelectorAll('.raw-toggles label')].map((l) => l.textContent),
+      summary: document.querySelector('.search-summary')?.textContent ?? null,
+      files: [...document.querySelectorAll('.search-raw-file')].map((d) => [d.querySelector('.search-object-name').textContent, d.querySelector('.count-badge').textContent]),
+      names: [...document.querySelectorAll('.search-raw-names .search-row')].map((e) => e.textContent),
+      rows: [...document.querySelectorAll('.search-raw-file .raw-row')].map((e) => e.textContent),
+      marks: [...document.querySelectorAll('.search-raw-file .raw-row mark')].map((e) => e.textContent),
+      imgs: document.querySelectorAll('.panel img').length,
+      xss: window.__xss ?? null,
+    })`;
+    type RawUi = { tab: string; scope: string; toggles: string[]; summary: string | null; files: string[][]; names: string[]; rows: string[]; marks: string[]; imgs: number; xss: unknown };
+
+    it('lists lines by file, marks the matches, prints file text as text and opens the line clicked', async () => {
+      const opened: unknown[] = [];
+      await openHosted(() => syntheticTwxPackage(), { fileName: 'synthetic.twx', raw: await rawHost(opened) });
+      await typeSearch('tw.local.order');
+      await page.eval(`(() => { const s = document.querySelector('.search-scope'); s.value = 'raw'; s.dispatchEvent(new Event('change')); })()`);
+      await page.settle();
+      await pump();
+      expect(await postedOf('search')).toEqual([]);
+      let ui = await page.eval<RawUi>(rawUi);
+      expect(ui).toMatchObject({ scope: 'raw', toggles: ['Match case', 'Whole word'], tab: 'Search (3)', imgs: 0, xss: null });
+      expect(ui.files).toEqual([['objects/1.00000000-0000-4000-8000-0000000000f9.xml', '3']]);
+      expect(ui.rows).toEqual(['2<script>tw.local.order = "<img src=x onerror=window.__xss=1>"; tw.local.orderId = 1; tw.local.order.items = [];</script>×3']);
+      expect(ui.marks).toEqual(['tw.local.order', 'tw.local.order', 'tw.local.order']);
+
+      // Whole word leaves out tw.local.orderId.
+      await page.eval(`document.querySelector('.raw-whole-word').click()`);
+      await page.settle();
+      await pump();
+      ui = await page.eval<RawUi>(rawUi);
+      expect(ui).toMatchObject({ tab: 'Search (2)', marks: ['tw.local.order', 'tw.local.order'] });
+      expect(await page.eval<unknown>(`window.__state`)).toMatchObject({ searchScope: 'raw', rawWholeWord: true, rawMatchCase: false });
+
+      await page.eval(`document.querySelector('.search-raw-file .raw-row').click()`);
+      await pump();
+      expect(opened).toEqual([{ path: 'objects/1.00000000-0000-4000-8000-0000000000f9.xml', line: 2, column: 10, length: 14 }]);
+    });
+
+    it('lists file names apart, with the object name and kind in the file heads', async () => {
+      const opened: unknown[] = [];
+      await openHosted(() => syntheticTwxPackage(), { fileName: 'synthetic.twx', raw: await rawHost(opened), query: `?state=${encodeURIComponent(JSON.stringify({ searchScope: 'raw' }))}` });
+      await typeSearch('openapi');
+      let ui = await page.eval<RawUi>(rawUi);
+      expect(ui.names).toEqual(['Pathfiles/61.00000000-0000-4000-8000-0000000000f1/orders-openapi.json orders-openapi.json — Managed file']);
+      expect(ui.files).toEqual([['orders-openapi.json — Managed file', '1']]);
+      expect(ui.summary).toBe('1 match in 1 file · 1 file name');
+      await page.eval(`document.querySelector('.search-raw-names .search-row').click()`);
+      await pump();
+      expect(opened).toEqual([{ path: 'files/61.00000000-0000-4000-8000-0000000000f1/orders-openapi.json', line: 1, column: 0, length: 0 }]);
+
+      await typeSearch('Price Order');
+      ui = await page.eval<RawUi>(rawUi);
+      expect(ui.files.map((f) => f[0])).toContain('Price Order — Service');
     });
   });
 

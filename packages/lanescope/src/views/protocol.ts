@@ -4,6 +4,7 @@
 import type { DiffEntry, DiffMark } from '../diff/diff';
 import type { CalleeStepKind, DataType } from '../model/model';
 import { MAX_QUERY_LENGTH, type SearchResult, type SearchScope } from '../search/search';
+import type { RawSearchResult } from '../search/rawSearch';
 import type { TraceCounts, TraceRow } from '../trace/trace';
 import { MAX_PATH_DEPTH } from './navigation';
 
@@ -395,6 +396,13 @@ export interface SearchResultMessage {
   result: SearchResult;
 }
 
+/** Host -> webview: the answer to a RawSearchMessage with the same request id. */
+export interface RawSearchResultMessage {
+  type: 'rawSearchResult';
+  requestId: number;
+  result: RawSearchResult;
+}
+
 /**
  * Where an item of the Explorer tree goes in the editor: a level of the
  * viewer and, optionally, a node on it; or a business object (the Data tab).
@@ -424,7 +432,15 @@ export interface RevealMessage {
   target: RevealTarget;
 }
 
-export type HostMessage = RenderMessage | ErrorMessage | RefreshErrorMessage | ExportSourceMessage | DescriptionStatusMessage | SearchResultMessage | RevealMessage;
+export type HostMessage =
+  | RenderMessage
+  | ErrorMessage
+  | RefreshErrorMessage
+  | ExportSourceMessage
+  | DescriptionStatusMessage
+  | SearchResultMessage
+  | RawSearchResultMessage
+  | RevealMessage;
 
 /** Webview -> host: the webview script is loaded and listening. */
 export interface ReadyMessage {
@@ -464,6 +480,37 @@ export interface SearchMessage {
   query: string;
   scope: SearchScope;
 }
+
+/**
+ * Webview -> host: search the text of every file inside the open file (Raw
+ * XML). Answered with a RawSearchResultMessage carrying the same requestId;
+ * request ids are shared with SearchMessage.
+ */
+export interface RawSearchMessage {
+  type: 'rawSearch';
+  requestId: number;
+  query: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+}
+
+/**
+ * Webview -> host: a Raw XML result was clicked: open that file of the open
+ * file read-only at the line, the first match selected.
+ */
+export interface OpenRawEntryMessage {
+  type: 'openRawEntry';
+  /** RawFileResult.path. */
+  path: string;
+  /** 1-based. */
+  line: number;
+  /** 0-based character offset in the line. */
+  column: number;
+  length: number;
+}
+
+/** Longest path of a file inside the open file accepted from the webview. */
+export const MAX_RAW_PATH_LENGTH = 4096;
 
 /**
  * Webview -> host: draw a level from a fresh root, as a search result asks:
@@ -558,6 +605,8 @@ export type WebviewMessage =
   | NewDescriptionMessage
   | DescriptionStatusRequestMessage
   | SearchMessage
+  | RawSearchMessage
+  | OpenRawEntryMessage
   | ShowLevelMessage
   | SelectionChangedMessage;
 
@@ -610,6 +659,33 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
     (msg.scope === 'file' || msg.scope === 'shown')
   ) {
     return { type: 'search', requestId: msg.requestId as number, query: msg.query, scope: msg.scope };
+  }
+  if (
+    msg.type === 'rawSearch' &&
+    onlyKeys(msg, ['type', 'requestId', 'query', 'matchCase', 'wholeWord']) &&
+    Number.isSafeInteger(msg.requestId) &&
+    (msg.requestId as number) >= 0 &&
+    typeof msg.query === 'string' &&
+    msg.query.length <= MAX_QUERY_LENGTH &&
+    typeof msg.matchCase === 'boolean' &&
+    typeof msg.wholeWord === 'boolean'
+  ) {
+    return { type: 'rawSearch', requestId: msg.requestId as number, query: msg.query, matchCase: msg.matchCase, wholeWord: msg.wholeWord };
+  }
+  if (
+    msg.type === 'openRawEntry' &&
+    onlyKeys(msg, ['type', 'path', 'line', 'column', 'length']) &&
+    typeof msg.path === 'string' &&
+    msg.path.length > 0 &&
+    msg.path.length <= MAX_RAW_PATH_LENGTH &&
+    // eslint-disable-next-line no-control-regex
+    !/[\u0000-\u001f]/.test(msg.path) &&
+    isCount(msg.line, 1) &&
+    isCount(msg.column, 0) &&
+    isCount(msg.length, 0) &&
+    (msg.length as number) <= MAX_QUERY_LENGTH
+  ) {
+    return { type: 'openRawEntry', path: msg.path, line: msg.line as number, column: msg.column as number, length: msg.length as number };
   }
   if (
     msg.type === 'showLevel' &&
@@ -671,6 +747,10 @@ export function isRevealMessage(value: unknown): value is RevealMessage {
     t.below.every(isId) &&
     (t.nodeId === undefined || isId(t.nodeId))
   );
+}
+
+function isCount(v: unknown, min: number): v is number {
+  return Number.isSafeInteger(v) && (v as number) >= min;
 }
 
 function onlyKeys(msg: Record<string, unknown>, keys: readonly string[]): boolean {
