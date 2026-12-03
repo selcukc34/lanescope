@@ -19,6 +19,9 @@
     "f5:prepare": "npm run f5:prepare -w lanescope",
     "golden": "npm run golden -w lanescope --"
   },
+  "//": [
+    "overrides: @vscode/vsce 4.1.1 (latest stable) pins minimatch ^10.2.6, which GHSA-c859-jr93-m5j4 affects (fixed in 11.0.8); its 4.1.2 pre-releases already use minimatch ^11. Scoped to @vscode/vsce only. Remove this override when @vscode/vsce 4.1.2 is released as stable."
+  ],
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.7",
@@ -30,5 +33,10 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
