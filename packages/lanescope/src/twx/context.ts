@@ -3,7 +3,7 @@
 // callees as the viewer names them, and the services read one level deep
 // (CalleeInternals), each read once and cached.
 
-import { localRef, type TwxFile, type TwxIssue, type TwxService } from 'twx-kit';
+import { localRef, parseRef, type TwxFile, type TwxIssue, type TwxService } from 'twx-kit';
 import { docText } from 'twx-kit/text';
 import type { CalleeInternals, DataField, DataType } from '../model/model';
 import { serviceInternals } from './serviceReader';
@@ -53,10 +53,28 @@ function controlTypeWarning(issue: TwxIssue): string | undefined {
     case 'toolkit-package-invalid':
       return 'The package.xml of a packed toolkit could not be parsed; control types from it are not shown.';
     case 'toolkit-unreadable':
-      return issue.message;
+      return toolkitWarning(issue)?.text ?? issue.message;
     default:
       return undefined;
   }
+}
+
+/**
+ * The warning Lanescope shows for a problem with a packed toolkit
+ * ("toolkit-unreadable" on the export, "toolkit-nested" on a toolkit), and
+ * the toolkit's entry it is about, so that it is shown once per toolkit.
+ * `entry` is the toolkit the issue was reported on (for "toolkit-nested").
+ */
+export function toolkitWarning(issue: TwxIssue, entry?: string, label?: string): { entry: string; text: string } | undefined {
+  if (issue.code === 'toolkit-unreadable') {
+    const m = /^The packed toolkit (\S+) could not be read \((.*)\)(?:; names from it are not shown)?\.$/.exec(issue.message);
+    if (!m) return undefined;
+    return { entry: m[1], text: `Toolkit ${label ?? m[1]} could not be read (${m[2]}); its contents are not shown.` };
+  }
+  if (issue.code === 'toolkit-nested' && entry !== undefined) {
+    return { entry, text: `Toolkit ${label ?? entry} packs toolkits of its own; they are not read.` };
+  }
+  return undefined;
 }
 
 export class TwxConversion {
@@ -68,8 +86,24 @@ export class TwxConversion {
   /** Issues of the twx-kit resolver already looked at. */
   private seenIssues: number;
 
+  /** Prefixes of this file's toolkit dependencies: a reference with one names a toolkit's object. */
+  private readonly dependencyPrefixes: ReadonlySet<string>;
+  /** Toolkits (entries) a warning was shown for. */
+  private readonly warnedToolkits = new Set<string>();
+
   constructor(readonly file: TwxFile) {
     this.seenIssues = file.resolver.issues.length;
+    this.dependencyPrefixes = new Set((file.archive.package?.dependencies ?? []).flatMap((d) => (d.prefix ? [d.prefix] : [])));
+  }
+
+  /**
+   * True when a reference carries the prefix of one of this file's toolkit
+   * dependencies: it names a toolkit's object, even when this file holds an
+   * object with the same id.
+   */
+  isToolkitRef(ref: string): boolean {
+    const prefix = parseRef(ref).toolkitPrefix;
+    return prefix !== undefined && this.dependencyPrefixes.has(prefix);
   }
 
   /** Adds a warning unless the same text was reported before. */
@@ -107,6 +141,7 @@ export class TwxConversion {
 
   /** The service (1.…) or BPD (25.…) a call activity calls; undefined when the export does not hold it. */
   callee(ref: string): CalleeInfo | undefined {
+    if (this.isToolkitRef(ref)) return undefined;
     const id = localRef(ref);
     if (!this.callees.has(id)) {
       const raw = this.file.resolver.callee(id);
@@ -145,27 +180,13 @@ export class TwxConversion {
    * Control types of its coaches resolve with resolveControlTypes().
    */
   internals(ref: string): CalleeInternals | undefined {
+    if (this.isToolkitRef(ref)) return undefined;
     const id = localRef(ref);
     if (!this.insides.has(id)) {
       const service = id.startsWith('1.') ? this.service(id) : undefined;
       this.insides.set(id, service ? serviceInternals(service, this) : undefined);
     }
     return this.insides.get(id);
-  }
-
-  /** Objects of the packed toolkits by id (their names), from their package.xml; read once, on first use. */
-  private toolkitObjects: Promise<Map<string, string | undefined>> | undefined;
-
-  /** The object `id` of a packed toolkit, when one holds it. Only the toolkits' package.xml is read. */
-  async toolkitObject(id: string): Promise<{ name?: string } | undefined> {
-    this.toolkitObjects ??= this.file.toolkitPackages().then(
-      (packages) => new Map(packages.flatMap((p) => p.objects.map((o) => [o.id, o.name] as const))),
-      () => new Map(),
-    );
-    const objects = await this.toolkitObjects;
-    if (!objects.has(id)) return undefined;
-    const name = objects.get(id);
-    return name !== undefined ? { name } : {};
   }
 
   /** Every service whose internals were read so far. */
@@ -188,11 +209,23 @@ export class TwxConversion {
     }
   }
 
+  /** True when a warning about this toolkit (its entry) was shown already. */
+  hasToolkitWarning(entry: string): boolean {
+    return this.warnedToolkits.has(entry);
+  }
+
   /** Turns the new coach view and toolkit issues of the resolver into warnings. */
   private takeResolverIssues(): void {
     const issues = this.file.resolver.issues;
     for (; this.seenIssues < issues.length; this.seenIssues++) {
-      const text = controlTypeWarning(issues[this.seenIssues]);
+      const issue = issues[this.seenIssues];
+      const toolkit = toolkitWarning(issue);
+      if (toolkit) {
+        // One warning per toolkit, whichever read found the problem.
+        if (this.warnedToolkits.has(toolkit.entry)) continue;
+        this.warnedToolkits.add(toolkit.entry);
+      }
+      const text = controlTypeWarning(issue);
       if (text) this.warn(text);
     }
   }

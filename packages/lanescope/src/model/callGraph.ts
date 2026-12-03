@@ -10,8 +10,11 @@
 // service without a diagram has no outgoing edges). A call to something
 // the package does not hold is not an edge: it is kept as a MissingCall of
 // the caller (a toolkit's service, or a reference that resolves to nothing).
+// With the `toolkits` option, each one is located (CalleeDiagramSource.locate):
+// a packed toolkit's object carries its location, keyed "<entry>#<id>", and
+// the graph lists the app's calls of each toolkit object (toolkitCallers).
 
-import type { CalleeDiagramSource, Process, ProcessPackage, ServiceEntry } from './model';
+import type { CalleeDiagramSource, CallTarget, Process, ProcessPackage, ServiceEntry } from './model';
 import { subProcessLevels } from './subProcess';
 
 /** A node of the graph. */
@@ -56,8 +59,10 @@ export interface MissingCall {
     ref: string;
     /** Name of the target, when the file names it. */
     name?: string;
-    /** The reference names an object of a toolkit (it carries a toolkit prefix). */
+    /** The reference names an object of a toolkit: a packed toolkit holds it, or it carries a toolkit prefix. */
     toolkit: boolean;
+    /** Where it is, when it was located (option `toolkits`): a packed toolkit's object, or an object of the export without a diagram. */
+    location?: CallTarget;
   };
 }
 
@@ -79,6 +84,8 @@ export class CallGraph {
   private readonly out = new Map<string, CallSite[]>();
   private readonly in = new Map<string, CallSite[]>();
   private readonly all = new Map<string, OutgoingCall[]>();
+  /** The calls of each packed toolkit's object (by its key), from the nodes of the graph. */
+  private readonly toolkitIn = new Map<string, MissingCall[]>();
 
   /** `sites` in diagram order; a site to a node the graph does not have is dropped. */
   constructor(nodes: CallGraphNode[], sites: OutgoingCall[]) {
@@ -87,6 +94,8 @@ export class CallGraph {
       if (!this.byKey.has(refKey(s.from))) continue;
       if (isMissingCall(s)) {
         push(this.all, refKey(s.from), s);
+        const key = s.missing.location?.toolkit ? s.missing.location.key : undefined;
+        if (key !== undefined) push(this.toolkitIn, key, s);
         continue;
       }
       if (!this.byKey.has(refKey(s.to))) continue;
@@ -119,6 +128,17 @@ export class CallGraph {
   callers(ref: CallNodeRef): CallSite[] {
     const sites = this.in.get(refKey(ref)) ?? [];
     return [...sites.filter((s) => s.from.kind === 'process'), ...sites.filter((s) => s.from.kind === 'service')];
+  }
+
+  /** The calls of a packed toolkit's object (its key) from the nodes of the graph: processes' activities first, then services' steps. */
+  toolkitCallers(key: string): MissingCall[] {
+    const sites = this.toolkitIn.get(key) ?? [];
+    return [...sites.filter((s) => s.from.kind === 'process'), ...sites.filter((s) => s.from.kind === 'service')];
+  }
+
+  /** The packed toolkits' objects the nodes call, each once, in the order of their first call. */
+  toolkitTargets(): CallTarget[] {
+    return [...this.toolkitIn.values()].map((sites) => sites[0].missing.location!);
   }
 
   /** Nodes nothing calls. */
@@ -200,8 +220,8 @@ export async function readServiceDiagrams(pkg: ProcessPackage): Promise<ServiceD
 
 export interface CallGraphOptions {
   /**
-   * Tell a call of a packed toolkit's object from one that resolves to
-   * nothing (MissingCall.missing.toolkit), by the toolkits' package.xml.
+   * Locate every call the package does not hold (MissingCall.missing.location):
+   * in a packed toolkit, by the toolkits' index (never their objects).
    * Without it, only a reference with a toolkit prefix counts as a toolkit's.
    */
   toolkits?: boolean;
@@ -220,7 +240,9 @@ export async function buildCallGraph(pkg: ProcessPackage, services?: ServiceDiag
   ];
   const resolve = callTarget(pkg, source, new Set(diagrams.map((s) => s.entry.id)));
   const sites: OutgoingCall[] = [];
-  const toolkitObject = options.toolkits ? source?.toolkitObject?.bind(source) : undefined;
+  const locate = options.toolkits ? source?.locate?.bind(source) : undefined;
+  // An export that packs its toolkits: what none of them holds is not found, prefix or not.
+  const packsToolkits = locate !== undefined && (source?.toolkits?.().length ?? 0) > 0;
   const add = async (from: CallNodeRef, diagram: Process) => {
     for (const n of diagram.nodes) {
       const called = n.calledElement;
@@ -231,9 +253,10 @@ export async function buildCallGraph(pkg: ProcessPackage, services?: ServiceDiag
         sites.push({ ...site, to });
         continue;
       }
-      const inToolkit = isToolkitRef(called.id) ? {} : await toolkitObject?.(called.id);
-      const name = called.name ?? inToolkit?.name;
-      sites.push({ ...site, missing: { ref: called.id, ...(name ? { name } : {}), toolkit: inToolkit !== undefined } });
+      const location = await locate?.(called.id);
+      const name = called.name ?? location?.name;
+      const toolkit = location?.toolkit !== undefined || (location === undefined && !packsToolkits && isToolkitRef(called.id));
+      sites.push({ ...site, missing: { ref: called.id, ...(name ? { name } : {}), toolkit, ...(location ? { location } : {}) } });
     }
   };
   for (const p of pkg.processes) await add({ kind: 'process', id: p.id }, p);

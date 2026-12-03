@@ -165,6 +165,12 @@ export interface NodeDetails {
   containsNodes?: number;
   /** A call that does not open as a diagram, and why: "Not in this export", "External service". */
   openUnavailable?: string;
+  /** A call of a packed toolkit's object: the toolkit, e.g. "Common Utilities (CU), snapshot 1.0". */
+  toolkit?: string;
+  /** The toolkit object is declared in the toolkit's package.xml but its file is not packed in the export. */
+  declaredOnly?: true;
+  /** openCallee opens a process (BPD) of a packed toolkit. */
+  openToolkitProcess?: true;
   /** REST steps of a service: the external service and its operation. */
   rest?: { service: string; operation?: string };
   /** Coaches of a client-side human service: the controls. */
@@ -230,8 +236,10 @@ export interface ProcessSummary {
   exporter?: string;
   /** TWX: the process app and snapshot, e.g. "order-delivery-process / Initial Import 2". */
   app?: string;
-  /** TWX: toolkit dependencies; packed toolkits are not read. */
+  /** TWX: toolkit dependencies, and how many toolkits the export packs. */
   toolkits?: string[];
+  /** TWX: the diagram is a packed toolkit's: "Common Utilities (CU), snapshot 1.0". */
+  toolkit?: string;
   variables?: VariableDetails[];
   inputs?: ParameterDetails[];
   outputs?: ParameterDetails[];
@@ -244,6 +252,8 @@ export interface LevelSummary {
   name: string;
   /** e.g. "Process", "Service flow". */
   kind: string;
+  /** A level of a packed toolkit: the toolkit's acronym (else its name), shown as a badge. */
+  toolkit?: string;
 }
 
 /** A process of the package the user can switch to. */
@@ -316,6 +326,8 @@ export interface RenderMessage {
   note?: string;
   /** Details of every drawn element, keyed by diagram element id. */
   elements: Record<string, ElementDetails>;
+  /** TWX: how many toolkits the export packs (the search offers Include toolkits then). */
+  packedToolkits?: number;
   /** The inside of each service a drawn activity calls, keyed by NodeDetails.callee; one entry per service. */
   callees: Record<string, CalleeDetails>;
   dataTypes: DataType[];
@@ -479,6 +491,8 @@ export interface SearchMessage {
   requestId: number;
   query: string;
   scope: SearchScope;
+  /** Also search the BPDs and services of the packed toolkits (Include toolkits); off when left out. */
+  includeToolkits?: boolean;
 }
 
 /**
@@ -651,14 +665,15 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
   }
   if (
     msg.type === 'search' &&
-    onlyKeys(msg, ['type', 'requestId', 'query', 'scope']) &&
+    onlyKeys(msg, ['type', 'requestId', 'query', 'scope', 'includeToolkits']) &&
     Number.isSafeInteger(msg.requestId) &&
     (msg.requestId as number) >= 0 &&
     typeof msg.query === 'string' &&
     msg.query.length <= MAX_QUERY_LENGTH &&
-    (msg.scope === 'file' || msg.scope === 'shown')
+    (msg.scope === 'file' || msg.scope === 'shown') &&
+    (msg.includeToolkits === undefined || typeof msg.includeToolkits === 'boolean')
   ) {
-    return { type: 'search', requestId: msg.requestId as number, query: msg.query, scope: msg.scope };
+    return { type: 'search', requestId: msg.requestId as number, query: msg.query, scope: msg.scope, ...(msg.includeToolkits === true ? { includeToolkits: true } : {}) };
   }
   if (
     msg.type === 'rawSearch' &&

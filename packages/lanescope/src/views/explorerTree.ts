@@ -149,7 +149,7 @@ export class ExplorerTrees implements vscode.Disposable {
     // Another file or mode meanwhile: the newer call builds its own.
     if (this.shown?.state?.pkg !== pkg) return undefined;
     if (this.calls?.mode !== this.callsMode || this.callsPackage !== pkg) {
-      this.calls = new CallsTree({ graph: built, mode: this.callsMode });
+      this.calls = new CallsTree({ graph: built, mode: this.callsMode, ...(pkg.calleeDiagrams ? { source: pkg.calleeDiagrams } : {}) });
       this.callsPackage = pkg;
     }
     return this.calls;

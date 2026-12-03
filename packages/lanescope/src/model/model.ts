@@ -26,7 +26,7 @@ export interface TwxSource {
   snapshot?: string;
   /** Toolkit dependencies from package.xml, e.g. "System Data 8.6.0.0". */
   toolkits: string[];
-  /** Number of toolkits packed in the export (toolkits/*.zip); they are not read. */
+  /** Number of toolkits packed in the export (toolkits/*.zip); read on demand (CalleeDiagramSource.toolkits). */
   packedToolkits: number;
 }
 
@@ -56,16 +56,83 @@ export interface CalleeDiagramSource {
   /** The service id a reference stands for (a calledElement id), as list() and read() take it. */
   key(ref: string): string;
   /**
-   * The object a reference names in a toolkit packed in the export (its
-   * name, when package.xml gives one); undefined when no packed toolkit
-   * holds it. Reads the toolkits' package.xml once, never their objects.
+   * Where a call's reference points, seen from the level `from` (a level
+   * key; undefined or an app id: the export): an object of the export or of
+   * a packed toolkit; undefined when nothing holds it. Reads the index of
+   * the toolkits it looks in, never their objects. A reference with the
+   * prefix of a toolkit dependency never names an object of the export.
    */
-  toolkitObject?(ref: string): Promise<{ name?: string } | undefined>;
+  locate?(ref: string, from?: string): Promise<CallTarget | undefined>;
+  /** The toolkits packed in the export, listed without reading them; empty when it packs none. */
+  toolkits?(): ToolkitRef[];
+  /** A packed toolkit with its name and acronym from its own package.xml (its index is read). */
+  toolkitInfo?(entry: string): Promise<ToolkitRef | undefined>;
+  /** The BPDs and services of a packed toolkit (the toolkit is opened); undefined when it cannot be read. */
+  toolkitContents?(entry: string): Promise<ToolkitContents | undefined>;
+  /** Problems with the packed toolkits found so far (unreadable, nested toolkits), each once per toolkit. */
+  toolkitWarnings?(): string[];
+}
+
+/**
+ * A toolkit packed in the export. Its objects are keyed "<entry>#<id>"
+ * (toolkitKey) wherever a level, a node of the call graph or a search
+ * object needs a key; the export's own objects keep their plain ids.
+ */
+export interface ToolkitRef {
+  /** Entry name in the export, e.g. "toolkits/2064.….zip". */
+  entry: string;
+  /** Toolkit name (package.xml), else the entry's file name. */
+  name: string;
+  /** Acronym, e.g. "CU". */
+  shortName?: string;
+  /** Snapshot name, e.g. "8.6.0.0". */
+  snapshot?: string;
+}
+
+/** What a reference of a call points to (CalleeDiagramSource.locate). */
+export interface CallTarget {
+  /** Level key: the object id for the export's own objects, "<entry>#<id>" for a toolkit's. */
+  key: string;
+  /** Object id, e.g. "1.…" or "25.…". */
+  id: string;
+  name?: string;
+  /** "service", "bpd", ... (twx-kit's object kind). */
+  objectKind: string;
+  /** False when the toolkit's package.xml declares the object but the export does not pack its file. */
+  inArchive: boolean;
+  /** The packed toolkit that holds it; undefined for an object of the export. */
+  toolkit?: ToolkitRef;
+}
+
+/** The BPDs and services of a packed toolkit, keyed "<entry>#<id>". */
+export interface ToolkitContents {
+  toolkit: ToolkitRef;
+  processes: ServiceEntry[];
+  services: ServiceEntry[];
+}
+
+/** Separates a toolkit's entry from an object id in a level key. */
+export const TOOLKIT_KEY_SEPARATOR = '#';
+
+/** The level key of an object of a packed toolkit. */
+export function toolkitKey(entry: string, id: string): string {
+  return `${entry}${TOOLKIT_KEY_SEPARATOR}${id}`;
+}
+
+/** A level key split into the toolkit entry (undefined: the export) and the object id. */
+export function parseLevelKey(key: string): { entry?: string; id: string } {
+  const at = key.lastIndexOf(TOOLKIT_KEY_SEPARATOR);
+  return at > 0 && key.startsWith('toolkits/') ? { entry: key.slice(0, at), id: key.slice(at + 1) } : { id: key };
+}
+
+/** "Name (ACR)", or the name alone. */
+export function toolkitLabel(t: Pick<ToolkitRef, 'name' | 'shortName'>): string {
+  return t.shortName && t.shortName !== t.name ? `${t.name} (${t.shortName})` : t.name;
 }
 
 /** A service of an export, as CalleeDiagramSource.list() gives it. */
 export interface ServiceEntry {
-  /** Object id, e.g. "1.bebd697e-…". */
+  /** Object id, e.g. "1.bebd697e-…"; a toolkit's: its level key ("<entry>#1.…"). */
   id: string;
   name: string;
   /** Readable kind, e.g. "Service flow", "Client-side human service", "External service". */
@@ -97,6 +164,8 @@ export interface Process {
   source?: ProcessOrigin;
   /** Set on the diagram of a sub-process opened as a level of its own (./subProcess). */
   subProcess?: SubProcessLevel;
+  /** TWX: the packed toolkit the diagram was read from; undefined for the export's own. */
+  toolkit?: ToolkitRef;
 }
 
 /** What a sub-process diagram was derived from. */

@@ -4,7 +4,9 @@
 // Deletes local/f5/ at the repository root and creates it again, then writes
 // into it and lists every file:
 // - the .zip, .bpmn and .md files of this package's test/fixtures/synthetic/bob/;
-// - synthetic.twx, the synthetic export of twx-kit/testing;
+// - synthetic.twx, the synthetic export of twx-kit/testing, and
+//   synthetic-toolkits.twx, the same with two packed toolkits (its
+//   `toolkits` option);
 // - the .twx files under local/fixtures/ (sub-folders too, at the same
 //   relative path), when there are any.
 // It writes nowhere else: the target must resolve to exactly that folder
@@ -25,6 +27,7 @@ const PACKAGE = realpathSync(path.join(path.dirname(fileURLToPath(import.meta.ur
 const SOURCE = path.join(PACKAGE, 'test', 'fixtures', 'synthetic', 'bob');
 const EXTENSIONS = new Set(['.zip', '.bpmn', '.md']);
 const SYNTHETIC_TWX = 'synthetic.twx';
+const SYNTHETIC_TOOLKITS_TWX = 'synthetic-toolkits.twx';
 
 function fail(message) {
   console.error(`f5:prepare: ${message}`);
@@ -71,8 +74,8 @@ for (const entry of readdirSync(SOURCE, { withFileTypes: true })) {
   copied.push(entry.name);
 }
 
-/** The synthetic export of twx-kit/testing, built in memory. */
-async function syntheticTwxBytes() {
+/** The synthetic export of twx-kit/testing, built in memory (with `options`). */
+async function syntheticTwxBytes(options = {}) {
   const { outputFiles } = await esbuild.build({
     stdin: { contents: "export { syntheticTwxBytes } from 'twx-kit/testing';", resolveDir: PACKAGE, loader: 'js' },
     bundle: true,
@@ -83,10 +86,12 @@ async function syntheticTwxBytes() {
   });
   const module = { exports: {} };
   new Function('module', 'exports', 'require', outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
-  return module.exports.syntheticTwxBytes();
+  return module.exports.syntheticTwxBytes(options);
 }
 writeFileSync(path.join(TARGET, SYNTHETIC_TWX), await syntheticTwxBytes());
 copied.push(SYNTHETIC_TWX);
+writeFileSync(path.join(TARGET, SYNTHETIC_TOOLKITS_TWX), await syntheticTwxBytes({ toolkits: true }));
+copied.push(SYNTHETIC_TOOLKITS_TWX);
 
 /** The .twx files under `dir` (relative to local/fixtures/), without following a symbolic link. */
 function localTwx(dir) {

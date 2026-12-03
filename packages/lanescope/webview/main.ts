@@ -49,6 +49,8 @@ interface PersistedState {
   /** Raw XML: Match case and Whole word. */
   rawMatchCase?: boolean;
   rawWholeWord?: boolean;
+  /** Search: also the packed toolkits. */
+  includeToolkits?: boolean;
 }
 
 interface Viewbox {
@@ -261,12 +263,19 @@ const panel = new SidePanel(
       runSearch(false);
     },
     openRaw: (path, hit) => vscode.postMessage({ type: 'openRawEntry', path, line: hit.line, column: hit.column, length: hit.length }),
+    includeToolkitsChanged: (on) => {
+      state.includeToolkits = on;
+      vscode.setState(state);
+      runSearch(false);
+      if (on) panel.showIndexingToolkits();
+    },
   },
   // A hidden webview is rebuilt when its editor tab is shown again: start on
   // the tab it had (the state is per editor tab), else on Details.
   isTabId(state.tab) && (state.tab !== 'search' || searchInput.value.trim() !== '') ? state.tab : 'details',
   isSearchView(state.searchScope) ? state.searchScope : 'file',
   { matchCase: state.rawMatchCase === true, wholeWord: state.rawWholeWord === true },
+  state.includeToolkits === true,
 );
 
 const root = document.getElementById('root')!;
@@ -705,7 +714,8 @@ function runSearch(typed: boolean): void {
     const { matchCase, wholeWord } = panel.rawOptions;
     vscode.postMessage({ type: 'rawSearch', requestId: ++searchRequest, query: query.slice(0, 500), matchCase, wholeWord });
   } else {
-    vscode.postMessage({ type: 'search', requestId: ++searchRequest, query: query.slice(0, 500), scope });
+    const includeToolkits = panel.includeToolkits && (current.packedToolkits ?? 0) > 0;
+    vscode.postMessage({ type: 'search', requestId: ++searchRequest, query: query.slice(0, 500), scope, ...(includeToolkits ? { includeToolkits: true } : {}) });
   }
 }
 
@@ -916,14 +926,16 @@ function showCrumbs(msg: RenderMessage): void {
   msg.path.forEach((level, index) => {
     const last = index === msg.path.length - 1;
     const tooltip = `${level.kind}: ${level.name}`;
-    const text = serviceRoot && index === 0 ? `Service: ${level.name}` : level.name;
+    const text = serviceRoot && index === 0 ? `${level.kind === 'Process' ? 'Process' : 'Service'}: ${level.name}` : level.name;
+    // A level of a packed toolkit carries the toolkit's acronym.
+    const badge = level.toolkit !== undefined ? h('span', { class: 'toolkit-badge', title: `In toolkit ${level.toolkit}` }, level.toolkit) : null;
     if (last) {
-      crumbList.append(h('li', { 'aria-current': 'page', title: tooltip }, text));
+      crumbList.append(h('li', { 'aria-current': 'page', title: tooltip }, badge, text));
       return;
     }
     const link = h('button', { class: 'link', type: 'button', title: `Back to ${tooltip}` }, text);
     link.addEventListener('click', () => goToLevel(index));
-    crumbList.append(h('li', {}, link));
+    crumbList.append(h('li', {}, badge, link));
   });
   crumbNote.textContent = msg.note ?? '';
   crumbNote.hidden = !msg.note;

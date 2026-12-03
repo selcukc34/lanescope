@@ -19,6 +19,8 @@ export interface SearchObject {
   calledBy?: SearchCaller[];
   /** Services: true when it opens as a diagram. */
   openable?: boolean;
+  /** An object of a packed toolkit: the toolkit's acronym (else its name), shown as a badge. Its id is its level key "<entry>#<id>". */
+  toolkit?: string;
   /** Where the object's diagram is drawn; undefined for a service without a diagram and a business object. */
   level?: SearchLevel;
   /**
@@ -53,6 +55,8 @@ export interface SearchCaller {
   levels: string[];
   /** Where it is drawn when the viewer goes to it. */
   level: SearchLevel;
+  /** A caller inside a packed toolkit: the toolkit's acronym (else its name). */
+  toolkit?: string;
 }
 
 /** What a result selects, inside its object. */
@@ -100,8 +104,10 @@ export interface SearchIndex {
   fields: SearchField[];
   /** Script texts left out because lanescope.showScripts is off (0 when it is on). */
   scriptsOmitted: number;
-  /** The file packs toolkits, which are not searched. */
+  /** The file packs toolkits, which are not searched (Include toolkits is off). */
   toolkitsNotSearched: boolean;
+  /** The packed toolkits are indexed too (after the export's objects). */
+  toolkitsSearched?: true;
 }
 
 /** One occurrence of the query, with up to SNIPPET_CONTEXT characters around it. */
@@ -296,5 +302,8 @@ export function matchesSummary(result: Pick<SearchResult, 'shown' | 'objects'>):
 /** The note above the results while lanescope.showScripts keeps scripts out of the index. */
 export const SCRIPTS_NOT_SEARCHED = 'Scripts were not searched because lanescope.showScripts is off.';
 
-/** The note below the results when the file packs toolkits. */
-export const TOOLKITS_NOT_SEARCHED = 'Toolkits are not searched (toolkit contents cannot be opened in Lanescope yet).';
+/** The note below the results when the file packs toolkits and Include toolkits is off. */
+export const TOOLKITS_NOT_SEARCHED = 'Toolkits are not searched. Turn on Include toolkits to search them.';
+
+/** Shown while the first search with Include toolkits builds the index of the toolkits. */
+export const INDEXING_TOOLKITS = 'Indexing toolkits…';

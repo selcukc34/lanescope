@@ -3,10 +3,13 @@
 //
 // Contents: the open file, then its processes (each with its activities,
 // events and gateways in diagram order, the inside of a sub-process below
-// it), its services (each with the steps of its diagram) and its business
-// objects. Calls: who calls whom (src/model/callGraph), from the processes
-// nothing calls down, or, in "Called by" mode, from every process and
-// service up to what calls it.
+// it), its services (each with the steps of its diagram), its business
+// objects and, last, its packed toolkits (each with its processes and
+// services; a toolkit is opened only when its item is). Calls: who calls
+// whom (src/model/callGraph), from the processes nothing calls down, or, in
+// "Called by" mode, from every process and service (and every toolkit
+// object the file calls) up to what calls it. A call of a toolkit object
+// opens to what that object calls (only its toolkit is opened).
 //
 // Items are made when their parent is opened, from the package the viewer
 // already read: nothing is read again (a service's diagram comes from the
@@ -17,8 +20,9 @@
 import type { DiffMark } from '../diff/diff';
 import { isMissingCall, refKey, type CallGraph, type CallGraphNode, type CallNodeRef, type OutgoingCall } from '../model/callGraph';
 import { KIND_LABELS, loopShortText, loopTypeText } from '../model/labels';
-import type { FlowNode, FlowNodeKind, Process, ProcessPackage, ServiceEntry } from '../model/model';
-import { subProcessLevelId } from '../model/subProcess';
+import type { CalleeDiagramSource, CallTarget, FlowNode, FlowNodeKind, Process, ProcessPackage, ServiceEntry } from '../model/model';
+import { toolkitLabel } from '../model/model';
+import { subProcessLevelId, subProcessLevels } from '../model/subProcess';
 import { MAX_PATH_DEPTH } from './navigation';
 import type { RevealTarget } from './protocol';
 
@@ -109,6 +113,9 @@ type Owner = { kind: 'process'; id: string } | { kind: 'service'; id: string };
 type Source =
   | { kind: 'root' }
   | { kind: 'group'; group: 'processes' | 'services' | 'types' }
+  | { kind: 'toolkits' }
+  | { kind: 'toolkit'; entry: string }
+  | { kind: 'toolkitGroup'; entry: string; group: 'processes' | 'services' }
   | { kind: 'diagram'; owner: Owner }
   | { kind: 'subProcess'; owner: Owner; nodeId: string }
   | { kind: 'leaf' };
@@ -157,6 +164,9 @@ export class ContentsTree {
     const source = entry.source;
     if (source.kind === 'root') return this.groups(item.id);
     if (source.kind === 'group') return this.groupChildren(item.id, source.group);
+    if (source.kind === 'toolkits') return this.toolkitItems(item.id);
+    if (source.kind === 'toolkit') return this.toolkitGroups(item.id, source.entry);
+    if (source.kind === 'toolkitGroup') return this.toolkitObjects(item.id, source.entry, source.group);
     if (source.kind === 'diagram') return this.nodeItems(item.id, source.owner, undefined);
     if (source.kind === 'subProcess') return this.nodeItems(item.id, source.owner, source.nodeId);
     return [];
@@ -216,7 +226,7 @@ export class ContentsTree {
       ['services', 'Services', this.services.length],
       ['types', 'Business objects', pkg.dataTypes.length],
     ];
-    return groups
+    const items = groups
       .filter(([, , count]) => count > 0)
       .map(([group, label, count]) =>
         this.add(
@@ -225,6 +235,87 @@ export class ContentsTree {
           { kind: 'group', group },
         ),
       );
+    const toolkits = pkg.calleeDiagrams?.toolkits?.() ?? [];
+    if (toolkits.length > 0) {
+      items.push(
+        this.add(
+          { id: `${CONTENTS}/toolkits`, label: 'Toolkits', description: String(toolkits.length), icon: 'group', expandable: true, tooltip: 'Toolkits packed in the export, opened when their item is' },
+          parent,
+          { kind: 'toolkits' },
+        ),
+      );
+    }
+    return items;
+  }
+
+  /** The packed toolkits: name and acronym, the snapshot as description. Reads each toolkit's index (its package.xml), not its objects. */
+  private async toolkitItems(parent: string): Promise<TreeItemData[]> {
+    const source = this.input.pkg.calleeDiagrams;
+    const out: TreeItemData[] = [];
+    for (const t of source?.toolkits?.() ?? []) {
+      const info = (await source?.toolkitInfo?.(t.entry)) ?? t;
+      const label = toolkitLabel(info);
+      out.push(
+        this.add(
+          {
+            id: `${CONTENTS}/tk/${t.entry}`,
+            label,
+            ...(info.snapshot ? { description: info.snapshot } : {}),
+            icon: 'toolkit',
+            expandable: true,
+            tooltip: `Toolkit: ${label}${info.snapshot ? `, snapshot ${info.snapshot}` : ''}`,
+          },
+          parent,
+          { kind: 'toolkit', entry: t.entry },
+        ),
+      );
+    }
+    return out;
+  }
+
+  /** A toolkit's Processes and Services; the toolkit is opened now. */
+  private async toolkitGroups(parent: string, entry: string): Promise<TreeItemData[]> {
+    const contents = await this.input.pkg.calleeDiagrams?.toolkitContents?.(entry);
+    if (!contents) {
+      return [this.add({ id: `${parent}/unreadable`, label: 'Cannot be read', icon: 'notFound', expandable: false, tooltip: 'The toolkit could not be read; see the Warnings tab' }, parent, { kind: 'leaf' })];
+    }
+    const groups: Array<['processes' | 'services', string, number]> = [
+      ['processes', 'Processes', contents.processes.length],
+      ['services', 'Services', contents.services.length],
+    ];
+    const items = groups
+      .filter(([, , count]) => count > 0)
+      .map(([group, label, count]) =>
+        this.add({ id: `${parent}/${group}`, label, description: String(count), icon: 'group', expandable: true }, parent, { kind: 'toolkitGroup', entry, group }),
+      );
+    if (items.length > 0) return items;
+    return [this.add({ id: `${parent}/empty`, label: 'No processes or services', icon: 'more', expandable: false, tooltip: 'The export packs no process or service file of this toolkit' }, parent, { kind: 'leaf' })];
+  }
+
+  /** The processes or services of a toolkit: each opens as a diagram of its own (a level keyed "<entry>#<id>"), with its nodes below. */
+  private async toolkitObjects(parent: string, entry: string, group: 'processes' | 'services'): Promise<TreeItemData[]> {
+    const source = this.input.pkg.calleeDiagrams;
+    const contents = await source?.toolkitContents?.(entry);
+    if (!source || !contents) return [];
+    const short = contents.toolkit.shortName ?? contents.toolkit.name;
+    return contents[group].map((s) => {
+      const owner: Owner = { kind: 'service', id: s.id };
+      const openability = source.openability(s.id);
+      const openable = openability.openable;
+      return this.add(
+        {
+          id: ownerItemId(owner),
+          label: s.name,
+          description: group === 'services' ? s.kind : undefined,
+          icon: group === 'processes' ? 'process' : 'service',
+          expandable: openable,
+          tooltip: `${s.kind}: ${s.name} (toolkit ${short})${openability.openable ? '' : ` (${openability.reason})`}`,
+          ...(openable ? { target: { kind: 'level' as const, serviceId: s.id, levelId: s.id, below: [] } } : {}),
+        },
+        parent,
+        { kind: 'diagram', owner },
+      );
+    });
   }
 
   private groupChildren(parent: string, group: 'processes' | 'services' | 'types'): TreeItemData[] {
@@ -466,15 +557,19 @@ export type CallsMode = 'calls' | 'calledBy';
 export interface CallsInput {
   graph: CallGraph;
   mode: CallsMode;
+  /** The package's source: a call of a toolkit object opens to what it calls. */
+  source?: CalleeDiagramSource;
 }
 
 interface CallsEntry {
   item: TreeItemData;
-  /** The graph nodes from the root down to this item (refKeys); empty for a group or a leaf. */
+  /** The graph nodes from the root down to this item (refKeys, toolkit objects by their key); empty for a group or a leaf. */
   path: string[];
   ref?: CallNodeRef;
   /** The "Not called" group: its children are given. */
   group?: TreeItemData[];
+  /** A packed toolkit's object: what it calls ("calls"), or who in the file calls it ("calledBy" roots). */
+  toolkit?: CallTarget;
 }
 
 const NOT_CALLED_ID = 'calls/notCalled';
@@ -490,7 +585,10 @@ export class CallsTree {
 
   roots(): TreeItemData[] {
     const { graph, mode } = this.input;
-    if (mode === 'calledBy') return graph.nodes().map((n) => this.nodeItem(n, [], undefined));
+    if (mode === 'calledBy') {
+      // Every node of the file, then every toolkit object it calls.
+      return [...graph.nodes().map((n) => this.nodeItem(n, [], undefined)), ...graph.toolkitTargets().map((t) => this.toolkitRoot(t))];
+    }
     const { processes, services } = callRoots(graph);
     const roots = processes.map((n) => this.nodeItem(n, [], undefined));
     if (services.length > 0) {
@@ -508,18 +606,27 @@ export class CallsTree {
     return roots;
   }
 
-  children(item: TreeItemData): TreeItemData[] {
+  async children(item: TreeItemData): Promise<TreeItemData[]> {
     const entry = this.entries.get(item.id);
     if (!entry) return [];
     if (entry.group) return entry.group;
-    const ref = entry.ref;
-    if (!ref) return [];
     const { graph, mode } = this.input;
-    if (entry.path.length >= MAX_PATH_DEPTH) {
+    if ((entry.ref || entry.toolkit) && entry.path.length >= MAX_PATH_DEPTH) {
       const more: TreeItemData = { id: `${item.id}|…`, label: '…', tooltip: `Calls deeper than ${MAX_PATH_DEPTH} levels are not listed`, icon: 'more', expandable: false };
       this.entries.set(more.id, { item: more, path: [] });
       return [more];
     }
+    if (entry.toolkit) {
+      if (mode === 'calledBy') {
+        return graph.toolkitCallers(entry.toolkit.key).map((site) => {
+          const via = `via ${site.name}`;
+          return this.nodeItem(graph.node(site.from)!, entry.path, { call: site, via, target: siteTarget(graph, site) }, item.id);
+        });
+      }
+      return this.toolkitCalls(item.id, entry.path, entry.toolkit);
+    }
+    const ref = entry.ref;
+    if (!ref) return [];
     if (mode === 'calledBy') {
       return graph.callers(ref).map((site) => this.siteItem(item.id, entry.path, site, site.from));
     }
@@ -531,13 +638,15 @@ export class CallsTree {
     const via = `via ${call.name}`;
     const target = siteTarget(this.input.graph, call);
     if (isMissingCall(call)) {
-      const tag = call.missing.toolkit ? '(toolkit)' : '(not found)';
+      const location = call.missing.location;
+      if (location?.toolkit) return this.toolkitItem(`${parentId}|${call.nodeId}>${call.missing.ref}`, path, location, via, target, call.missing.name);
+      const tag = call.missing.toolkit ? '(toolkit)' : location ? '(no diagram)' : '(not found)';
       const label = call.missing.name ?? localRef(call.missing.ref);
       const item: TreeItemData = {
         id: `${parentId}|${call.nodeId}>${call.missing.ref}`,
         label,
         description: `${tag} ${via}`,
-        tooltip: call.missing.toolkit ? `${label}: in a toolkit (toolkit contents are not opened)` : `${label}: not in this file`,
+        tooltip: call.missing.toolkit ? `${label}: in a toolkit that the export does not pack` : location ? `${label}: in this file, without a diagram` : `${label}: not in this file`,
         icon: call.missing.toolkit ? 'toolkit' : 'notFound',
         expandable: false,
         ...(target ? { target } : {}),
@@ -561,6 +670,75 @@ export class CallsTree {
       return item;
     }
     return this.nodeItem(node, path, { call, via, target }, parentId);
+  }
+
+  /**
+   * A call of a packed toolkit's object: "(toolkit X)", expandable to what the
+   * object calls; "(declared only)" when its file is not packed; "(cycle)"
+   * when it is already in this chain of calls.
+   */
+  private toolkitItem(id: string, path: string[], location: CallTarget, via: string, target: RevealTarget | undefined, name?: string): TreeItemData {
+    const toolkit = location.toolkit!;
+    const short = toolkit.shortName ?? toolkit.name;
+    const label = name ?? location.name ?? location.id;
+    const cycle = path.includes(location.key);
+    const tag = !location.inArchive ? `(declared only, toolkit ${short})` : cycle ? `(cycle, toolkit ${short})` : `(toolkit ${short})`;
+    const item: TreeItemData = {
+      id,
+      label,
+      description: `${tag} ${via}`,
+      tooltip: !location.inArchive
+        ? `${label}: declared in toolkit ${toolkitLabel(toolkit)} but not packed in this export`
+        : `${label}: in toolkit ${toolkitLabel(toolkit)}${toolkit.snapshot ? `, snapshot ${toolkit.snapshot}` : ''}`,
+      icon: cycle ? 'cycle' : 'toolkit',
+      expandable: location.inArchive && !cycle && this.input.source !== undefined,
+      ...(target ? { target } : {}),
+    };
+    this.entries.set(id, { item, path: [...path, location.key], ...(location.inArchive && !cycle ? { toolkit: location } : {}) });
+    return item;
+  }
+
+  /** "Called by" mode: a toolkit object the file calls, as a root whose children are its callers in the file. */
+  private toolkitRoot(location: CallTarget): TreeItemData {
+    const { graph } = this.input;
+    const toolkit = location.toolkit!;
+    const label = location.name ?? location.id;
+    const id = `calls/calledBy/toolkit/${location.key}`;
+    const item: TreeItemData = {
+      id,
+      label,
+      description: `(toolkit ${toolkit.shortName ?? toolkit.name})`,
+      tooltip: `${label}: in toolkit ${toolkitLabel(toolkit)}`,
+      icon: 'toolkit',
+      expandable: graph.toolkitCallers(location.key).length > 0,
+    };
+    this.entries.set(id, { item, path: [location.key], toolkit: location });
+    return item;
+  }
+
+  /** What a toolkit object calls: read now (only its toolkit is opened), each call located from inside that toolkit. */
+  private async toolkitCalls(parentId: string, path: string[], location: CallTarget): Promise<TreeItemData[]> {
+    const source = this.input.source;
+    const diagram = source ? await source.read(location.key) : undefined;
+    if (!source || !diagram) return [];
+    const out: TreeItemData[] = [];
+    const target = (nodeId: string): RevealTarget => ({ kind: 'level', serviceId: location.key, levelId: location.key, below: subProcessLevelsOf(diagram.process, nodeId), nodeId });
+    for (const n of diagram.process.nodes) {
+      const ref = n.calledElement?.id;
+      if (ref === undefined) continue;
+      const via = `via ${n.name || n.id}`;
+      const found = await source.locate?.(ref, location.key);
+      const id = `${parentId}|${n.id}>${ref}`;
+      if (found?.toolkit) {
+        out.push(this.toolkitItem(id, path, found, via, target(n.id), n.calledElement?.name));
+        continue;
+      }
+      const label = n.calledElement?.name ?? localRef(ref);
+      const item: TreeItemData = { id, label, description: `(not found) ${via}`, tooltip: `${label}: not in this file`, icon: 'notFound', expandable: false, target: target(n.id) };
+      this.entries.set(id, { item, path: [] });
+      out.push(item);
+    }
+    return out;
   }
 
   private nodeItem(
@@ -640,6 +818,12 @@ function siteTarget(graph: CallGraph, call: OutgoingCall): RevealTarget | undefi
     below: [...call.levels],
     nodeId: call.nodeId,
   };
+}
+
+/** The sub-process levels around a node of a diagram, outermost first. */
+function subProcessLevelsOf(process: Process, nodeId: string): string[] {
+  const node = process.nodes.find((n) => n.id === nodeId);
+  return node ? subProcessLevels(process, node) : [];
 }
 
 /** The object id of a reference, without a toolkit prefix. */

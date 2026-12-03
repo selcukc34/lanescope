@@ -195,13 +195,13 @@ describe.skipIf(!REAL)('buildRenderMessage for a TWX', () => {
     });
   });
 
-  it('notes packed toolkits that are not read', async () => {
+  it('notes how many toolkits the export packs', async () => {
     const many = await buildRenderMessage(manyPkg, DEFAULT_VIEW_OPTIONS);
     expect(many.process.toolkits).toEqual([
       'UI Toolkit 8.6.0.0',
       'System Data 8.6.0.0_TC',
       'MigTK 1.2',
-      '(3 packed in the export, not read)',
+      '(3 packed in the export)',
     ]);
     expect(many.processes.map((p) => p.name)).toEqual([
       'Demo_MainProcess',

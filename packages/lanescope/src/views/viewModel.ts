@@ -15,7 +15,9 @@ import type {
   Process,
   ProcessPackage,
   ProcessVariable,
+  ToolkitRef,
 } from '../model/model';
+import { toolkitKey, toolkitLabel } from '../model/model';
 import { toDiagramXml } from '../bpmn/toDiagramXml';
 import { KIND_LABELS, loopTypeText } from '../model/labels';
 import { childCounts, subProcessLevelId } from '../model/subProcess';
@@ -65,7 +67,16 @@ export function processKindLabel(process: Process): string {
 }
 
 export function levelSummary(process: Process): LevelSummary {
-  return { id: processLevelId(process), name: process.name || process.id, kind: processKindLabel(process) };
+  const toolkit = process.toolkit ? (process.toolkit.shortName ?? process.toolkit.name) : undefined;
+  return { id: processLevelId(process), name: process.name || process.id, kind: processKindLabel(process), ...(toolkit ? { toolkit } : {}) };
+}
+
+/** Why a call of a toolkit object declared only in the toolkit's package.xml does not open. */
+export const DECLARED_ONLY = 'Declared in the toolkit but not packed in this export';
+
+/** "Toolkit: Common Utilities (CU), snapshot 1.0", as Details shows it (without "Toolkit: "). */
+export function toolkitLine(t: ToolkitRef): string {
+  return t.snapshot ? `${toolkitLabel(t)}, snapshot ${t.snapshot}` : toolkitLabel(t);
 }
 
 /**
@@ -113,6 +124,10 @@ export async function buildRenderMessage(
   }
 
   const insideCounts = childCounts(process);
+  // A toolkit's diagram: its calls resolve in that toolkit (and its export's other toolkits), never in the export.
+  const scope = process.toolkit ? toolkitKey(process.toolkit.entry, process.id) : undefined;
+  /** Calls to locate after the loop (async): those the export does not hold, and every call of a toolkit's diagram. */
+  const toLocate: Array<{ details: NodeDetails; node: FlowNode }> = [];
   for (const node of process.nodes) {
     if (layout.hiddenNodeIds.has(node.id)) continue;
     const lane = node.laneId !== undefined ? (laneById.get(node.laneId)?.name ?? node.laneId) : undefined;
@@ -144,9 +159,15 @@ export async function buildRenderMessage(
       callees[called.id] ??= calleeDetails(called, called.internals, settings);
       details.callee = called.id;
     }
-    const linked = called?.id.startsWith('25.') ? processByCalledId.get(called.id) : undefined;
+    const linked = scope === undefined && called?.id.startsWith('25.') ? processByCalledId.get(called.id) : undefined;
     if (linked !== undefined) details.openProcessId = linked;
-    Object.assign(details, node.kind === 'subProcess' ? subProcessOpenability(node, insideCounts.get(node.id) ?? 0) : openability(node, pkg, linked !== undefined));
+    if (node.kind === 'subProcess') Object.assign(details, subProcessOpenability(node, insideCounts.get(node.id) ?? 0));
+    else if (scope === undefined) Object.assign(details, openability(node, pkg, linked !== undefined));
+    if (called && !node.restOperation && pkg.calleeDiagrams?.locate && (scope !== undefined || details.openCallee === undefined) && node.kind !== 'subProcess') {
+      toLocate.push({ details, node });
+    } else if (called && scope !== undefined && node.kind !== 'subProcess' && !node.restOperation) {
+      details.openUnavailable = 'Not in this export';
+    }
     if (node.restOperation) {
       details.rest = { service: node.restOperation.service, ...(node.restOperation.operation ? { operation: node.restOperation.operation } : {}) };
     }
@@ -164,6 +185,7 @@ export async function buildRenderMessage(
     if (outgoing) details.outgoing = outgoing;
     elements[node.id] = details;
   }
+  for (const { details, node } of toLocate) await locateCall(details, node, pkg, scope);
   for (const flow of process.flows) {
     if (layout.hiddenFlowIds.has(flow.id)) continue;
     elements[flow.id] = {
@@ -190,7 +212,7 @@ export async function buildRenderMessage(
   // A sub-process diagram is not checked either: the rules ran on the process that holds it.
   const isProcess = (process.source?.kind ?? 'bpd') === 'bpd' && !process.subProcess;
   const issues = isProcess ? validateProcess(process).map((i) => i.message) : [];
-  const warnings = [...pkg.warnings, ...(level?.warnings ?? []), ...issues, ...diagram.warnings];
+  const warnings = [...pkg.warnings, ...(level?.warnings ?? []), ...issues, ...diagram.warnings, ...(pkg.calleeDiagrams?.toolkitWarnings?.() ?? [])];
 
   return {
     type: 'render',
@@ -211,12 +233,14 @@ export async function buildRenderMessage(
         ? `${pkg.source.exporter}${pkg.source.exporterVersion ? ` ${pkg.source.exporterVersion}` : ''}`
         : undefined,
       ...twxSummary(pkg),
+      ...(process.toolkit ? { toolkit: toolkitLine(process.toolkit) } : {}),
       ...(process.variables ? { variables: process.variables.map(variable) } : {}),
       ...(process.inputs ? { inputs: process.inputs.map(parameter) } : {}),
       ...(process.outputs ? { outputs: process.outputs.map(parameter) } : {}),
     },
     processes: pkg.processes.map((p) => ({ id: p.id, name: p.name || p.id })),
     rootProcessId: root.id,
+    ...(pkg.source.twx?.packedToolkits ? { packedToolkits: pkg.source.twx.packedToolkits } : {}),
     path: level?.path ?? [levelSummary(root)],
     ...(level?.note ? { note: level.note } : {}),
     elements,
@@ -239,7 +263,7 @@ function twxSummary(pkg: ProcessPackage): { app?: string; toolkits?: string[] } 
   if (!twx) return {};
   const app = [twx.app, twx.snapshot].filter((s) => s).join(' / ');
   const toolkits = [...twx.toolkits];
-  if (twx.packedToolkits > 0) toolkits.push(`(${twx.packedToolkits} packed in the export, not read)`);
+  if (twx.packedToolkits > 0) toolkits.push(`(${twx.packedToolkits} packed in the export)`);
   return { ...(app ? { app } : {}), ...(toolkits.length > 0 ? { toolkits } : {}) };
 }
 
@@ -278,6 +302,46 @@ function coachDetails(c: CoachSummary): CoachDetails {
 /** A sub-process opens as a diagram of its inside, unless it holds no node. */
 function subProcessOpenability(node: FlowNode, count: number): Pick<NodeDetails, 'openCallee' | 'openUnavailable' | 'containsNodes'> {
   return count > 0 ? { openCallee: subProcessLevelId(node), containsNodes: count } : { openUnavailable: 'Empty sub-process', containsNodes: 0 };
+}
+
+/**
+ * A call the export does not hold, or any call of a toolkit's diagram, as
+ * the package's source locates it: a packed toolkit's object opens by its
+ * key and names its toolkit; one declared only in the toolkit's package.xml
+ * does not open. A call nothing holds keeps what it had ("Not in this export").
+ */
+async function locateCall(details: NodeDetails, node: FlowNode, pkg: ProcessPackage, scope: string | undefined): Promise<void> {
+  const called = node.calledElement!;
+  const source = pkg.calleeDiagrams!;
+  const location = await source.locate!(called.id, scope);
+  if (!location) {
+    if (scope !== undefined) {
+      delete details.openCallee;
+      details.openUnavailable = 'Not in this export';
+    }
+    return;
+  }
+  if (!location.toolkit) return;
+  details.toolkit = toolkitLine(location.toolkit);
+  if (called.name === undefined) {
+    const name = location.name ?? location.id;
+    details.calls = `${name} (${location.objectKind === 'bpd' ? 'Process' : 'Service'} in ${location.toolkit.shortName ?? location.toolkit.name})`;
+  }
+  if (!location.inArchive) {
+    delete details.openCallee;
+    details.openUnavailable = DECLARED_ONLY;
+    details.declaredOnly = true;
+    return;
+  }
+  const openable = location.objectKind === 'bpd' || location.objectKind === 'service' ? source.openability(location.key) : { openable: false as const, reason: 'Not a diagram' };
+  if (openable.openable) {
+    delete details.openUnavailable;
+    details.openCallee = location.key;
+    if (location.objectKind === 'bpd') details.openToolkitProcess = true;
+  } else {
+    delete details.openCallee;
+    details.openUnavailable = openable.reason;
+  }
 }
 
 /** Whether a call opens as a diagram (openCallee), or why it does not (openUnavailable). */
