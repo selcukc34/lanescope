@@ -46,14 +46,28 @@ New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warn
 | `TwxFile.readAll()` | Every object of the archive, in index order, each read into its type. |
 | `TwxFile.issues`, `readIssues` | Everything the readers reported (`TwxIssue`: code, message, object, element). |
 | `TwxFile.toolkitPackages()` | `package.xml` of each packed toolkit, read once. |
+| `TwxFile.toolkits()` | The packed toolkits (`TwxToolkit`: `entry`, `snapshotId`, `dependency`, `state`, `readIndex()`, `package()`, `open()`, `objectKey(id)`), listed without reading them. Empty for a toolkit. See Packed toolkits. |
+| `TwxFile.locate(ref)` | Where a reference points (`TwxLocation`: `scope` "app" or "toolkit", `toolkit`, `id`, `key`, `kind`, `inArchive`, `name`); undefined when nothing holds it. |
+| `TwxFile.toolkit` | The packed toolkit a file opened with `TwxToolkit.open()` is; undefined for the export. |
 | `TwxFile.resolver` | `TwxResolver`: `callee(ref)` (classic signature in `seq` order), `typeName(ref)`, `objectName(id)`, `coachViewName(ref)` (async: app views, then packed toolkits). |
 | `withNotMapped(mappings, signature)` | Joins a call's mappings with the callee's signature: one entry per parameter (its first mapping or `notMapped`), then the rest (decision 4). |
 | `isLiteralMapping(mapping)` | Process Designer's literal form (`""text""` or `mappingMode` "literal"). |
 | `parseRef`, `localRef`, `SYSTEM_DATA_TYPES` | References as written → object id and toolkit prefix; System Data type names. |
-| `twx-kit/archive`: `readTwxArchive`, `readTwxFile` | The archive layer under the API (`TwxArchiveContent`: index, objects read up front, lazy reads). |
+| `twx-kit/archive`: `readTwxArchive`, `readTwxFile` | The archive layer under the API (`TwxArchiveContent`: index, objects read up front, lazy reads, `toolkitContent(entry)` → `TwxToolkitContent` with `index()` and `read()`). |
 | `twx-kit/readers` | The object readers (`readBpd`, `readService`, `readBusinessObject`, `readEpv`, `readEnvironmentVariables`, `readUca`) and the element-level readers (script, mappings, parameters, variables, loop, activity condition, diagram data). |
-| Issue codes | Archive: `unsafe-entry`, ... (see `twxReader.ts`). Objects: `unreadable-object`, `doctype`, `missing-id`, `unknown-child`, `model-mismatch`, `no-model`; BPDs also `unreadable-model`, `no-process` (and `doctype` for the embedded BPMN2 model). |
+| Issue codes | Archive: `unsafe-entry`, ... (see `twxReader.ts`); packed toolkits: `toolkit-unreadable` (on the export), `toolkit-nested` (on the toolkit). Objects: `unreadable-object`, `doctype`, `missing-id`, `unknown-child`, `model-mismatch`, `no-model`; BPDs also `unreadable-model`, `no-process` (and `doctype` for the embedded BPMN2 model). |
 | `twx-kit/testing` | The synthetic export (`syntheticTwx`, `syntheticTwxBytes`, `syntheticTwxContent`, ids). Plain runtime code over `jszip`; it is to be left out of `"files"` / `"exports"` when the package is published. |
+
+## Packed toolkits
+
+An export packs every toolkit it needs, its dependencies' dependencies included, at its top level as `toolkits/<snapshot id>.zip`, each a TWX of its own. In the local samples they are 95 to 99 % of the export's size. Verified on BAW 8.6.6 exports: the entry is named after the snapshot id (`2064.…`) of a `dependency` in `package.xml`; a reference to a toolkit's object is `<prefix>/<id>`, where the prefix is that `dependency@id` without `2069.`, and each toolkit's own `package.xml` declares the prefixes of its own references. A toolkit that the export depends on only through another toolkit is packed too, without a dependency in the export's `package.xml`. No toolkit packs toolkits of its own.
+
+- **Lazy reading.** `openTwx` does not touch the toolkit entries: nothing of them is inflated. `toolkits()` lists them from the entry names and the export's dependencies (no read). A toolkit has three levels, each read once and cached: its bytes (the inner zip, inflated once and kept, shared by the levels and by `toolkitPackages()`), its index (`readIndex()`: `package.xml` and the object list, no object file inflated) and its content (`open()`: a `TwxFile` read like the export, with the BPD, service and business object files up front). `state` tells which (`closed`, `indexed`, `open`, `failed`).
+- **One budget.** A toolkit is read under what the export left of its limits: the bytes inflated (a zip bomb inside a toolkit stops at the same total), the entry count (the export's entries plus every toolkit opened) and the size of one entry. The toolkit's declared total is checked against what is left before anything of it is inflated.
+- **Failures stay local.** A toolkit that cannot be read (not a zip, over a limit, a corrupt entry) is one `toolkit-unreadable` issue of the export, reported once; `readIndex()` and `open()` then give undefined. The export and the other toolkits are read as before. Toolkits packed inside a toolkit are not read (`toolkit-nested` issue of that toolkit).
+- **Resolution order** (`locate(ref)`, seen from the export or from an opened toolkit): a reference whose prefix is one of this file's dependencies looks in the toolkit packed for that dependency's snapshot, then in the other packed toolkits; never in this file's own objects. Any other reference (no prefix, an empty one, or a prefix this file does not declare) looks in this file's own objects (declared in its `package.xml` or present), then in the toolkits of its dependencies in `package.xml` order, then in the other packed toolkits in entry name order. A toolkit never resolves into the export's own objects. Only indexes are read; nothing is opened.
+- **Identity.** The same object id can be in the export and in a toolkit, or in two toolkits (two snapshots of one toolkit). An object's identity is its `key`: the id for the export's objects (the key consumers already use), `<toolkit entry>#<id>` for a toolkit's. `TwxResolver.callee(ref)` of a file stays within that file.
+- **Browser.** The toolkit code works on `Uint8Array` and the zip layer only (no `node:fs`, `node:path` or `Buffer`); only `readTwxFile` reads from disk.
 
 ## Purpose
 
@@ -356,7 +370,7 @@ Decided by the maintainer on the open questions of the first proposal.
    - **Service steps: verified.** A script, not a list: `extensionElements/preAssignmentScript` and `postAssignmentScript` (`@nil` when empty). The classic `item/processPrePosts` holds the same text with `location` 1 = pre, 2 = post. Same source rule as for BPDs. **Unverified:** pre/post scripts on steps other than a script task (no sample export has one).
    - Loops: verified (see Loops).
 9. **Participants, inline user tasks and coach views are `unknown`** in the first reader. tw-mock stubs user tasks by their declared outputs.
-10. **Toolkit objects are read later, opt-in.** Toolkit services are stubbed until then.
+10. **Toolkit objects are read later, opt-in.** Toolkit services are stubbed until then. Now readable on demand (see Packed toolkits): `toolkits()`, `locate(ref)`, `TwxToolkit.open()`.
 11. **Raw XML of unknown objects is kept only on request.** Coach views and managed assets can be large.
 12. **Package names `twx-kit` and `tw-mock`**; a scope is decided when publishing.
 
