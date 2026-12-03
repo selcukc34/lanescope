@@ -349,7 +349,7 @@ The **Search…** box in the toolbar lists every place a word appears in the **o
 
 What is searched:
 
-- **A `.twx` export:** every BPD (with the nodes inside its sub-processes), every service of the app (service flows, client-side human services and the rest, whether a process calls them or not; a service is searched in its diagram, as Lanescope draws it when it is opened), every business object and its fields. Packed toolkits (`toolkits/*.zip`) are not searched; the tab says "Toolkits are not searched (toolkit contents cannot be opened in Lanescope yet)."
+- **A `.twx` export:** every BPD (with the nodes inside its sub-processes), every service of the app (service flows, client-side human services and the rest, whether a process calls them or not; a service is searched in its diagram, as Lanescope draws it when it is opened), every business object and its fields. Packed toolkits (`toolkits/*.zip`) are not searched; the tab says "Toolkits are not searched (toolkit contents cannot be opened in Lanescope yet)." [Raw XML search](#raw-xml-search) does search their files.
 - **Bob output (`.bpmn` or `.zip`):** every process in it and every business object of the XSD.
 
 In each of them: node names, documentation, lanes, performers, what a call calls, input and output mappings (parameter and expression, or "not mapped"), user task and timer settings, script code, REST services and operations, coach controls, their types and bindings, flow names and conditions, and variables, inputs and outputs. With `lanescope.showScripts` off, script code is not searched at all and the tab says "Scripts were not searched because lanescope.showScripts is off."
@@ -363,6 +363,18 @@ A result goes where the word is. A match in a service or a linked process that t
 Revealing an element (a row of the Search, Changes or Trace tab, or the selection brought back when you return to a level) never recentres the diagram: an element already in view stays where it is, and one out of view is moved in by as little as needed, at the same zoom. A newly opened level is fitted to the window first.
 
 The index is built in the extension the first time you search, and again after the file changes or `lanescope.showScripts` does; only the results go to the diagram view. The query runs again after a live refresh or a toggle. Exports are not affected.
+
+### Raw XML search
+
+**Raw XML** in the scope list of the Search tab (next to **All file** and **Shown process**) searches the text of every file **inside** the open file, like "Find in Files": in a `.twx`, every object XML, `META-INF/package.xml` and the rest of `META-INF`, managed files (OpenAPI/Swagger, JSON, YAML, WSDL, XSD, text, JavaScript, CSS, HTML) and, inside the packed toolkits (`toolkits/*.zip`, nested zips up to 3 levels), all of these again; in a Bob `.zip`, its `.bpmn`, `.xsd` and `.md`; a single `.bpmn` is searched as it is. Only binary files (images, office files, archives, fonts, Java classes, and anything holding a NUL byte) are left out. It complements the keyword search, which stays as it is.
+
+- **Plain text, no regular expressions.** Case-insensitive by default; **Match case** and **Whole word** (a letter, digit or `_` must not touch the match, so `.` ends a word: `order` finds `tw.local.order.items` but not `tw.local.orderId`) are next to the scope.
+- **XML entities:** a file is searched as written and with `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` and numeric entities decoded, so `a < b` finds `a &lt; b` (and `&lt;` typed as such is found too). Rows show the decoded text; line numbers are those of the file.
+- **Results:** one group per file, the object's name and kind from `package.xml` in its head ("Approve Order — Service flow", "orders-openapi.json — Managed file"; the path when there is none), the toolkit it is in, and the match count; then one row per line: the line number and the line with every match marked (long lines cut around the first match). The open file's own files come first, then the toolkits'. **File names** lists the files whose path or object name holds the query, binary files too. At most 2000 matches are listed ("Showing first 2000 matches (results truncated)").
+- **Click a row** to open that file read-only beside the diagram, at the line, with the match selected (`lanescope-xml:` documents: nothing is written to disk and they cannot be saved).
+- **Scripts:** Raw XML search reads the files as written, so it finds and shows script text **also with `lanescope.showScripts` off** (finding where a variable is used needs the scripts); a note above the results says so.
+
+The texts are read in the extension the first time you search Raw XML (about a second for a 14 MB export with toolkits) and kept while the file is open; a live refresh reads them again.
 
 ## Explorer tree
 

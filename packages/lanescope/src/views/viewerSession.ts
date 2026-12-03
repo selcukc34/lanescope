@@ -62,6 +62,14 @@
 // is answered with its request id; an answer to a request older than the
 // latest one is not posted.
 //
+// Raw XML search: the text of every file inside the opened file (src/input/
+// rawText, through RawHost) is read the first time the webview asks for a
+// Raw XML search or a file of it, kept with the shown package and dropped
+// when a reload brings another package (RawHost.changed then tells the open
+// read-only documents). It is the one place where script text is shown with
+// showScripts off: it searches the files as written (finding where a
+// variable is used needs the scripts); a note above its results says so.
+//
 // Root levels: the first level is the chosen process, or a service shown on
 // its own (showLevel with a serviceId: a search result in a service no
 // process calls). Picking a process in the picker leaves the service.
@@ -91,6 +99,7 @@ import { parseDescription, type ProcessDescription } from '../trace/description'
 import { checkTrace, traceSummary } from '../trace/trace';
 import { findObject, search, type SearchIndex } from '../search/search';
 import { buildSearchIndex } from '../search/searchIndex';
+import { RAW_SEARCH_SHOWS_SCRIPTS, searchRaw, type RawCorpus, type RawSearchResult } from '../search/rawSearch';
 import {
   DEFAULT_VIEW_OPTIONS,
   DEFAULT_VIEWER_SETTINGS,
@@ -103,6 +112,8 @@ import {
   type HostMessage,
   type LevelSummary,
   type OpenCalleeMessage,
+  type OpenRawEntryMessage,
+  type RawSearchMessage,
   type RenderMessage,
   type RevealTarget,
   type SearchMessage,
@@ -148,6 +159,18 @@ export interface ViewerSessionDeps {
   rendered?: (state: RenderedState) => void;
   /** Hears the webview's selection (debounced there). */
   selectionChanged?: (selection: ViewerSelection) => void;
+  /** Reads the files inside the opened file and opens one of them; without it there is no Raw XML search. */
+  raw?: RawHost;
+}
+
+/** The editor side of the Raw XML search. */
+export interface RawHost {
+  /** Reads the text of every file inside the opened file (`pkg`: the package shown, for names of objects). Never writes. */
+  read(pkg: ProcessPackage): Promise<RawCorpus>;
+  /** Opens a file of it read-only at a line, with the match selected. */
+  open(target: Omit<OpenRawEntryMessage, 'type'>): void;
+  /** The texts were dropped (a reload brought another package): open documents of them are stale. */
+  changed?(): void;
 }
 
 /** What a good render shows, for the Explorer tree. */
@@ -287,6 +310,8 @@ export class ViewerSession {
   /** What the last render's search index is built from, and its version (RenderMessage.searchVersion). */
   private searchBasis: { pkg: ProcessPackage; showScripts: boolean } | undefined;
   private searchVersion = 0;
+  /** The text of the files inside the opened file, and the package it goes with. */
+  private raw: { pkg: ProcessPackage; corpus: Promise<RawCorpus> } | undefined;
   /** Read of the file the next render uses; cleared to force a re-read. */
   private loaded: Promise<Loaded> | undefined;
   /** Last package that produced a diagram, and that diagram. */
@@ -423,6 +448,7 @@ export class ViewerSession {
   /** The editor closed: stop pending reloads and never post again. */
   dispose(): void {
     this.disposed = true;
+    this.raw = undefined;
     if (this.refreshTimer !== undefined) this.timers.clearTimeout(this.refreshTimer);
     this.refreshTimer = undefined;
     if (this.descriptionTimer !== undefined) this.timers.clearTimeout(this.descriptionTimer);
@@ -544,6 +570,10 @@ export class ViewerSession {
       await this.pending;
     } else if (msg.type === 'search') {
       await this.answerSearch(msg);
+    } else if (msg.type === 'rawSearch') {
+      await this.answerRawSearch(msg);
+    } else if (msg.type === 'openRawEntry') {
+      this.deps.raw?.open({ path: msg.path, line: msg.line, column: msg.column, length: msg.length });
     } else if (msg.type === 'selectionChanged') {
       this.selection = { path: msg.path, ...(msg.nodeId !== undefined ? { nodeId: msg.nodeId } : {}) };
       this.deps.selectionChanged?.(this.currentSelection!);
@@ -591,6 +621,47 @@ export class ViewerSession {
       : findObject(index, 'process', good.render.rootProcessId);
     const result = search(index, msg.query, { scope: msg.scope, ...(shown !== undefined ? { shownObject: shown } : {}) });
     this.post({ type: 'searchResult', requestId: msg.requestId, result });
+  }
+
+  /** Answers a Raw XML search with the texts of the shown package's file, read now when there are none yet. */
+  private async answerRawSearch(msg: RawSearchMessage): Promise<void> {
+    this.latestSearch = Math.max(this.latestSearch, msg.requestId);
+    const options = { matchCase: msg.matchCase, wholeWord: msg.wholeWord };
+    const pending = this.rawCorpus();
+    if (!pending) return;
+    let result: RawSearchResult;
+    try {
+      const corpus = await pending;
+      if (msg.requestId !== this.latestSearch || this.disposed) return;
+      result = searchRaw(corpus, msg.query, options);
+    } catch (err) {
+      const why = `The files inside ${this.deps.fileName} could not be read: ${err instanceof Error ? err.message : String(err)}`;
+      result = { query: msg.query.trim(), options, tooShort: false, names: [], files: [], shown: 0, truncated: false, searchedFiles: 0, unavailable: why };
+    }
+    if (msg.requestId !== this.latestSearch || this.disposed) return;
+    if (!this.settings.showScripts) result.note = RAW_SEARCH_SHOWS_SCRIPTS;
+    this.post({ type: 'rawSearchResult', requestId: msg.requestId, result });
+  }
+
+  /** The texts of the shown package's file: read once, on first use; undefined before a good render or without a RawHost. */
+  private rawCorpus(): Promise<RawCorpus> | undefined {
+    const good = this.good;
+    if (!good || !this.deps.raw || this.disposed) return undefined;
+    if (this.raw?.pkg === good.loaded.pkg) return this.raw.corpus;
+    const corpus = this.deps.raw.read(good.loaded.pkg);
+    // A failed read is reported where it is used; it is read again after the next reload.
+    corpus.catch(() => undefined);
+    this.raw = { pkg: good.loaded.pkg, corpus };
+    return corpus;
+  }
+
+  /**
+   * The text of one file inside the opened file, for its read-only
+   * document; undefined when there is none by that path or nothing is drawn yet.
+   */
+  async rawEntryText(entryPath: string): Promise<string | undefined> {
+    const corpus = await this.rawCorpus();
+    return corpus?.find(entryPath)?.text;
   }
 
   /** The search index of `pkg` with the current settings; built once, on first use. */
@@ -783,6 +854,11 @@ export class ViewerSession {
 
     if ('render' in result) {
       this.previous = result.previous;
+      if (this.raw && this.raw.pkg !== result.loaded.pkg) {
+        // Another read of the file: its texts are read again when next asked for.
+        this.raw = undefined;
+        this.deps.raw?.changed?.();
+      }
       this.good = result;
       this.below = result.below;
       this.serviceRoot = result.serviceRoot;

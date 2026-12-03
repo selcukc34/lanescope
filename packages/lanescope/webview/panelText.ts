@@ -5,7 +5,8 @@ import type { DiffEntry } from '../src/diff/diff';
 import type { CalleeStepKind } from '../src/model/model';
 import type { CalleeDetails, CalleeStepDetails, DiffView, TraceView } from '../src/views/protocol';
 import type { TraceRow, TraceStatus } from '../src/trace/trace';
-import type { SearchCaller, SearchGroup, SearchObject, SearchResult } from '../src/search/search';
+import type { SearchCaller, SearchGroup, SearchObject, SearchResult, SearchScope } from '../src/search/search';
+import type { RawSearchResult } from '../src/search/rawSearch';
 
 /**
  * A type is a link only when the Data tab has a row for it. System Data
@@ -189,6 +190,24 @@ export function searchTabTitle(result: Pick<SearchResult, 'tooShort' | 'groupCou
   return result.tooShort ? 'Search' : `Search (${result.groupCount})`;
 }
 
+/** What the Search tab searches: the model of the whole file, the shown process, or the raw text of the files inside the file. */
+export type SearchView = SearchScope | 'raw';
+
+export function isSearchView(value: unknown): value is SearchView {
+  return value === 'file' || value === 'shown' || value === 'raw';
+}
+
+/** "Search (12)": the matches of a Raw XML search; just "Search" while the query is too short or nothing was searched. */
+export function rawSearchTabTitle(result: Pick<RawSearchResult, 'tooShort' | 'shown' | 'truncated' | 'unavailable'>): string {
+  return result.tooShort || result.unavailable !== undefined ? 'Search' : `Search (${result.shown}${result.truncated ? '+' : ''})`;
+}
+
+/** A file path split for display: the folder part (muted) and the file name. */
+export function splitRawPath(entryPath: string): { dir: string; name: string } {
+  const at = entryPath.lastIndexOf('/');
+  return at < 0 ? { dir: '', name: entryPath } : { dir: entryPath.slice(0, at + 1), name: entryPath.slice(at + 1) };
+}
+
 /** The icons of the Search tab (./icons). */
 export type IconKind =
   | 'process'
@@ -203,7 +222,8 @@ export type IconKind =
   | 'gateway'
   | 'event'
   | 'flow'
-  | 'field';
+  | 'field'
+  | 'file';
 
 /** The icon of an object of the file. */
 export function objectIcon(o: Pick<SearchObject, 'kind' | 'label'>): IconKind {

@@ -23,6 +23,7 @@ Used by Lanescope; not published yet, and the API is **not stable**. It reads th
 | `twx-kit/xml-guard` | Rejects XML with a DOCTYPE before any parser sees it (no entity expansion, no external entities). |
 | `twx-kit/xml` | A small ordered element tree over fast-xml-parser, looked up by local names. |
 | `twx-kit/text` | HTML documentation to plain text (`htmlToPlainText`, linear time, no DOM) and `docText` for BAW documentation fields. |
+| `twx-kit/text-entries` | Every text file of an archive as path and text (`listTextEntries`, lazy), packed toolkits and other nested zips included (`toolkits/a.zip!/objects/…`, up to 3 levels), binary files skipped, the zip limits over the whole tree. For plain text search; nothing is parsed. |
 | `twx-kit/testing` | A synthetic export built in memory (hand-written XML, no content of a real export) for this package's and its consumers' tests. Left out when the package is published. |
 
 ## Example

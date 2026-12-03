@@ -1176,3 +1176,58 @@ body.vscode-high-contrast-light {
   outline: 1px solid var(--vscode-editor-findMatchHighlightBorder, transparent);
   border-radius: 2px;
 }
+
+/* Raw XML search: Match case / Whole word, file heads, line numbers. */
+.raw-toggles {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.search-object.search-raw-file,
+.search-object.search-raw-names {
+  border-left-color: var(--ls-search-data);
+}
+
+.search-object.search-raw-file.raw-toolkit {
+  border-left-color: var(--ls-search-service);
+}
+
+.raw-path {
+  word-break: break-all;
+}
+
+.raw-row {
+  align-items: baseline;
+}
+
+.raw-line-no {
+  flex: none;
+  min-width: 3.5ch;
+  color: var(--vscode-editorLineNumber-foreground, var(--vscode-descriptionForeground));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.9em;
+  text-align: right;
+}
+
+.raw-snippet {
+  white-space: pre-wrap;
+}
+
+.raw-line-count,
+.raw-name-info {
+  flex: none;
+  font-size: 0.85em;
+}
+
+.raw-name-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.raw-binary {
+  cursor: default;
+  opacity: 0.75;
+}

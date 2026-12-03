@@ -77,6 +77,8 @@ const NO_CHANGES: ChangesActions = {
   showCaller: () => undefined,
   focusSearchBox: () => undefined,
   searchScopeChanged: () => undefined,
+  rawOptionsChanged: () => undefined,
+  openRaw: () => undefined,
 };
 
 function panelWith(initialTab?: TabId): { panel: SidePanel; reported: TabId[]; root: FakeNode } {

@@ -91,6 +91,8 @@ vi.mock('vscode', () => {
     },
     workspace: {
       workspaceFolders: undefined,
+      registerTextDocumentContentProvider: () => disposable,
+      textDocuments: [],
       fs: {
         stat: async (uri: Uri) => {
           const s = await stat(uri.fsPath);

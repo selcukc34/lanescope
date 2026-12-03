@@ -22,7 +22,8 @@
     "./xml-guard": "./src/xmlGuard.ts",
     "./zip": "./src/zip.ts",
     "./text": "./src/text.ts",
-    "./testing": "./src/testing/syntheticTwx.ts"
+    "./testing": "./src/testing/syntheticTwx.ts",
+    "./text-entries": "./src/textEntries.ts"
   },
   "scripts": {
     "typecheck": "tsc -p . --noEmit",

@@ -32,6 +32,8 @@ import { DESCRIPTION_TEMPLATE } from '../trace/template';
 import { checkNewDescriptionTarget, newDescriptionPath } from './descriptionFiles';
 import { buildWebviewHtml, createNonce } from './webviewHtml';
 import { ExplorerTrees } from './explorerTree';
+import { readRawCorpus } from '../input/rawText';
+import { openRawEntry, RAW_SCHEME, RawDocumentProvider } from './rawDocuments';
 
 export const VIEW_TYPE = 'lanescope.processViewer';
 export const OPEN_COMMAND = 'lanescope.open';
@@ -55,6 +57,8 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
     const provider = new ProcessEditorProvider(context, trees);
     return vscode.Disposable.from(
       trees,
+      provider.rawDocuments,
+      vscode.workspace.registerTextDocumentContentProvider(RAW_SCHEME, provider.rawDocuments),
       vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
         supportsMultipleEditorsPerDocument: true,
       }),
@@ -74,6 +78,8 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
   private readonly documents = new Map<vscode.WebviewPanel, vscode.Uri>();
 
   private readonly extensionUri: vscode.Uri;
+  /** Read-only documents of the files inside opened files (Raw XML search). */
+  readonly rawDocuments = new RawDocumentProvider((filePath, entryPath) => this.rawEntryText(filePath, entryPath));
 
   private constructor(
     private readonly context: vscode.ExtensionContext,
@@ -89,6 +95,18 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
 
   private activeSession(): ViewerSession | undefined {
     return [...this.sessions].find(([panel]) => panel.active)?.[1];
+  }
+
+  /** The text of a file inside `filePath`, from an open viewer of that file. */
+  private async rawEntryText(filePath: string, entryPath: string): Promise<string | undefined> {
+    for (const [panel, session] of this.sessions) {
+      const uri = this.documents.get(panel);
+      if (uri?.scheme === 'file' && uri.fsPath === filePath) {
+        const text = await session.rawEntryText(entryPath);
+        if (text !== undefined) return text;
+      }
+    }
+    return undefined;
   }
 
   /** Lanescope: Compare With…: compares the active viewer's diagram with a picked file. */
@@ -276,6 +294,11 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
         create: () => void this.newDescription(session, document.uri),
         exists: () => this.descriptionExists(document.uri),
       }),
+      raw: {
+        read: (pkg) => readRawCorpus(document.uri.fsPath, { serviceKinds: new Map((pkg.calleeDiagrams?.list() ?? []).map((e) => [e.id, e.kind])) }),
+        open: (target) => void openRawEntry(document.uri.fsPath, target),
+        changed: () => this.rawDocuments.changed(document.uri.fsPath),
+      },
       rendered: (state) => this.trees.rendered(panel, state),
       selectionChanged: (selection) => this.trees.selectionChanged(panel, selection),
     });
