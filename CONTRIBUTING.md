@@ -54,7 +54,7 @@ Tests live in `packages/<name>/test/**/*.test.ts`. Add or update tests with ever
 ## Run the extension from source (F5)
 
 1. Open the repository root folder in VS Code or IBM Bob.
-2. Run `npm run f5:prepare`. It writes fresh copies of the committed Bob fixtures to `local/f5/`.
+2. Run `npm run f5:prepare`. It deletes `local/f5/` and writes fresh copies there: the committed Bob fixtures, `synthetic.twx` (the synthetic export of `twx-kit/testing`) and the `.twx` files under `local/fixtures/`, if any. Anything made there by hand is lost on the next run.
 3. Press **F5** ("Run Lanescope"). This builds `packages/lanescope` and opens an Extension Development Host window.
 4. In that window, open files from `local/f5/` only. Never open or edit the committed fixtures in `packages/*/test/fixtures/`.
 
