@@ -19,7 +19,7 @@ import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from '../../src/model/model';
 import type { HostMessage, RenderMessage } from '../../src/views/protocol';
-import { ViewerSession } from '../../src/views/viewerSession';
+import { ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { buildCsp } from '../../src/views/webviewHtml';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
@@ -73,6 +73,33 @@ window.acquireVsCodeApi = () => ({
 });
 window.addEventListener('error', (e) => window.__errors.push(String(e.message)));
 document.addEventListener('securitypolicyviolation', (e) => window.__errors.push('CSP ' + e.violatedDirective));
+// The page's short timers (the search and selection debounces, diagram-js's
+// own), so a test can wait until they have run instead of sleeping. Timers of
+// a second or more (the load watchdog, the Copy label) are not waited for.
+(() => {
+  const realSetTimeout = window.setTimeout.bind(window);
+  const realClearTimeout = window.clearTimeout.bind(window);
+  const pending = new Set();
+  window.setTimeout = (fn, ms, ...args) => {
+    const id = realSetTimeout(() => { pending.delete(id); fn(...args); }, ms);
+    if ((Number(ms) || 0) < 1000) pending.add(id);
+    return id;
+  };
+  window.clearTimeout = (id) => { pending.delete(id); realClearTimeout(id); };
+  let settles = 0;
+  // Resolves once every message posted before it was handled (a render draws
+  // within its message's task: bpmn-js imports without timers) and no short
+  // timer is left.
+  window.__settled = () => new Promise((resolve) => {
+    const token = '__settled:' + ++settles;
+    const check = () => (pending.size === 0 ? resolve(true) : realSetTimeout(check, 10));
+    const onMessage = (e) => { if (e.data === token) { window.removeEventListener('message', onMessage); check(); } };
+    window.addEventListener('message', onMessage);
+    window.postMessage(token, '*');
+  });
+  // Waits until \`condition()\` is true, without adding a timer the page would wait for.
+  window.__until = (condition) => new Promise((resolve) => { const t = () => (condition() ? resolve(true) : realSetTimeout(t, 20)); t(); });
+})();
 `;
 
 /** A few VS Code theme variables, as the webview gets them (dark theme). */
@@ -160,7 +187,22 @@ class Page {
     await this.send('Page.navigate', { url });
     await this.eval(`new Promise((r) => { const t = () => (document.querySelector('.tab') ? r(true) : setTimeout(t, 20)); t(); })`);
     await this.eval(`(async () => { ${before}; window.postMessage(${JSON.stringify(render)}, '*'); })()`);
-    await this.eval(`new Promise((r) => { const t = () => (document.querySelector('.djs-element') && document.querySelector('.overlay').hidden ? r(true) : setTimeout(t, 20)); t(); })`);
+    await this.eval(`window.__until(() => document.querySelector('.djs-element') && document.querySelector('.overlay').hidden)`);
+    // The first render tells the host its selection after a debounce: wait for it, so it never
+    // lands in __posted after a test has emptied it.
+    await this.eval(`window.__until(() => window.__posted.some((m) => m.type === 'selectionChanged'))`);
+    await this.settle();
+  }
+
+  /** Waits until the page has handled what was posted to it and its debounces have run. */
+  async settle(): Promise<void> {
+    await this.eval('window.__settled()');
+  }
+
+  /** Posts a host message to the page, then waits until the page has settled. */
+  async post(message: unknown): Promise<void> {
+    await this.eval(`window.postMessage(${JSON.stringify(message)}, '*')`);
+    await this.settle();
   }
 }
 
@@ -222,9 +264,10 @@ const placement = (id: string) => `(() => {
 type Placement = { left: number; top: number; right: number; bottom: number; fromMiddle: number };
 const scaleOf = (transform: string) => Number(/matrix\(([^ ,)]+)/.exec(transform)?.[1]);
 
-// Each test drives the page with real waits (search debounce, host answers,
-// page loads), so a test takes a few seconds and more under load; the default
-// 5 s is too tight. Local only: skipped where Chrome is not found.
+// Each test drives the page and waits for it (page loads, host answers, the
+// page's debounces: see window.__settled), never for a fixed time, so a test
+// takes a few seconds and more under load; the default 5 s is too tight.
+// Local only: skipped where Chrome is not found.
 const BROWSER_TEST_TIMEOUT_MS = 30_000;
 
 describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
@@ -427,7 +470,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
 
     // A re-render that keeps the selection (a toggle) keeps the arrow on it.
     await page.clickSelector('[data-element-id="prepare"] .djs-hit');
-    await page.eval(`(async () => { window.postMessage(${JSON.stringify({ ...drillRender, preserveView: true })}, '*'); await new Promise((r) => setTimeout(r, 300)); })()`);
+    await page.post({ ...drillRender, preserveView: true });
     expect(await page.eval<State>(state)).toMatchObject({ arrows: [ARROW], details: 'Prepare' });
 
     // A click on the arrow opens the level, as a double-click does; the canvas stays on the process.
@@ -540,7 +583,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     expect(posted).toEqual([{ type: 'showLevel', processId: 'order', below: ['sub:prepare'] }]);
     const level = await subTrace.open(posted[0]);
     expect(level.path.map((l) => l.id)).toEqual(['order', 'sub:prepare']);
-    await page.eval(`(async () => { window.postMessage(${JSON.stringify(level)}, '*'); await new Promise((r) => setTimeout(r, 300)); })()`);
+    await page.post(level);
     expect(await page.eval<string[]>(`[...document.querySelectorAll('.djs-element.selected')].map((e) => e.getAttribute('data-element-id'))`)).toEqual(['pick']);
     expect(await page.eval<string>(`document.querySelector('[aria-labelledby="tab-details"] h2').textContent`)).toBe('Pick Items');
   });
@@ -572,7 +615,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     await page.clickSelector('[aria-labelledby="tab-trace"] .compared-with .button');
     expect(await page.eval<unknown[]>('window.__posted')).toEqual([{ type: 'clearDescription' }]);
     // The next render has no trace: the tab goes, Details comes back.
-    await page.eval(`(async () => { window.postMessage(${JSON.stringify({ ...renderAgain, preserveView: true })}, '*'); await new Promise((r) => setTimeout(r, 300)); })()`);
+    await page.post({ ...renderAgain, preserveView: true });
     expect(await page.eval<{ hidden: boolean; active: string }>(`({ hidden: document.getElementById('tab-trace').hidden, active: document.querySelector('.tab.active').textContent })`)).toEqual({
       hidden: true,
       active: 'Details',
@@ -634,9 +677,9 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     await page.eval('window.__posted.length = 0');
     await page.clickSelector('.split-arrow');
     expect(await page.eval<unknown[]>('window.__posted')).toEqual([{ type: 'descriptionStatus' }]);
-    await page.eval(`(async () => { window.postMessage({ type: 'descriptionStatus', exists: true }, '*'); await new Promise((r) => setTimeout(r, 50)); })()`);
+    await page.post({ type: 'descriptionStatus', exists: true });
     expect((await page.eval<TraceUi>(traceUi)).items[1]).toEqual(['Open Process Description', false]);
-    await page.eval(`(async () => { window.postMessage({ type: 'descriptionStatus', exists: false }, '*'); await new Promise((r) => setTimeout(r, 50)); })()`);
+    await page.post({ type: 'descriptionStatus', exists: false });
     expect((await page.eval<TraceUi>(traceUi)).items[1]).toEqual(['New Process Description', false]);
     await page.pressKey('Escape', 'Escape', 27);
     expect(await page.eval<string[]>('window.__errors')).toEqual([]);
@@ -735,7 +778,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     await page.clickButton('Validate Order');
     const validateId = (trace.picked.trace!.rows.find((r) => r.text === 'Validate Order')!.target as { id: string }).id;
     expect((await page.eval<SelectionUi>(selection)).marked).toEqual([validateId]);
-    await page.eval(`(async () => { window.postMessage(${JSON.stringify({ ...trace.found, preserveView: true })}, '*'); await new Promise((r) => setTimeout(r, 300)); })()`);
+    await page.post({ ...trace.found, preserveView: true });
     expect((await page.eval<SelectionUi>(selection)).marked).toEqual([validateId]);
 
     await page.open(url, render);
@@ -754,7 +797,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       ['vscode-high-contrast', '#f38518', 'rgb(243, 133, 24)'],
       ['vscode-dark', '#0078d4', 'rgb(0, 120, 212)'],
     ]) {
-      await page.open(url, trace.found, `document.body.style.setProperty('--vscode-focusBorder', '${color}'); document.body.className = '${theme}'; await new Promise((r) => setTimeout(r, 50))`);
+      await page.open(url, trace.found, `document.body.style.setProperty('--vscode-focusBorder', '${color}'); document.body.className = '${theme}'`);
       await page.clickSelector(`[data-element-id="${MANAGER_TASK_ID}"] .djs-hit`);
       expect((await shapeStyle(MANAGER_TASK_ID)).stroke).toBe(rgb);
     }
@@ -779,16 +822,28 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
 
   // The webview sends its searches and the levels a result opens to the host: these tests run a
   // real ViewerSession in Node and carry the messages both ways (pump).
-  let host: { s: ViewerSession; out: HostMessage[] } | undefined;
+  let host: { s: ViewerSession; out: HostMessage[]; liveRefresh: () => Promise<void> } | undefined;
 
   /** Opens the page on the first render of a session on `load`, which then answers the page. */
   async function openHosted(load: () => Promise<ProcessPackage>, options: { fileName?: string; query?: string } = {}): Promise<RenderMessage> {
     const out: HostMessage[] = [];
-    const s = new ViewerSession({ fileName: options.fileName ?? 'order.zip', load, post: (m) => void out.push(m) });
+    // The session's timers (the live refresh debounce) run when a test says so, not after a real wait.
+    const due = new Map<number, () => void>();
+    let lastTimer = 0;
+    const timers: Timers = { setTimeout: (callback) => (due.set(++lastTimer, callback), lastTimer), clearTimeout: (id) => void due.delete(id as number) };
+    const s = new ViewerSession({ fileName: options.fileName ?? 'order.zip', load, post: (m) => void out.push(m), timers });
     await s.handleMessage({ type: 'ready' });
     const first = out.find((m): m is RenderMessage => m.type === 'render')!;
     out.length = 0;
-    host = { s, out };
+    /** The file changed: the debounced reload runs now and is waited for. */
+    const liveRefresh = async () => {
+      s.fileChanged();
+      const callbacks = [...due.values()];
+      due.clear();
+      for (const callback of callbacks) callback();
+      await s.idle;
+    };
+    host = { s, out, liveRefresh };
     await page.open(`${url}${options.query ?? ''}`, first);
     await pump();
     return first;
@@ -802,7 +857,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       const answers = host!.out.splice(0);
       if (posted.length === 0 && answers.length === 0) return;
       if (answers.length > 0) {
-        await page.eval(`(async () => { for (const m of ${JSON.stringify(answers)}) window.postMessage(m, '*'); await new Promise((r) => setTimeout(r, 350)); })()`);
+        await page.eval(`(() => { for (const m of ${JSON.stringify(answers)}) window.postMessage(m, '*'); })()`);
+        await page.settle();
       }
     }
   }
@@ -814,7 +870,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
   async function typeSearch(text: string): Promise<void> {
     await page.eval(`(() => { const i = document.querySelector('.search-input'); i.focus(); i.select(); })()`);
     await page.send('Input.insertText', { text });
-    await page.eval('new Promise((r) => setTimeout(r, 320))');
+    await page.settle();
     await pump();
   }
 
@@ -944,7 +1000,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       await openHosted(async () => v1Package);
       await page.eval(`(() => { const i = document.querySelector('.search-input'); i.focus(); })()`);
       await page.send('Input.insertText', { text: 'Validate' });
-      await page.eval('new Promise((r) => setTimeout(r, 320))');
+      await page.settle();
       expect(await postedOf('search')).toEqual([{ type: 'search', requestId: expect.any(Number), query: 'Validate', scope: 'file' }]);
       await pump();
       const ui = await page.eval<SearchUi>(searchUi);
@@ -964,7 +1020,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       await typeSearch('Validate');
       const before = (await page.eval<SearchUi>(searchUi)).rows;
       const stale = { type: 'searchResult', requestId: 0, result: { query: 'zz', scope: 'file', tooShort: false, objects: [], groupCount: 0, shown: 0, total: 0, truncated: false, scriptsOmitted: 0, toolkitsNotSearched: false } };
-      await page.eval(`(async () => { window.postMessage(${JSON.stringify(stale)}, '*'); await new Promise((r) => setTimeout(r, 100)); })()`);
+      await page.post(stale);
       expect((await page.eval<SearchUi>(searchUi)).rows).toEqual(before);
       expect((await page.eval<SearchUi>(searchUi)).empty).toBeNull();
     });
@@ -1201,9 +1257,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       await page.pressKey('ArrowDown', 'ArrowDown', 40);
       expect(await page.eval<string>(`document.activeElement.closest('.search-object').querySelector('.search-object-name').textContent`)).toBe('Process: Copy 01');
       // A live refresh runs the search again; the fold stays.
-      host!.s.fileChanged();
-      await new Promise((r) => setTimeout(r, 400));
-      await host!.s.idle;
+      await host!.liveRefresh();
       await pump();
       expect((await page.eval<SearchUi>(searchUi)).objects[0]).toEqual(['Process: Synthetic Order', false]);
     });
@@ -1214,7 +1268,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       expect(ui.value).toBe('EXCEPTION');
       expect(ui.active).toBe(ui.tab);
       expect(ui.rows.length).toBeGreaterThan(1);
-      await page.eval(`(async () => { window.postMessage(${JSON.stringify({ ...first, preserveView: true })}, '*'); await new Promise((r) => setTimeout(r, 300)); })()`);
+      await page.post({ ...first, preserveView: true });
       await pump();
       expect((await page.eval<SearchUi>(searchUi)).rows).toEqual(ui.rows);
     });
@@ -1318,9 +1372,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
 
       // A live refresh searches again: the row gone to, the fold and the open list stay, and so does the position.
       const before = await page.eval<number>(scrollTop);
-      host!.s.fileChanged();
-      await new Promise((r) => setTimeout(r, 400));
-      await host!.s.idle;
+      await host!.liveRefresh();
       await pump();
       expect(await page.eval<State>(state)).toEqual({ open: 'true', listHidden: false, active: rows[2], copyFolded: true });
       expect(Math.abs((await page.eval<number>(scrollTop)) - before)).toBeLessThanOrEqual(2);
@@ -1372,7 +1424,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       ];
       for (const theme of themes) {
         await openHosted(async () => v1Package);
-        await page.eval(`(async () => { ${Object.entries(theme.vars).map(([k, v]) => `document.body.style.setProperty('${k}', '${v}');`).join(' ')} document.body.className = '${theme.name}'; await new Promise((r) => setTimeout(r, 50)); })()`);
+        await page.eval(`(async () => { ${Object.entries(theme.vars).map(([k, v]) => `document.body.style.setProperty('${k}', '${v}');`).join(' ')} document.body.className = '${theme.name}'; })()`);
+        await page.settle();
         await pump();
         await typeSearch('order');
         await page.eval(`document.querySelector('.search-row').click()`);
@@ -1450,7 +1503,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
 
     /** Waits out the selection debounce and takes what the page told the host about its selection. */
     async function selectionPosted(): Promise<Array<Record<string, unknown>>> {
-      await page.eval('new Promise((r) => setTimeout(r, 250))');
+      await page.settle();
       return page.eval<Array<Record<string, unknown>>>(`(() => { const s = window.__posted.filter((m) => m.type === 'selectionChanged'); window.__posted = window.__posted.filter((m) => m.type !== 'selectionChanged'); return s; })()`);
     }
 
@@ -1470,7 +1523,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
         tab: 'Details',
       });
       // The page told the host where it is now (pump handed it over).
-      await page.eval('new Promise((r) => setTimeout(r, 250))');
+      await page.settle();
       await pump();
       expect(host!.s.currentSelection).toEqual({ path: [BPD_ID, sub], nodeId: count.id });
       expect(await page.eval<string[]>('window.__errors')).toEqual([]);

@@ -453,7 +453,7 @@ The repository holds no IBM BAW exports: `.twx` files can contain customer proce
 2. Press **F5** (launch configuration "Run Lanescope"). This builds the extension and opens an Extension Development Host window.
 3. In that window, open the Command Palette and run **Lanescope: Open**.
 
-For manual tests, run `npm run f5:prepare`, then open files from `local/f5/`: it holds fresh copies of the Bob fixtures (git ignores `local/`), so descriptions written or edited while testing never land in the committed fixtures.
+For manual tests, run `npm run f5:prepare`, then open files from `local/f5/`: it holds fresh copies of the Bob fixtures, a synthetic `.twx` export (`synthetic.twx`) and the `.twx` files under `local/fixtures/` (git ignores `local/`), so descriptions written or edited while testing never land in the committed fixtures.
 
 ### How to test live refresh
 
