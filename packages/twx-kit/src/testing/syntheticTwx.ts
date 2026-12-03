@@ -41,6 +41,16 @@
 //   business object "Parcel", EPV "Shipping Settings", an environment
 //     variable set, UCAs "On Carrier Update" (message) and "Nightly Check"
 //     (scheduled), participant "Clerks" (a kind the model does not read)
+//
+// With `toolkits`, the export depends on toolkit "Synthetic Kit" (SYNKIT)
+// and packs it with the toolkit it depends on, "Synthetic Base" (SYNBASE):
+//   app service flow "Notify Customer"   Start -> Send (calls "<kit prefix>/Send
+//     Notice") -> Lost (calls "<kit prefix>/…" that no toolkit holds) -> End
+//   kit service flow "Send Notice"   Start -> Format (calls "/<id>": the kit's
+//     own "Format Notice", whose id is the app's "Apply Discount" id) -> End
+//   kit service flow "Format Notice"   Start -> Log (calls "<base prefix>/Write Log") -> End
+//   kit BPD "Escalate Order"   lane Kit Users: Start -> Notify (calls "/Send Notice") -> End
+//   base service flow "Write Log"   Start -> End
 
 import JSZip from 'jszip';
 import { readTwxArchive, type TwxArchiveContent } from '../twxReader';
@@ -793,15 +803,164 @@ export interface SyntheticOptions {
   subProcess?: boolean;
   /** Also the services no BPD calls, for the raw model readers (see the header). */
   extended?: boolean;
+  /** Also two packed toolkits and an app service calling into them (see the header). */
+  toolkits?: boolean;
 }
 
 const withOtherIds = (xml: string) => xml.replaceAll(BPD_ID, OTHER_BPD_ID).replace(/\b(node|flow|lane):/g, '$1-b2:');
+
+// ---------------------------------------------------------------------------
+// Packed toolkits (`toolkits`)
+
+/** Snapshot of "Synthetic Kit"; its entry is named after it, as BAW names them. */
+export const KIT_SNAPSHOT_ID = '2064.00000000-0000-4000-8000-0000000000a0';
+export const BASE_SNAPSHOT_ID = '2064.00000000-0000-4000-8000-0000000000b0';
+export const KIT_ENTRY = `toolkits/${KIT_SNAPSHOT_ID}.zip`;
+export const BASE_ENTRY = `toolkits/${BASE_SNAPSHOT_ID}.zip`;
+/** Prefix of the app's references to Synthetic Kit (its dependency id without "2069."). */
+export const KIT_PREFIX = '00000000-0000-4000-8000-0000000000d1';
+/** Prefix of Synthetic Kit's references to Synthetic Base. */
+export const BASE_PREFIX = '00000000-0000-4000-8000-0000000000d2';
+export const NOTIFY_SERVICE_ID = '1.00000000-0000-4000-8000-000000000010';
+export const SEND_NOTICE_ID = '1.00000000-0000-4000-8000-0000000000a1';
+/** "Format Notice" of Synthetic Kit has the id of the app's "Apply Discount". */
+export const FORMAT_NOTICE_ID = DISCOUNT_SERVICE_ID;
+export const ESCALATE_BPD_ID = '25.00000000-0000-4000-8000-0000000000a2';
+export const WRITE_LOG_ID = '1.00000000-0000-4000-8000-0000000000b1';
+/** A service of Synthetic Kit's prefix that no toolkit holds. */
+export const LOST_SERVICE_ID = '1.00000000-0000-4000-8000-0000000000af';
+
+const dependencyXml = (prefix: string, name: string, shortName: string, snapshotId: string) =>
+  `<dependency id="2069.${prefix}"><project id="2066.${shortName.toLowerCase()}" name="${name}" shortName="${shortName}" isToolkit="true" isSystem="false"/><branch id="2063.${shortName.toLowerCase()}" name="Main"/><snapshot id="${snapshotId}" name="1.0"/></dependency>`;
+const KIT_DEPENDENCY = dependencyXml(KIT_PREFIX, 'Synthetic Kit', 'SYNKIT', KIT_SNAPSHOT_ID);
+
+const toolkitPackageXml = (name: string, shortName: string, snapshotId: string, dependencies: string, objects: Array<[string, string, string]>) => `<?xml version="1.0" encoding="UTF-8"?>
+<p:package buildVersion="8.6.6" fixPack="0" xmlns:p="http://example.com/synthetic/package">
+  <target>
+    <project id="2066.${shortName.toLowerCase()}" name="${name}" shortName="${shortName}" isToolkit="true" isSystem="false"/>
+    <branch id="2063.${shortName.toLowerCase()}" name="Main"/>
+    <snapshot id="${snapshotId}" name="1.0"/>
+  </target>
+  <dependencies>${dependencies}</dependencies>
+  <objects>
+${objects.map(([id, name, type]) => `    <object id="${id}" name="${name}" type="${type}"/>`).join('\n')}
+  </objects>
+</p:package>`;
+
+/** A service flow that calls each of `calls` in turn: Start -> call... -> End. */
+function callingService(id: string, name: string, key: string, calls: Array<{ name: string; ref: string }>): string {
+  const steps = calls.map((c, i) => ({ ...c, node: `${key}:call${i}` }));
+  const chain = [`${key}:start`, ...steps.map((c) => c.node), `${key}:end`];
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${id}" name="${name}">
+    <processType>12</processType>
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL">
+        <ns3:process id="${key}">
+          <ns3:startEvent id="${key}:start" name="Start">${vis(40, 100, 24, 24)}</ns3:startEvent>
+${steps
+  .map(
+    (c, i) => `          <ns3:callActivity id="${c.node}" name="${c.name}" calledElement="${c.ref}">
+            <ns3:extensionElements><nodeVisualInfo x="${120 + i * 150}" y="80" width="95" height="70"/><activityType>CalledProcess</activityType></ns3:extensionElements>
+          </ns3:callActivity>`,
+  )
+  .join('\n')}
+          <ns3:endEvent id="${key}:end" name="End">${vis(120 + steps.length * 150, 100, 24, 24)}</ns3:endEvent>
+${chain
+  .slice(1)
+  .map((target, i) => `          <ns3:sequenceFlow id="${key}:flow${i}" sourceRef="${chain[i]}" targetRef="${target}"/>`)
+  .join('\n')}
+        </ns3:process>
+      </ns3:definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+}
+
+const NOTIFY_SERVICE = callingService(NOTIFY_SERVICE_ID, 'Notify Customer', 'notify', [
+  { name: 'Send', ref: `${KIT_PREFIX}/${SEND_NOTICE_ID}` },
+  { name: 'Lost', ref: `${KIT_PREFIX}/${LOST_SERVICE_ID}` },
+]);
+const SEND_NOTICE = callingService(SEND_NOTICE_ID, 'Send Notice', 'send', [{ name: 'Format', ref: `/${FORMAT_NOTICE_ID}` }]);
+const FORMAT_NOTICE = callingService(FORMAT_NOTICE_ID, 'Format Notice', 'format', [{ name: 'Log', ref: `${BASE_PREFIX}/${WRITE_LOG_ID}` }]);
+const WRITE_LOG = callingService(WRITE_LOG_ID, 'Write Log', 'log', []);
+
+const ESCALATE_BPMN2 = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="esc-defs">
+  <bpmn:process id="${ESCALATE_BPD_ID}" name="Escalate Order">
+    <bpmn:laneSet id="esc:laneSet">
+      <bpmn:lane id="esc:lane" name="Kit Users">
+        <bpmn:flowNodeRef>esc:start</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>esc:notify</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>esc:end</bpmn:flowNodeRef>
+        ${vis(0, 0, 600, 200)}
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="esc:start" name="Start">${vis(60, 80, 24, 24)}</bpmn:startEvent>
+    <bpmn:callActivity id="esc:notify" name="Notify" calledElement="/${SEND_NOTICE_ID}">
+      <bpmn:extensionElements><nodeVisualInfo x="180" y="60" width="95" height="70"/><activityType>ServiceTask</activityType></bpmn:extensionElements>
+    </bpmn:callActivity>
+    <bpmn:endEvent id="esc:end" name="End">${vis(360, 80, 24, 24)}</bpmn:endEvent>
+    <bpmn:sequenceFlow id="esc:flow:start" sourceRef="esc:start" targetRef="esc:notify"/>
+    <bpmn:sequenceFlow id="esc:flow:end" sourceRef="esc:notify" targetRef="esc:end"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+
+const ESCALATE_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <bpd id="${ESCALATE_BPD_ID}" name="Escalate Order">
+    <bpmn2Data>${escapeXml(ESCALATE_BPMN2)}</bpmn2Data>
+    <BusinessProcessDiagram id="esc:diagram">
+      <pool id="esc:pool">
+        <name>Pool</name>
+        <dimension><size w="600" h="200"/></dimension>
+        <lane id="esc:lane">
+          <name>Kit Users</name>
+          <height>200</height>
+          ${flowObject('esc:start', 60, 80)}
+          ${flowObject('esc:notify', 180, 60)}
+          ${flowObject('esc:end', 360, 80)}
+        </lane>
+      </pool>
+    </BusinessProcessDiagram>
+  </bpd>
+</teamworks>`;
+
+/** Synthetic Kit as packed in the export: a TWX of its own. */
+export async function syntheticKitBytes(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file(
+    'META-INF/package.xml',
+    toolkitPackageXml('Synthetic Kit', 'SYNKIT', KIT_SNAPSHOT_ID, dependencyXml(BASE_PREFIX, 'Synthetic Base', 'SYNBASE', BASE_SNAPSHOT_ID), [
+      [SEND_NOTICE_ID, 'Send Notice', 'process'],
+      [FORMAT_NOTICE_ID, 'Format Notice', 'process'],
+      [ESCALATE_BPD_ID, 'Escalate Order', 'bpd'],
+    ]),
+  );
+  zip.file(`objects/${SEND_NOTICE_ID}.xml`, SEND_NOTICE);
+  zip.file(`objects/${FORMAT_NOTICE_ID}.xml`, FORMAT_NOTICE);
+  zip.file(`objects/${ESCALATE_BPD_ID}.xml`, ESCALATE_OBJECT);
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
+
+/** Synthetic Base as packed in the export. */
+export async function syntheticBaseBytes(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file('META-INF/package.xml', toolkitPackageXml('Synthetic Base', 'SYNBASE', BASE_SNAPSHOT_ID, '', [[WRITE_LOG_ID, 'Write Log', 'process']]));
+  zip.file(`objects/${WRITE_LOG_ID}.xml`, WRITE_LOG);
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
 
 /** The export as zip bytes. */
 export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise<Uint8Array> {
   const zip = new JSZip();
   const bpdId = options.otherIds ? OTHER_BPD_ID : BPD_ID;
-  const packageXml = options.extended ? PACKAGE_XML.replace('\n  </objects>', `${EXTENDED_OBJECTS}${EXTENDED_DATA_OBJECTS}\n  </objects>`) : PACKAGE_XML;
+  let packageXml = options.extended ? PACKAGE_XML.replace('\n  </objects>', `${EXTENDED_OBJECTS}${EXTENDED_DATA_OBJECTS}\n  </objects>`) : PACKAGE_XML;
+  if (options.toolkits) {
+    packageXml = packageXml
+      .replace('<dependencies/>', `<dependencies>${KIT_DEPENDENCY}</dependencies>`)
+      .replace('\n  </objects>', `\n    <object id="${NOTIFY_SERVICE_ID}" name="Notify Customer" type="process"/>\n  </objects>`);
+  }
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -822,6 +981,11 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
     zip.file(`objects/${CARRIER_UCA_ID}.xml`, CARRIER_UCA_OBJECT);
     zip.file(`objects/${NIGHTLY_UCA_ID}.xml`, NIGHTLY_UCA_OBJECT);
     zip.file(`objects/${CLERKS_ID}.xml`, CLERKS_OBJECT);
+  }
+  if (options.toolkits) {
+    zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);
+    zip.file(KIT_ENTRY, await syntheticKitBytes());
+    zip.file(BASE_ENTRY, await syntheticBaseBytes());
   }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

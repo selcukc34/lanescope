@@ -15,8 +15,8 @@ Used by Lanescope; not published yet, and the API is **not stable**. It reads th
 
 | Import | What |
 | --- | --- |
-| `twx-kit` | `openTwx` (the archive index at once, objects on demand), `TwxFile` (`readObject`, `readAll`, `issues`, `resolver`), the raw model types (`TwxArchive`, `TwxProcess`, `TwxService`, `TwxNode`, `TwxBusinessObject`, `TwxEpv`, `TwxEnvironmentVariableSet`, `TwxUca`, ...), `TwxResolver` (callee signatures, type and coach view names), `withNotMapped` and `isLiteralMapping` (mappings joined with a signature), `parseRef`, `localRef`, `SYSTEM_DATA_TYPES`, `TwxReadError`, `TwxLimits`. |
-| `twx-kit/archive` | Reads a `.twx` archive under limits (file size, entry count, entry size, total size) into its index (`TwxArchive`): `META-INF/package.xml`, the BPD, service and business object files up front, other objects and the `package.xml` of packed toolkits on demand. `TwxReadError` for unreadable or oversized input. |
+| `twx-kit` | `openTwx` (the archive index at once, objects on demand), `TwxFile` (`readObject`, `readAll`, `issues`, `resolver`, `toolkits`, `locate`), `TwxToolkit` and `TwxLocation` (packed toolkits read on demand), the raw model types (`TwxArchive`, `TwxProcess`, `TwxService`, `TwxNode`, `TwxBusinessObject`, `TwxEpv`, `TwxEnvironmentVariableSet`, `TwxUca`, ...), `TwxResolver` (callee signatures, type and coach view names), `withNotMapped` and `isLiteralMapping` (mappings joined with a signature), `parseRef`, `localRef`, `SYSTEM_DATA_TYPES`, `TwxReadError`, `TwxLimits`. |
+| `twx-kit/archive` | Reads a `.twx` archive under limits (file size, entry count, entry size, total size) into its index (`TwxArchive`): `META-INF/package.xml`, the BPD, service and business object files up front, other objects, the `package.xml` and the content of packed toolkits on demand (`toolkitContent`), under the same limits. `TwxReadError` for unreadable or oversized input. |
 | `twx-kit/readers` | The object readers (`readBpd`, `readService`, `readBusinessObject`, `readEpv`, `readEnvironmentVariables`, `readUca`) and the element-level readers they share (scripts, mappings, parameters, variables, loops, diagram data), for consumers that parse object XML themselves. |
 | `twx-kit/package-xml` | Reads `META-INF/package.xml`: project, branch, snapshot, toolkit dependencies, declared objects. |
 | `twx-kit/zip` | Safe zip reading: the entry count checked before the archive is parsed, entries inflated under a byte budget with a CRC-32 check, unsafe entry names rejected. |
@@ -45,6 +45,25 @@ console.log(twx.issues.map((i) => i.code)); // e.g. "unknown-child" for an eleme
 ```
 
 `twx.readObject(id)` reads one object on first use and caches it.
+
+## Packed toolkits
+
+An export packs the toolkits it depends on as `toolkits/<snapshot id>.zip`, each a TWX of its own (often most of the export's size). Opening the export does not touch them; each is read only when asked for, with the same readers and under the export's limits:
+
+```ts
+for (const toolkit of twx.toolkits()) {
+  // Nothing is inflated yet: entry, snapshotId, and the export's dependency on it (prefix, name, acronym).
+  console.log(toolkit.entry, toolkit.dependency?.project.shortName);
+}
+
+const target = await twx.locate(call.calledElement.raw); // "1.…", "/1.…" or "<prefix>/1.…"
+if (target?.scope === 'toolkit') {
+  const kit = await target.toolkit.open(); // a TwxFile of its own, read once
+  const service = await kit?.readObject(target.id);
+}
+```
+
+`locate` looks in the toolkit a reference's prefix names, else in the export (or the toolkit it is called on), then in the toolkits of its dependencies, then in the other packed toolkits. It reads only the index of the toolkits it looks in. The same id can be in the export and in a toolkit: use `location.key` (the id for the export's objects, `<toolkit entry>#<id>` for a toolkit's) to tell objects apart. A toolkit that cannot be read is a `toolkit-unreadable` issue of the export; the export and the other toolkits are read as before.
 
 ## License
 

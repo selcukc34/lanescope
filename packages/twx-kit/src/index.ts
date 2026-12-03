@@ -6,7 +6,7 @@
 // synthetic export for tests.
 
 export type * from './model';
-export { openTwx, TwxFile, type OpenTwxOptions } from './twxFile';
+export { openTwx, TwxFile, TwxToolkit, type OpenTwxOptions, type TwxLocation } from './twxFile';
 export { DEFAULT_TWX_LIMITS, TwxReadError, type TwxLimits } from './twxReader';
 export { localRef, parseRef, SYSTEM_DATA_TYPES, TwxResolver, type TwxCallee, type TwxResolverSource } from './resolver';
 export { isLiteralMapping, withNotMapped } from './activities';
