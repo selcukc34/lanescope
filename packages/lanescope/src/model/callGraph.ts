@@ -3,12 +3,13 @@
 // of a service), wherever it sits (inside sub-processes too). Pure: no
 // vscode, no file access; service diagrams come from the package's
 // CalleeDiagramSource. Used by the search (callers, opening a hit where it
-// is called) and meant as the source of a "Calls" tree later.
+// is called) and by the Calls tree of the Explorer (src/views/treeData).
 //
 // Nodes are the processes of the package (Bob processes, TWX BPDs, linked
 // processes among them) and the services of a TWX export (every kind; a
 // service without a diagram has no outgoing edges). A call to something
-// the package does not hold is not an edge.
+// the package does not hold is not an edge: it is kept as a MissingCall of
+// the caller (a toolkit's service, or a reference that resolves to nothing).
 
 import type { CalleeDiagramSource, Process, ProcessPackage, ServiceEntry } from './model';
 import { subProcessLevels } from './subProcess';
@@ -42,6 +43,29 @@ export interface CallSite {
   to: CallNodeRef;
 }
 
+/** A calling activity whose target the package does not hold. */
+export interface MissingCall {
+  from: CallNodeRef;
+  /** Diagram id of the call activity or call step. */
+  nodeId: string;
+  name: string;
+  /** Sub-process levels of `from`'s diagram around the activity, outermost first. */
+  levels: string[];
+  missing: {
+    /** The reference as the activity holds it, e.g. "1.…" or "<toolkit prefix>/1.…". */
+    ref: string;
+    /** Name of the target, when the file names it. */
+    name?: string;
+    /** The reference names an object of a toolkit (it carries a toolkit prefix). */
+    toolkit: boolean;
+  };
+}
+
+/** One call a node makes: to a node of the graph, or to something the package does not hold. */
+export type OutgoingCall = CallSite | MissingCall;
+
+export const isMissingCall = (call: OutgoingCall): call is MissingCall => 'missing' in call;
+
 /** A service read for the graph: its entry and its diagram, when it has one. */
 export interface ServiceDiagram {
   entry: ServiceEntry;
@@ -54,13 +78,21 @@ export class CallGraph {
   private readonly byKey = new Map<string, CallGraphNode>();
   private readonly out = new Map<string, CallSite[]>();
   private readonly in = new Map<string, CallSite[]>();
+  private readonly all = new Map<string, OutgoingCall[]>();
 
-  constructor(nodes: CallGraphNode[], sites: CallSite[]) {
+  /** `sites` in diagram order; a site to a node the graph does not have is dropped. */
+  constructor(nodes: CallGraphNode[], sites: OutgoingCall[]) {
     for (const n of nodes) this.byKey.set(refKey(n.ref), n);
     for (const s of sites) {
-      if (!this.byKey.has(refKey(s.from)) || !this.byKey.has(refKey(s.to))) continue;
+      if (!this.byKey.has(refKey(s.from))) continue;
+      if (isMissingCall(s)) {
+        push(this.all, refKey(s.from), s);
+        continue;
+      }
+      if (!this.byKey.has(refKey(s.to))) continue;
       push(this.out, refKey(s.from), s);
       push(this.in, refKey(s.to), s);
+      push(this.all, refKey(s.from), s);
     }
   }
 
@@ -76,6 +108,11 @@ export class CallGraph {
   /** The calls `ref` makes, in diagram order. */
   callees(ref: CallNodeRef): CallSite[] {
     return [...(this.out.get(refKey(ref)) ?? [])];
+  }
+
+  /** Every call `ref` makes, in diagram order: to nodes of the graph and to what the package does not hold. */
+  outgoing(ref: CallNodeRef): OutgoingCall[] {
+    return [...(this.all.get(refKey(ref)) ?? [])];
   }
 
   /** The calls made to `ref`: processes' activities first, then services' steps, each in node order. */
@@ -161,11 +198,20 @@ export async function readServiceDiagrams(pkg: ProcessPackage): Promise<ServiceD
   return out;
 }
 
+export interface CallGraphOptions {
+  /**
+   * Tell a call of a packed toolkit's object from one that resolves to
+   * nothing (MissingCall.missing.toolkit), by the toolkits' package.xml.
+   * Without it, only a reference with a toolkit prefix counts as a toolkit's.
+   */
+  toolkits?: boolean;
+}
+
 /**
  * The call graph of a package. `services` are its service diagrams as
  * readServiceDiagrams gives them (read here when left out).
  */
-export async function buildCallGraph(pkg: ProcessPackage, services?: ServiceDiagram[]): Promise<CallGraph> {
+export async function buildCallGraph(pkg: ProcessPackage, services?: ServiceDiagram[], options: CallGraphOptions = {}): Promise<CallGraph> {
   const diagrams = services ?? (await readServiceDiagrams(pkg));
   const source = pkg.calleeDiagrams;
   const nodes: CallGraphNode[] = [
@@ -173,15 +219,25 @@ export async function buildCallGraph(pkg: ProcessPackage, services?: ServiceDiag
     ...diagrams.map((s) => ({ ref: { kind: 'service' as const, id: s.entry.id }, name: s.entry.name, label: s.entry.kind, levelId: s.entry.id, hasDiagram: s.diagram !== undefined })),
   ];
   const resolve = callTarget(pkg, source, new Set(diagrams.map((s) => s.entry.id)));
-  const sites: CallSite[] = [];
-  const add = (from: CallNodeRef, diagram: Process) => {
+  const sites: OutgoingCall[] = [];
+  const toolkitObject = options.toolkits ? source?.toolkitObject?.bind(source) : undefined;
+  const add = async (from: CallNodeRef, diagram: Process) => {
     for (const n of diagram.nodes) {
-      const to = n.calledElement ? resolve(n.calledElement.id) : undefined;
-      if (to) sites.push({ from, nodeId: n.id, name: n.name || n.id, levels: subProcessLevels(diagram, n), to });
+      const called = n.calledElement;
+      if (!called) continue;
+      const to = resolve(called.id);
+      const site = { from, nodeId: n.id, name: n.name || n.id, levels: subProcessLevels(diagram, n) };
+      if (to) {
+        sites.push({ ...site, to });
+        continue;
+      }
+      const inToolkit = isToolkitRef(called.id) ? {} : await toolkitObject?.(called.id);
+      const name = called.name ?? inToolkit?.name;
+      sites.push({ ...site, missing: { ref: called.id, ...(name ? { name } : {}), toolkit: inToolkit !== undefined } });
     }
   };
-  for (const p of pkg.processes) add({ kind: 'process', id: p.id }, p);
-  for (const s of diagrams) if (s.diagram) add({ kind: 'service', id: s.entry.id }, s.diagram);
+  for (const p of pkg.processes) await add({ kind: 'process', id: p.id }, p);
+  for (const s of diagrams) if (s.diagram) await add({ kind: 'service', id: s.entry.id }, s.diagram);
   return new CallGraph(nodes, sites);
 }
 
@@ -198,6 +254,11 @@ function callTarget(pkg: ProcessPackage, source: CalleeDiagramSource | undefined
     const process = processByLevel.get(id) ?? processByLevel.get(ref);
     return process !== undefined ? { kind: 'process', id: process } : undefined;
   };
+}
+
+/** A reference with a toolkit prefix ("<prefix>/1.…"): an object of a toolkit, not of the export. */
+function isToolkitRef(ref: string): boolean {
+  return ref.lastIndexOf('/') > 0;
 }
 
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {

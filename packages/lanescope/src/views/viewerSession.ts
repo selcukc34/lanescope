@@ -72,11 +72,18 @@
 // (src/trace) on every render. descriptionChanged() re-reads it after the
 // same quiet period as the file and redraws the shown package. It does not
 // touch the comparison, the warnings or the exports.
+//
+// Explorer tree: after every good render the session tells `rendered` what
+// the tree shows (the package and the marks of the comparison); reveal()
+// sends a clicked tree item to the webview, which goes there the way a
+// search result goes; the webview's "selectionChanged" goes to
+// `selectionChanged`, so the tree can follow the selection.
 
 import * as path from 'node:path';
 import { diffProcess, matchProcess } from '../diff/diff';
 import { toDiagramXml } from '../bpmn/toDiagramXml';
 import { BPMN_EXPORT_COMMENT } from './exportFiles';
+import type { DiffMark } from '../diff/diff';
 import type { Process, ProcessPackage } from '../model/model';
 import { findSubProcess, isSubProcessLevelId, SUB_LEVEL_PREFIX, subProcessDiagram, subProcessLevelId } from '../model/subProcess';
 import { MAX_PATH_DEPTH, openInPath, resolvePath } from './navigation';
@@ -97,6 +104,7 @@ import {
   type LevelSummary,
   type OpenCalleeMessage,
   type RenderMessage,
+  type RevealTarget,
   type SearchMessage,
   type TraceView,
   type ViewerSettings,
@@ -136,6 +144,28 @@ export interface ViewerSessionDeps {
   comparer?: CompareHost;
   /** Reads an attached description and hears when one is attached or cleared. */
   descriptions?: DescriptionHost;
+  /** Hears every good render: what the Explorer tree shows. */
+  rendered?: (state: RenderedState) => void;
+  /** Hears the webview's selection (debounced there). */
+  selectionChanged?: (selection: ViewerSelection) => void;
+}
+
+/** What a good render shows, for the Explorer tree. */
+export interface RenderedState {
+  pkg: ProcessPackage;
+  /** The process chosen in the picker. */
+  rootProcessId: string;
+  /**
+   * Added and changed elements of the chosen process (by node id), while
+   * the comparison lists them and "Highlight changes" is on; undefined otherwise.
+   */
+  changes?: { processId: string; marks: Record<string, DiffMark> };
+}
+
+/** The webview's selection: the drawn path (level ids, root first) and the selected node, if any. */
+export interface ViewerSelection {
+  path: string[];
+  nodeId?: string;
 }
 
 /** The editor side of the description check (file read, remembering, watching). */
@@ -287,6 +317,8 @@ export class ViewerSession {
   /** Increases with every attach or clear; older reads are dropped. */
   private descriptionGeneration = 0;
   private descriptionTimer: unknown;
+  /** The webview's last selection. */
+  private selection: ViewerSelection | undefined;
   private readonly timers: Timers;
   private readonly debounceMs: number;
   private readonly now: () => number;
@@ -309,6 +341,26 @@ export class ViewerSession {
   /** Level ids of the drawn path, the chosen process first. */
   get currentPath(): string[] {
     return this.good ? this.good.render.path.map((l) => l.id) : [];
+  }
+
+  /** The webview's last selection (the drawn path and the selected node). */
+  get currentSelection(): ViewerSelection | undefined {
+    return this.selection ? { path: [...this.selection.path], ...(this.selection.nodeId !== undefined ? { nodeId: this.selection.nodeId } : {}) } : undefined;
+  }
+
+  /** The package of the shown diagram, once one is drawn. */
+  get shownPackage(): ProcessPackage | undefined {
+    return this.good?.loaded.pkg;
+  }
+
+  /**
+   * An Explorer tree item was clicked: the webview goes to `target`. False
+   * when nothing is drawn yet (or the viewer is closed), so nothing is sent.
+   */
+  reveal(target: RevealTarget): boolean {
+    if (this.disposed || !this.webviewReady || !this.good) return false;
+    this.post({ type: 'reveal', target });
+    return true;
   }
 
   /** Resolves when the latest render request has finished. */
@@ -492,6 +544,9 @@ export class ViewerSession {
       await this.pending;
     } else if (msg.type === 'search') {
       await this.answerSearch(msg);
+    } else if (msg.type === 'selectionChanged') {
+      this.selection = { path: msg.path, ...(msg.nodeId !== undefined ? { nodeId: msg.nodeId } : {}) };
+      this.deps.selectionChanged?.(this.currentSelection!);
     } else if (msg.type === 'openCallee') {
       this.pending = this.run('navigate', msg);
       await this.pending;
@@ -735,6 +790,7 @@ export class ViewerSession {
       // The tab switches are for this render only: the kept render (re-sent to a reloaded webview) has none.
       this.post({ ...result.render, ...once });
       if (this.failure) this.post(this.banner(this.failure));
+      this.deps.rendered?.(renderedState(result));
     } else {
       this.failure = result;
       // Keep the last good diagram on screen and report the failure above it.
@@ -898,6 +954,18 @@ export class ViewerSession {
   private post(message: HostMessage): void {
     if (this.webviewReady && !this.disposed) this.deps.post(message);
   }
+}
+
+/** What the Explorer tree takes from a render. */
+function renderedState(built: Built): RenderedState {
+  const { render } = built;
+  const diff = render.diff;
+  const marked = diff !== undefined && diff.note === undefined && render.options.highlightChanges && built.serviceRoot === undefined;
+  return {
+    pkg: built.loaded.pkg,
+    rootProcessId: render.rootProcessId,
+    ...(marked ? { changes: { processId: render.rootProcessId, marks: diff.marks } } : {}),
+  };
 }
 
 /** The Trace tab of a description with none of the checked sections. */

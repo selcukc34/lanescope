@@ -46,9 +46,21 @@ vi.mock('vscode', () => {
   }
   const disposable = { dispose: () => undefined };
   const memento = { get: () => undefined, update: async () => undefined };
+  class Disposable {
+    constructor(readonly dispose: () => void) {}
+    static from() {
+      return disposable;
+    }
+  }
+  class EventEmitter {
+    event = () => disposable;
+    fire() {}
+    dispose() {}
+  }
   return {
     Uri,
-    Disposable: { from: () => disposable },
+    Disposable,
+    EventEmitter,
     RelativePattern: class {},
     ViewColumn: { Beside: -2 },
     FileType: { Directory: 2 },
@@ -59,6 +71,9 @@ vi.mock('vscode', () => {
       executeCommand: async () => undefined,
     },
     window: {
+      // The Explorer trees: registered, never shown here.
+      createTreeView: () => ({ ...disposable, visible: false, reveal: async () => undefined }),
+      registerFileDecorationProvider: () => disposable,
       registerCustomEditorProvider: (_: string, p: (typeof calls.providers)[number]) => (calls.providers.push(p), disposable),
       showWarningMessage: async (m: string) => void calls.warnings.push(m),
       showErrorMessage: async (m: string) => void calls.errors.push(m),
@@ -121,6 +136,7 @@ function openViewer() {
       onDidReceiveMessage: () => ({ dispose: () => undefined }),
     },
     onDidDispose: () => ({ dispose: () => undefined }),
+    onDidChangeViewState: () => ({ dispose: () => undefined }),
   };
   calls.providers[0].resolveCustomEditor({ uri: vscode.Uri.file(zip) }, panel);
 }

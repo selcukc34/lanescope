@@ -32,6 +32,10 @@ export class TwxCalleeDiagrams implements CalleeDiagramSource {
     return localRef(ref);
   }
 
+  toolkitObject(ref: string): Promise<{ name?: string } | undefined> {
+    return this.resolver.toolkitObject(localRef(ref));
+  }
+
   name(ref: string): string | undefined {
     return this.resolver.callee(localRef(ref))?.name;
   }

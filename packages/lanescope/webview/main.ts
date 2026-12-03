@@ -16,10 +16,12 @@ import type {
   HostMessage,
   RefreshErrorMessage,
   RenderMessage,
+  RevealTarget,
   ShowLevelMessage,
   ViewOptions,
   WebviewMessage,
 } from '../src/views/protocol';
+import { isRevealMessage } from '../src/views/protocol';
 import type { TraceTarget } from '../src/trace/trace';
 import type { SearchCaller, SearchLevel, SearchObject, SearchResult, SearchScope, SearchTarget } from '../src/search/search';
 import { clear, h } from './dom';
@@ -305,6 +307,7 @@ function createViewer(): NavigatedViewer {
     panel.select(el && el.type !== 'bpmn:Participant' && el.type !== 'bpmn:Process' ? el.id : undefined);
     // Something else is selected than the search row went to: its mark goes, the list stays where it is.
     panel.clearSearchActive();
+    notifySelection();
   });
   // The one way the selection is drawn: every select (a click, a Changes or Trace row, the
   // selection kept over a re-render or brought back after a drill-down) goes through here.
@@ -401,6 +404,8 @@ async function render(msg: RenderMessage): Promise<void> {
     if (reveal && isShown(reveal.where)) finishReveal(reveal);
     overlay.hidden = true;
     showUpdated(msg.loadedAt);
+    // The Explorer tree follows the drawn level and its selection.
+    notifySelection();
   } catch (err) {
     if (generation !== importGeneration) return;
     showError({
@@ -451,6 +456,7 @@ function revealElement(id: string, fromSearch = false): void {
   panel.select(shownId);
   revealInView(element);
   if (!fromSearch) panel.showTab('details');
+  notifySelection();
 }
 
 /** Margin, in screen pixels, an element is given from the edge of the view when the view has to move. */
@@ -506,6 +512,7 @@ function finishReveal(reveal: PendingReveal): void {
   if (reveal.id === undefined) {
     viewer.get<Selection>('selection').select(null);
     panel.select(undefined);
+    notifySelection();
     return;
   }
   revealElement(reveal.id, reveal.fromSearch === true);
@@ -596,6 +603,56 @@ function showCaller(caller: SearchCaller): void {
 function showLevel(level: SearchLevel, more: string[] = []): ShowLevelMessage {
   const below = [...level.below, ...more];
   return level.serviceId !== undefined ? { type: 'showLevel', serviceId: level.serviceId, below } : { type: 'showLevel', processId: level.processId!, below };
+}
+
+/**
+ * An item of the Explorer tree was clicked: go there as a search result
+ * goes (goTo). When the object that holds the item is open in the drawn
+ * path (drilled down to), the levels above it stay; otherwise its diagram
+ * becomes the root. A business object: the Data tab.
+ */
+function revealFromTree(target: RevealTarget): void {
+  if (!current) return;
+  if (target.kind === 'dataType') {
+    panel.showType(target.name);
+    return;
+  }
+  const path = currentPath();
+  const at = path.indexOf(target.levelId);
+  let where: ShowLevelMessage;
+  if (at >= 0) {
+    const below = [...path.slice(1, at + 1), ...target.below];
+    where = current.serviceRoot
+      ? { type: 'showLevel', serviceId: path[0], below }
+      : { type: 'showLevel', processId: current.rootProcessId, below };
+  } else {
+    where = target.serviceId !== undefined
+      ? { type: 'showLevel', serviceId: target.serviceId, below: [...target.below] }
+      : { type: 'showLevel', processId: target.processId!, below: [...target.below] };
+  }
+  goTo(where, target.nodeId, false);
+}
+
+/** Quiet period before the selection is told to the host (the Explorer tree follows it). */
+const SELECTION_DEBOUNCE_MS = 150;
+let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+/** The selection last told to the host: the same one is not sent again. */
+let sentSelection: string | undefined;
+
+/** Tells the host the drawn path and the selected node (none for a flow, a lane or the process), once it settles. */
+function notifySelection(): void {
+  if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+  selectionTimer = setTimeout(() => {
+    selectionTimer = undefined;
+    if (!current) return;
+    const id = panel.selection;
+    const nodeId = id !== undefined && current.elements[id]?.kind === 'node' ? id : undefined;
+    const path = currentPath();
+    const key = `${pathKey(path)}\u0001${nodeId ?? ''}`;
+    if (key === sentSelection) return;
+    sentSelection = key;
+    vscode.postMessage({ type: 'selectionChanged', path, ...(nodeId !== undefined ? { nodeId } : {}) });
+  }, SELECTION_DEBOUNCE_MS);
 }
 
 /** What is shown as the root: the chosen process, or a service on its own. */
@@ -981,6 +1038,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     showSearchResult(msg.requestId, msg.result);
   } else if (msg?.type === 'exportSource' && (msg.format === 'svg' || msg.format === 'png')) {
     void exportImage(msg);
+  } else if (isRevealMessage(msg)) {
+    revealFromTree(msg.target);
   }
 });
 

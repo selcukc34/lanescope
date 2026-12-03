@@ -395,7 +395,36 @@ export interface SearchResultMessage {
   result: SearchResult;
 }
 
-export type HostMessage = RenderMessage | ErrorMessage | RefreshErrorMessage | ExportSourceMessage | DescriptionStatusMessage | SearchResultMessage;
+/**
+ * Where an item of the Explorer tree goes in the editor: a level of the
+ * viewer and, optionally, a node on it; or a business object (the Data tab).
+ */
+export type RevealTarget =
+  | {
+      kind: 'level';
+      /** The object whose diagram holds the node: a process of the package (its id in `processes`) ... */
+      processId?: string;
+      /** ... or a service (its object id). Exactly one of the two is set. */
+      serviceId?: string;
+      /** The level id that object is opened with (a process: originalId ?? id; a service: its object id). */
+      levelId: string;
+      /** Sub-process levels to open below the object's diagram, outermost first. */
+      below: string[];
+      /** The node to select; none selects nothing (the object's summary in Details). */
+      nodeId?: string;
+    }
+  | { kind: 'dataType'; name: string };
+
+/**
+ * Host -> webview: an item of the Explorer tree was clicked. The webview goes
+ * there the way a search result goes (open the level, select, scroll, Details).
+ */
+export interface RevealMessage {
+  type: 'reveal';
+  target: RevealTarget;
+}
+
+export type HostMessage = RenderMessage | ErrorMessage | RefreshErrorMessage | ExportSourceMessage | DescriptionStatusMessage | SearchResultMessage | RevealMessage;
 
 /** Webview -> host: the webview script is loaded and listening. */
 export interface ReadyMessage {
@@ -446,6 +475,17 @@ export interface ShowLevelMessage {
   processId?: string;
   serviceId?: string;
   below: string[];
+}
+
+/**
+ * Webview -> host: the selection changed (debounced): the drawn path, root
+ * first, and the selected node, if a node is selected. The Explorer tree
+ * follows it.
+ */
+export interface SelectionChangedMessage {
+  type: 'selectionChanged';
+  path: string[];
+  nodeId?: string;
 }
 
 /** Webview -> host: the user asked to compare the diagram with another file (Compare…). */
@@ -518,7 +558,8 @@ export type WebviewMessage =
   | NewDescriptionMessage
   | DescriptionStatusRequestMessage
   | SearchMessage
-  | ShowLevelMessage;
+  | ShowLevelMessage
+  | SelectionChangedMessage;
 
 /** A webview message after parseWebviewMessage. */
 export type ParsedWebviewMessage = Exclude<WebviewMessage, ExportDataMessage> | ParsedExportData;
@@ -586,6 +627,17 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
       below: [...(msg.below as string[])],
     };
   }
+  if (
+    msg.type === 'selectionChanged' &&
+    onlyKeys(msg, ['type', 'path', 'nodeId']) &&
+    Array.isArray(msg.path) &&
+    msg.path.length > 0 &&
+    msg.path.length <= MAX_PATH_DEPTH &&
+    msg.path.every(isId) &&
+    (msg.nodeId === undefined || isId(msg.nodeId))
+  ) {
+    return { type: 'selectionChanged', path: [...(msg.path as string[])], ...(msg.nodeId !== undefined ? { nodeId: msg.nodeId as string } : {}) };
+  }
   if (msg.type === 'setOptions' && typeof msg.options === 'object' && msg.options !== null) {
     const o = msg.options as Record<string, unknown>;
     if (typeof o.hideGeneratedFlowLabels === 'boolean' && typeof o.hideEmptyLanes === 'boolean' && typeof o.highlightChanges === 'boolean') {
@@ -596,6 +648,29 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
     }
   }
   return undefined;
+}
+
+/**
+ * Checks a reveal message from the host in the webview: the host is trusted,
+ * but a message of another shape is dropped rather than half handled.
+ */
+export function isRevealMessage(value: unknown): value is RevealMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const msg = value as Record<string, unknown>;
+  if (msg.type !== 'reveal' || typeof msg.target !== 'object' || msg.target === null) return false;
+  const t = msg.target as Record<string, unknown>;
+  if (t.kind === 'dataType') return isId(t.name);
+  return (
+    t.kind === 'level' &&
+    (t.processId === undefined) !== (t.serviceId === undefined) &&
+    (t.processId === undefined || isId(t.processId)) &&
+    (t.serviceId === undefined || isId(t.serviceId)) &&
+    isId(t.levelId) &&
+    Array.isArray(t.below) &&
+    t.below.length < MAX_PATH_DEPTH &&
+    t.below.every(isId) &&
+    (t.nodeId === undefined || isId(t.nodeId))
+  );
 }
 
 function onlyKeys(msg: Record<string, unknown>, keys: readonly string[]): boolean {
