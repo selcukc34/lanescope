@@ -169,6 +169,8 @@ export interface NodeDetails {
   toolkit?: string;
   /** The toolkit object is declared in the toolkit's package.xml but its file is not packed in the export. */
   declaredOnly?: true;
+  /** declaredOnly, and the toolkit is System Data (built into every BAW server); openUnavailable says so. */
+  builtInToolkit?: true;
   /** openCallee opens a process (BPD) of a packed toolkit. */
   openToolkitProcess?: true;
   /** REST steps of a service: the external service and its operation. */
@@ -385,8 +387,9 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = ['bpmn', 'svg', 'png'];
 export const MAX_EXPORT_BYTES = 50 * 1024 * 1024;
 
 /**
- * Host -> webview: draw this BPMN (the export XML: every flow name and lane
- * kept) with fixed light colours and send it back as an image (exportData).
+ * Host -> webview: draw this BPMN (the export XML: every lane kept, the flow
+ * names as the toolbar shows them) with fixed light colours and send it back
+ * as an image (exportData).
  */
 export interface ExportSourceMessage {
   type: 'exportSource';

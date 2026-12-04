@@ -11,9 +11,16 @@
 
 - **Explorer tree:** two new sections in the Explorer side bar follow the Lanescope editor. **Lanescope Contents** lists the processes (their activities, events and gateways in diagram order, sub-processes with their inside), the services (with the steps of their diagram) and the business objects of the file. **Lanescope Calls** shows who calls whom, from the processes nothing calls down, or, with the **Called by** button, every process and service with what calls it; cycles, chains deeper than 20 levels, toolkit services and calls to something the file does not hold are leaves. Clicking an item opens its level in the editor, selects the node and shows its details (a business object opens the Data tab); a "via" item selects the calling activity. The editor's selection is selected in the Contents tree (new setting `lanescope.explorer.followSelection`, default `true`). While a comparison is highlighted, added and changed nodes carry an **A** / **M** badge. New commands **Lanescope: Reveal in Explorer Tree** and **Lanescope: Collapse All**.
 
+### Changed
+
+- **Export follows "Hide generated flow labels":** while the toggle is on (the default), a BPMN, SVG or PNG export leaves out the flow names that only repeat the target ("To &lt;target&gt;"), as the viewer does. Turn it off to export them. Every other flow name, and the names of condition and default flows, are always exported; every lane is still exported whatever **Show empty lanes** shows. Before, exports always held every generated name.
+- **System Data:** a call of a System Data object, which every `.twx` export declares but never packs, says "System Data is built into every BAW server; exports list its objects but do not include their content, so it cannot be opened here." instead of "Declared in the toolkit but not packed in this export". In **Lanescope Calls** such a call is marked **(built into BAW, toolkit TWSYS)**.
+
 ### Fixed
 
 - A call whose reference carries the prefix of a toolkit dependency no longer resolves to an object of the app with the same id.
+- Services that BAW generates and names after their own id (the client-side human service of an inline user task, the service of an undercover agent, whose name is a shortened copy of its id) are no longer shown by that id. They are named after their owner, e.g. "Approve Order (inline user task)" or "Order Arrived (UCA service)" (", …" when several activities share one; "Unnamed client-side human service" without an owner), the same in Contents, Calls, Search, the breadcrumb and Details, and marked **generated** in lists. The id stays in the tooltip and in Details' **Id** row.
+- Flow labels no longer cover the name of the next activity on short flows between two activities (seen in exports opened in Camunda Modeler, and in the viewer with **Hide generated flow labels** off). A label that would overlap a node, an event or gateway label or another flow label is placed elsewhere on its flow (its longest segment first, further from the line if needed).
 
 ### Internal
 

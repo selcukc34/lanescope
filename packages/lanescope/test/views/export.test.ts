@@ -1,6 +1,7 @@
 // Export of the drawn diagram: default file names and target checks, the
-// webview messages (untrusted input), the BPMN the host builds (every flow
-// name and lane, no script text) and the request flow with the webview.
+// webview messages (untrusted input), the BPMN the host builds (every lane,
+// the flow names the toolbar shows, no script text) and the request flow
+// with the webview.
 
 import * as path from 'node:path';
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
@@ -8,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
+import { isGeneratedFlowLabel } from '../../src/bpmn/layout';
 import type { Process, ProcessPackage } from '../../src/model/model';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import {
@@ -20,7 +22,7 @@ import {
   safeNamePart,
 } from '../../src/views/exportFiles';
 import { MAX_EXPORT_BYTES, parseWebviewMessage, type HostMessage, type RenderMessage } from '../../src/views/protocol';
-import { ViewerSession, type ExportHost, type ExportRequest } from '../../src/views/viewerSession';
+import { exportDiagramOptions, ViewerSession, type ExportHost, type ExportRequest } from '../../src/views/viewerSession';
 import { exportSvg, MAX_PNG_PIXELS, MAX_PNG_SIDE, pngScale, svgDataUrl, svgViewBox } from '../../webview/exportSvg';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
@@ -243,19 +245,27 @@ function session(pkg: ProcessPackage, posted: HostMessage[] = [], exporter?: Exp
 const lastRender = (posted: HostMessage[]) => posted.filter((m): m is RenderMessage => m.type === 'render').at(-1)!;
 
 describe('ViewerSession.exportBpmn: Bob zip', () => {
-  it('keeps every "To X" flow name and the empty Customer lane, whatever the toolbar shows', async () => {
+  /** Flow names of the process that only repeat the target ("To <target>") on a flow without condition or default. */
+  const generatedNames = (process: Process) => {
+    const nameOf = new Map(process.nodes.map((n) => [n.id, n.name]));
+    return process.flows
+      .filter((f) => f.condition === undefined && !f.isDefault && isGeneratedFlowLabel(f, nameOf.get(f.targetId)!))
+      .map((f) => f.name);
+  };
+
+  it('keeps every "To X" flow name and the empty Customer lane when "Hide generated flow labels" is off', async () => {
     const pkg = await readProcessPackage(await readBpmnPackage(BOB));
     const process = pkg.processes[0];
     const posted: HostMessage[] = [];
     const s = session(pkg, posted);
     await s.handleMessage({ type: 'ready' });
-    await s.handleMessage({ type: 'setOptions', options: { hideGeneratedFlowLabels: true, hideEmptyLanes: true, highlightChanges: true } });
-    // The viewer hides them…
+    await s.handleMessage({ type: 'setOptions', options: { hideGeneratedFlowLabels: false, hideEmptyLanes: true, highlightChanges: true } });
+    // The viewer hides the empty lane…
     const shown = await readBack(lastRender(posted).xml);
-    expect(shown.flowNames).not.toContain('To Validate Order SF');
+    expect(shown.flowNames).toContain('To Validate Order SF');
     expect(shown.laneNames).not.toContain('Customer');
 
-    // …the export keeps them.
+    // …the export keeps it, and every flow name.
     const { xml, levelName } = await s.exportBpmn();
     expect(levelName).toBeUndefined();
     // The note comes right after the XML declaration.
@@ -269,7 +279,47 @@ describe('ViewerSession.exportBpmn: Bob zip', () => {
     expect(exported.counts).toEqual({ nodes: 14, flows: 14, lanes: 5 });
     diagramCovers(xml, [...process.nodes.map((n) => n.id), ...process.flows.map((f) => f.id), ...process.lanes.map((l) => l.id)]);
     // The toolbar is as the user left it.
-    expect(s.currentOptions).toEqual({ hideGeneratedFlowLabels: true, hideEmptyLanes: true, highlightChanges: true });
+    expect(s.currentOptions).toEqual({ hideGeneratedFlowLabels: false, hideEmptyLanes: true, highlightChanges: true });
+  });
+
+  it('leaves the generated "To X" names out when "Hide generated flow labels" is on, and keeps every other flow name', async () => {
+    const pkg = await readProcessPackage(await readBpmnPackage(BOB));
+    const process = pkg.processes[0];
+    const generated = generatedNames(process);
+    expect(generated).toContain('To Validate Order SF');
+    const kept = process.flows.map((f) => f.name).filter((n) => n && !generated.includes(n));
+    // Real names, and a generated-looking one that a condition or default keeps.
+    expect(kept.length).toBeGreaterThan(0);
+
+    const posted: HostMessage[] = [];
+    const s = session(pkg, posted);
+    await s.handleMessage({ type: 'ready' });
+    await s.handleMessage({ type: 'setOptions', options: { hideGeneratedFlowLabels: true, hideEmptyLanes: true, highlightChanges: true } });
+    const { xml } = await s.exportBpmn();
+    const exported = await readBack(xml);
+    expect(exported.flowNames).toEqual(kept);
+    for (const name of generated) expect(exported.flowNames).not.toContain(name);
+    // The flows themselves are all there, and the empty lane too.
+    expect(exported.counts).toEqual({ nodes: 14, flows: 14, lanes: 5 });
+    expect(exported.laneNames).toContain('Customer');
+    // The model keeps the names.
+    expect(process.flows.map((f) => f.name)).toEqual(expect.arrayContaining(generated));
+    // The default toolbar of a Bob file hides them as well.
+    const fresh = session(pkg);
+    await fresh.handleMessage({ type: 'ready' });
+    expect(fresh.currentOptions.hideGeneratedFlowLabels).toBe(true);
+    expect((await readBack((await fresh.exportBpmn()).xml)).flowNames).toEqual(kept);
+  });
+
+  it('maps the toolbar to the layout options: lanes always kept, generated names as toggled', () => {
+    expect(exportDiagramOptions({ hideGeneratedFlowLabels: true, hideEmptyLanes: true, highlightChanges: false })).toEqual({
+      hideGeneratedFlowLabels: true,
+      hideEmptyLanes: false,
+    });
+    expect(exportDiagramOptions({ hideGeneratedFlowLabels: false, hideEmptyLanes: true, highlightChanges: true })).toEqual({
+      hideGeneratedFlowLabels: false,
+      hideEmptyLanes: false,
+    });
   });
 
   it('keeps gateway conditions and documentation as plain text', async () => {
@@ -390,9 +440,9 @@ describe('ViewerSession export requests', () => {
     const [older, latest] = sources;
     expect(latest).toMatchObject({ type: 'exportSource', format: 'png' });
     expect(latest.requestId).not.toBe(older.requestId);
-    // The image is drawn from the export XML (every flow name kept).
+    // The image is drawn from the export XML (the toolbar's default hides generated flow names).
     expect(latest.xml).toBe((await s.exportBpmn()).xml);
-    expect(latest.xml).toContain('To Validate Order SF');
+    expect(latest.xml).not.toContain('To Validate Order SF');
 
     await s.handleMessage({ type: 'exportData', requestId: older.requestId, format: 'png', data: pngData });
     await s.handleMessage({ type: 'exportData', requestId: 'export-999', format: 'png', data: pngData });

@@ -25,6 +25,8 @@ export async function twxToProcessPackage(file: TwxFile): Promise<ProcessPackage
   const warnings = file.archive.issues.map((i) => i.message);
   const info = file.archive.package;
   const ctx = new TwxConversion(file);
+  // Generated services (inline user tasks, UCAs) are named after their owner before anything uses their name.
+  await ctx.nameGeneratedServices();
 
   // Objects rejected for a DOCTYPE, by name (from package.xml) and path; their content is never parsed or quoted.
   const label = (id: string) => {

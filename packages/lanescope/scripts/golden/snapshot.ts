@@ -23,7 +23,7 @@ import type { Process, ProcessPackage } from '../../src/model/model';
 import { subProcessDiagram, subProcessLevelId } from '../../src/model/subProcess';
 import { readTwxPackage } from '../../src/twx/twxImport';
 
-/** Options of the diagram export (src/views/viewerSession.ts): every label and lane is kept. */
+/** Options of the diagram export (src/views/viewerSession.ts) with "Hide generated flow labels" off: every label and lane is kept. */
 const DIAGRAM_OPTIONS = { hideGeneratedFlowLabels: false, hideEmptyLanes: false } as const;
 
 /** JSON with sorted object keys; undefined values are left out, Maps become sorted objects. */

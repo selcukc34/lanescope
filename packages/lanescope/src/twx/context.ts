@@ -6,6 +6,7 @@
 import { localRef, parseRef, type TwxFile, type TwxIssue, type TwxService } from 'twx-kit';
 import { docText } from 'twx-kit/text';
 import type { CalleeInternals, DataField, DataType } from '../model/model';
+import { generatedServiceName, serviceOwners, type ServiceOwner } from './generatedNames';
 import { serviceInternals } from './serviceReader';
 
 /** A callee's parameter as the viewer shows it. */
@@ -28,7 +29,11 @@ export interface CalleeInfo {
   kind: string;
   /** processType of a service (12 for a service flow); undefined for a BPD. */
   processType?: string;
-  /** True for objects BAW generates and names after their own id (the UI of an inline user task). */
+  /**
+   * True for services BAW generates and names after their own id (the UI of
+   * an inline user task, a UCA's service); `name` is then the name the
+   * viewer gives them after their owner (./generatedNames).
+   */
   generated: boolean;
   /** Parameters in signature order (inputs and outputs). */
   parameters: CalleeParameter[];
@@ -90,6 +95,8 @@ export class TwxConversion {
   private readonly dependencyPrefixes: ReadonlySet<string>;
   /** Toolkits (entries) a warning was shown for. */
   private readonly warnedToolkits = new Set<string>();
+  /** Owners of the services, for the names of generated ones (nameGeneratedServices). */
+  private owners = new Map<string, ServiceOwner[]>();
 
   constructor(readonly file: TwxFile) {
     this.seenIssues = file.resolver.issues.length;
@@ -104,6 +111,17 @@ export class TwxConversion {
   isToolkitRef(ref: string): boolean {
     const prefix = parseRef(ref).toolkitPrefix;
     return prefix !== undefined && this.dependencyPrefixes.has(prefix);
+  }
+
+  /**
+   * Finds what owns each service (the activities that call it, the UCAs that
+   * run it), so that a generated service is named after its owner. Call it
+   * once, before the first callee(); without it a generated service is
+   * named "Unnamed <kind>".
+   */
+  async nameGeneratedServices(): Promise<void> {
+    this.owners = await serviceOwners(this.file, (ref) => this.isToolkitRef(ref));
+    this.callees.clear();
   }
 
   /** Adds a warning unless the same text was reported before. */
@@ -145,17 +163,19 @@ export class TwxConversion {
     const id = localRef(ref);
     if (!this.callees.has(id)) {
       const raw = this.file.resolver.callee(id);
+      const kind = !raw
+        ? ''
+        : raw.objectKind === 'bpd'
+          ? 'Process'
+          : raw.processType
+            ? (PROCESS_TYPES[raw.processType] ?? `Service (processType ${raw.processType})`)
+            : 'Service';
       this.callees.set(
         id,
         raw && {
           id: raw.id,
-          name: raw.name,
-          kind:
-            raw.objectKind === 'bpd'
-              ? 'Process'
-              : raw.processType
-                ? (PROCESS_TYPES[raw.processType] ?? `Service (processType ${raw.processType})`)
-                : 'Service',
+          name: raw.generated ? generatedServiceName(kind, this.owners.get(raw.id) ?? []) : raw.name,
+          kind,
           ...(raw.processType !== undefined ? { processType: raw.processType } : {}),
           generated: raw.generated,
           parameters: raw.parameters.map((p) => {

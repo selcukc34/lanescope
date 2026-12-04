@@ -2,7 +2,17 @@
 
 import { describe, expect, it } from 'vitest';
 import { readPackageXml } from '../src/packageXml';
-import { localRef, parseRef, TwxResolver } from '../src/resolver';
+import { isGeneratedServiceName, localRef, parseRef, TwxResolver } from '../src/resolver';
+import {
+  ORPHAN_TASK_SERVICE_ID,
+  PRICE_SERVICE_ID,
+  RETURN_TASK_SERVICE_ID,
+  RETURN_UCA_ID,
+  RETURN_UCA_SERVICE_ID,
+  RETURN_UCA_SERVICE_NAME,
+  RETURNS_BPD_ID,
+  syntheticTwx,
+} from '../src/testing/syntheticTwx';
 
 const PACKAGE = `<?xml version="1.0" encoding="UTF-8"?>
 <p:package buildVersion="8.6.6" fixPack="23020" xmlns:p="http://lombardisoftware.com/schema/teamworks/7.0.0/package.xsd">
@@ -41,6 +51,20 @@ describe('TwxResolver', () => {
       ['12.bo', bo],
     ]),
     package: readPackageXml(PACKAGE),
+  });
+
+  it('tells names BAW generated from the id from names a person gave', () => {
+    const cshs = '1.4a2b6c8d-12ab-4def-8012-1a2b3c4d5e6f';
+    expect(isGeneratedServiceName(cshs, cshs)).toBe(true);
+    expect(isGeneratedServiceName(cshs, '4a2b6c8d-12ab-4def-8012-1a2b3c4d5e6f')).toBe(true);
+    // An undercover agent's service: a shortened copy of the id.
+    expect(isGeneratedServiceName('1.4a2b6c8d-12ab-4def-8012-1a2b3c4d5e6f', '2b6c8d-ab-4def-80-1a2b3c4d5e6f')).toBe(true);
+    expect(isGeneratedServiceName(cshs, 'Approve Order')).toBe(false);
+    expect(isGeneratedServiceName(cshs, 'Check 1a2b3c4d5e6f')).toBe(false);
+    expect(isGeneratedServiceName(cshs, '1a2b3c4d5e6f')).toBe(false);
+    expect(isGeneratedServiceName('1.svc', 'svc')).toBe(true);
+    expect(isGeneratedServiceName('1.svc', 'Validate')).toBe(false);
+    expect(isGeneratedServiceName(cshs, undefined)).toBe(false);
   });
 
   it('normalises references', () => {
@@ -99,5 +123,25 @@ describe('TwxResolver', () => {
     expect(await views.coachViewName('64.kit')).toBe('Kit View');
     expect(await views.coachViewName('64.broken')).toBeUndefined();
     expect(views.issues.map((i) => i.code)).toEqual(['toolkit-package-invalid', 'object-unreadable']);
+  });
+});
+
+describe('generated services of the synthetic export', () => {
+  it('marks the services BAW names after their id as generated; their UCA and callers are readable', async () => {
+    const file = await syntheticTwx({ generated: true });
+    expect(file.resolver.callee(RETURN_TASK_SERVICE_ID)).toMatchObject({ name: RETURN_TASK_SERVICE_ID, processType: '10', generated: true });
+    expect(file.resolver.callee(ORPHAN_TASK_SERVICE_ID)).toMatchObject({ generated: true });
+    expect(file.resolver.callee(RETURN_UCA_SERVICE_ID)).toMatchObject({ name: RETURN_UCA_SERVICE_NAME, processType: '9', generated: true });
+    expect(file.resolver.callee(PRICE_SERVICE_ID)).toMatchObject({ name: 'Price Order', generated: false });
+    const uca = await file.readObject(RETURN_UCA_ID);
+    expect(uca).toMatchObject({ kind: 'uca', name: 'Return Arrived', service: { id: RETURN_UCA_SERVICE_ID } });
+    const bpd = file.readObjectNow(RETURNS_BPD_ID);
+    const calls = bpd?.kind === 'bpd' ? bpd.nodes.flatMap((n) => (n.kind === 'call' ? [[n.name, n.activityType, n.calledElement?.id]] : [])) : [];
+    expect(calls).toEqual([
+      ['Approve Return', 'InlineUserTask', RETURN_TASK_SERVICE_ID],
+      ['Second Look', 'InlineUserTask', RETURN_TASK_SERVICE_ID],
+    ]);
+    // The default export has none of them.
+    expect((await syntheticTwx()).resolver.serviceIds().some((id) => (file.resolver.callee(id)?.generated ?? false))).toBe(false);
   });
 });

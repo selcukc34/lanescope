@@ -21,7 +21,7 @@ import type { DiffMark } from '../diff/diff';
 import { isMissingCall, refKey, type CallGraph, type CallGraphNode, type CallNodeRef, type OutgoingCall } from '../model/callGraph';
 import { KIND_LABELS, loopShortText, loopTypeText } from '../model/labels';
 import type { CalleeDiagramSource, CallTarget, FlowNode, FlowNodeKind, Process, ProcessPackage, ServiceEntry } from '../model/model';
-import { toolkitLabel } from '../model/model';
+import { isSystemDataToolkit, parseLevelKey, toolkitLabel } from '../model/model';
 import { subProcessLevelId, subProcessLevels } from '../model/subProcess';
 import { MAX_PATH_DEPTH } from './navigation';
 import type { RevealTarget } from './protocol';
@@ -309,7 +309,7 @@ export class ContentsTree {
           description: group === 'services' ? s.kind : undefined,
           icon: group === 'processes' ? 'process' : 'service',
           expandable: openable,
-          tooltip: `${s.kind}: ${s.name} (toolkit ${short})${openability.openable ? '' : ` (${openability.reason})`}`,
+          tooltip: `${s.kind}: ${s.name}${generatedId(s)} (toolkit ${short})${openability.openable ? '' : ` (${openability.reason})`}`,
           ...(openable ? { target: { kind: 'level' as const, serviceId: s.id, levelId: s.id, below: [] } } : {}),
         },
         parent,
@@ -353,7 +353,7 @@ export class ContentsTree {
             description: s.kind,
             icon: 'service',
             expandable: openable,
-            tooltip: openability && !openability.openable ? `${s.kind}: ${s.name} (${openability.reason})` : `${s.kind}: ${s.name}`,
+            tooltip: `${s.kind}: ${s.name}${generatedId(s)}${openability && !openability.openable ? ` (${openability.reason})` : ''}`,
             ...(openable ? { target: { kind: 'level' as const, serviceId: s.id, levelId: s.id, below: [] } } : {}),
           },
           parent,
@@ -674,22 +674,32 @@ export class CallsTree {
 
   /**
    * A call of a packed toolkit's object: "(toolkit X)", expandable to what the
-   * object calls; "(declared only)" when its file is not packed; "(cycle)"
-   * when it is already in this chain of calls.
+   * object calls; "(declared only)" when its file is not packed ("(built into
+   * BAW)" for System Data, which no export packs); "(cycle)" when it is
+   * already in this chain of calls.
    */
   private toolkitItem(id: string, path: string[], location: CallTarget, via: string, target: RevealTarget | undefined, name?: string): TreeItemData {
     const toolkit = location.toolkit!;
     const short = toolkit.shortName ?? toolkit.name;
     const label = name ?? location.name ?? location.id;
     const cycle = path.includes(location.key);
-    const tag = !location.inArchive ? `(declared only, toolkit ${short})` : cycle ? `(cycle, toolkit ${short})` : `(toolkit ${short})`;
+    const builtIn = !location.inArchive && isSystemDataToolkit(toolkit);
+    const tag = builtIn
+      ? `(built into BAW, toolkit ${short})`
+      : !location.inArchive
+        ? `(declared only, toolkit ${short})`
+        : cycle
+          ? `(cycle, toolkit ${short})`
+          : `(toolkit ${short})`;
     const item: TreeItemData = {
       id,
       label,
       description: `${tag} ${via}`,
-      tooltip: !location.inArchive
-        ? `${label}: declared in toolkit ${toolkitLabel(toolkit)} but not packed in this export`
-        : `${label}: in toolkit ${toolkitLabel(toolkit)}${toolkit.snapshot ? `, snapshot ${toolkit.snapshot}` : ''}`,
+      tooltip: builtIn
+        ? `${label}: in toolkit ${toolkitLabel(toolkit)}, which is built into every BAW server; exports do not include its content`
+        : !location.inArchive
+          ? `${label}: declared in toolkit ${toolkitLabel(toolkit)} but not packed in this export`
+          : `${label}: in toolkit ${toolkitLabel(toolkit)}${toolkit.snapshot ? `, snapshot ${toolkit.snapshot}` : ''}`,
       icon: cycle ? 'cycle' : 'toolkit',
       expandable: location.inArchive && !cycle && this.input.source !== undefined,
       ...(target ? { target } : {}),
@@ -829,4 +839,12 @@ function subProcessLevelsOf(process: Process, nodeId: string): string[] {
 /** The object id of a reference, without a toolkit prefix. */
 function localRef(ref: string): string {
   return ref.slice(ref.lastIndexOf('/') + 1);
+}
+
+/**
+ * ", id 1.…" for a service BAW generated (its kind ends with ", generated"):
+ * it is named after its owner, so the tooltip gives its id as well.
+ */
+function generatedId(s: ServiceEntry): string {
+  return s.kind.endsWith(', generated') ? `, id ${parseLevelKey(s.id).id}` : '';
 }

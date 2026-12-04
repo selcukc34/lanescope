@@ -148,7 +148,8 @@ export function readServiceDiagram(id: string, ctx: TwxConversion, warnings: str
   const documentation = docText(raw.documentation) ?? docText(raw.description) ?? '';
   const process: Process = {
     id: raw.id,
-    name: raw.name || raw.id,
+    // A generated service (inline user task, UCA) is named after its owner, as everywhere else.
+    name: ctx.callee(raw.id)?.name ?? (raw.name || raw.id),
     documentation,
     source: { kind: raw.processType === HUMAN_SERVICE ? 'humanService' : 'serviceFlow', processType: raw.processType },
     lanes: [],

@@ -8,14 +8,14 @@ import JSZip from 'jszip';
 import { openTwx, type TwxFile } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
 import { buildCallGraph, isMissingCall } from '../../src/model/callGraph';
-import { toolkitKey, type ProcessPackage } from '../../src/model/model';
+import { isSystemDataToolkit, toolkitKey, type ProcessPackage } from '../../src/model/model';
 import { findObject, search } from '../../src/search/search';
 import { buildSearchIndex } from '../../src/search/searchIndex';
 import { twxToProcessPackage } from '../../src/twx/twxImport';
 import type { NodeDetails, RenderMessage } from '../../src/views/protocol';
 import { CallsTree, ContentsTree, type TreeItemData } from '../../src/views/treeData';
 import { ViewerSession } from '../../src/views/viewerSession';
-import { DECLARED_ONLY } from '../../src/views/viewModel';
+import { DECLARED_ONLY, SYSTEM_DATA_NOT_PACKED } from '../../src/views/viewModel';
 import {
   BASE_ENTRY,
   BASE_PREFIX,
@@ -180,6 +180,25 @@ describe('drill-down into packed toolkits', () => {
     const log = node(v.last(), 'Log');
     expect(log).toMatchObject({ openUnavailable: DECLARED_ONLY, declaredOnly: true, toolkit: 'Synthetic Base (SYNBASE), snapshot 1.0' });
     expect(log.openCallee).toBeUndefined();
+    expect(log.builtInToolkit).toBeUndefined();
+  });
+
+  it('a declared-only object of System Data says that the toolkit is built into BAW', async () => {
+    // The same base toolkit, named as BAW names System Data in its package.xml.
+    const base = await JSZip.loadAsync(await syntheticBaseBytes());
+    base.remove(`objects/${WRITE_LOG_ID}.xml`);
+    const packageXml = await base.file('META-INF/package.xml')!.async('string');
+    expect(packageXml).toContain('Synthetic Base');
+    base.file('META-INF/package.xml', packageXml.replaceAll('Synthetic Base', 'System Data').replaceAll('SYNBASE', 'TWSYS'));
+    const { pkg } = await open({ [BASE_ENTRY]: await base.generateAsync({ type: 'uint8array' }) });
+    const v = await session(pkg);
+    await v.send({ type: 'showLevel', serviceId: FORMAT, below: [] });
+    const log = node(v.last(), 'Log');
+    expect(log).toMatchObject({ openUnavailable: SYSTEM_DATA_NOT_PACKED, declaredOnly: true, builtInToolkit: true, toolkit: 'System Data (TWSYS), snapshot 1.0' });
+    expect(SYSTEM_DATA_NOT_PACKED).toBe(
+      'System Data is built into every BAW server; exports list its objects but do not include their content, so it cannot be opened here.',
+    );
+    expect(log.openCallee).toBeUndefined();
   });
 });
 
@@ -325,5 +344,16 @@ describe('toolkit warnings', () => {
     await pkg.calleeDiagrams?.toolkitContents?.(KIT_ENTRY);
     await pkg.calleeDiagrams?.read(SEND);
     expect(pkg.calleeDiagrams?.toolkitWarnings?.()).toEqual(['Toolkit Synthetic Kit (SYNKIT) packs toolkits of its own; they are not read.']);
+  });
+});
+
+describe('isSystemDataToolkit', () => {
+  it('knows System Data by its package.xml name or acronym, and nothing else', () => {
+    expect(isSystemDataToolkit({ name: 'System Data', shortName: 'TWSYS' })).toBe(true);
+    expect(isSystemDataToolkit({ name: 'system data ' })).toBe(true);
+    expect(isSystemDataToolkit({ name: 'toolkits/2064.x.zip', shortName: 'SYSD' })).toBe(true);
+    expect(isSystemDataToolkit({ name: 'Synthetic Base', shortName: 'SYNBASE' })).toBe(false);
+    expect(isSystemDataToolkit({ name: 'UI Toolkit', shortName: 'SYSBPMUI' })).toBe(false);
+    expect(isSystemDataToolkit({ name: 'System Data Extras', shortName: 'SDX' })).toBe(false);
   });
 });
