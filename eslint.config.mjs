@@ -96,4 +96,55 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // lanescope-browser runs in Chrome and Edge: the same Node-free rules as lanescope-core, and
+    // untrusted text (XML, names from an export or a server) only ever goes into text nodes.
+    files: ['packages/lanescope-browser/src/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'vscode', message: 'lanescope-browser is a browser extension.' },
+            { name: 'lanescope', message: 'lanescope-browser uses lanescope-core, not Lanescope.' },
+            { name: 'bpmn-js', message: 'lanescope-browser draws no diagrams (yet).' },
+            { name: 'bpmn-moddle', message: 'lanescope-browser draws no diagrams (yet).' },
+            { name: 'elkjs', message: 'lanescope-browser draws no diagrams (yet).' },
+            { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            ...NODE_BUILTINS.map((name) => ({ name, message: 'lanescope-browser runs in a browser.' })),
+          ],
+          patterns: [
+            { group: ['node:*'], message: 'lanescope-browser runs in a browser.' },
+            { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { group: ['bpmn-js/*', 'elkjs/*', 'lanescope/*'], message: 'lanescope-browser has no diagram, layout or Lanescope code.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['Buffer', 'process', 'global', 'require', '__dirname', '__filename', 'setImmediate', 'clearImmediate'].map((name) => ({
+          name,
+          message: 'lanescope-browser runs in a browser: use Uint8Array, TextDecoder and standard JavaScript.',
+        })),
+      ],
+      'no-eval': 'error',
+      'no-implied-eval': 'error',
+      'no-new-func': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]",
+          message: 'Untrusted text goes into text nodes only (textContent, ./panel/dom h()).',
+        },
+        {
+          selector: "CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln|createContextualFragment)$/]",
+          message: 'Untrusted text goes into text nodes only (textContent, ./panel/dom h()).',
+        },
+        {
+          selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^on/]",
+          message: 'No inline event handlers; use addEventListener.',
+        },
+      ],
+    },
+  },
 );

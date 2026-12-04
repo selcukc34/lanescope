@@ -68,10 +68,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # lanescope-core (with twx-kit/core) bundled for the browser without
-      # shims: fails on any Node or vscode import or Node global. `npm run
-      # lint` runs it too; this step shows it, with the bundle size, on its own.
-      - name: Browser-safe check (lanescope-core)
+      # lanescope-core and lanescope-browser (with twx-kit/core) bundled for
+      # the browser without shims: fails on any Node or vscode import or Node
+      # global. `npm run lint` runs it too; this step shows it, with the
+      # bundle size, on its own.
+      - name: Browser-safe check (lanescope-core, lanescope-browser)
         run: npm run check:browser-safe
 
       # The real BAW exports (local/fixtures/) are never in the repository,
@@ -101,5 +102,14 @@ jobs:
         with:
           name: vsix
           path: packages/lanescope/*.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+      # The browser extension's zip (npm run package writes it); never published.
+      - name: Upload browser extension zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lanescope-browser
+          path: local/output/lanescope-browser/lanescope-browser-*.zip
           if-no-files-found: error
           retention-days: 14

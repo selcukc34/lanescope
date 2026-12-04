@@ -3,7 +3,7 @@
 The Node-free logic of Lanescope, shared by the tools in this repository that show IBM Business Automation Workflow `.twx` exports:
 
 - **Lanescope**, the read-only VS Code extension (`packages/lanescope`), which bundles it into `dist/extension.js` (and its types into the webview).
-- **lanescope-browser** (planned), a browser extension that opens the `.twx` of a branch next to Process Designer.
+- **lanescope-browser** (`packages/lanescope-browser`), the Chrome and Edge side panel next to Process Designer, which bundles it into its panel and worker.
 
 Private: not published, version `0.0.0`. It is used inside this workspace only, by package name (`lanescope-core` or `lanescope-core/<subpath>`).
 

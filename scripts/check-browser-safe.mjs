@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Browser-safe check: lanescope-core (and twx-kit's Node-free entry,
-// twx-kit/core) must run in a browser without Node. Bundles every source
-// file of packages/lanescope-core/src and packages/twx-kit/src/core.ts with
+// Browser-safe check: lanescope-core, lanescope-browser and twx-kit's
+// Node-free entry (twx-kit/core) must run in a browser without Node. Bundles
+// every source file of packages/lanescope-core/src and
+// packages/lanescope-browser/src, and packages/twx-kit/src/core.ts, with
 // esbuild (platform "browser", no shims, nothing written) and fails when
 //
 //   - anything resolves to vscode, a node:* module or a Node builtin
@@ -81,9 +82,11 @@ function nodeGlobalsOf(file) {
 export async function checkBrowserSafe(rootDir) {
   // esbuild reports real paths (on macOS the temp folder is under a symlink).
   const root = existsSync(rootDir) ? realpathSync(rootDir) : rootDir;
-  const entryPoints = [...tsFiles(path.join(root, 'packages', 'lanescope-core', 'src')), path.join(root, 'packages', 'twx-kit', 'src', 'core.ts')].filter((f) =>
-    existsSync(f),
-  );
+  const entryPoints = [
+    ...tsFiles(path.join(root, 'packages', 'lanescope-core', 'src')),
+    ...tsFiles(path.join(root, 'packages', 'lanescope-browser', 'src')),
+    path.join(root, 'packages', 'twx-kit', 'src', 'core.ts'),
+  ].filter((f) => existsSync(f));
   const problems = [];
   if (entryPoints.length === 0) return { entryPoints, inputs: 0, problems, size: undefined };
 

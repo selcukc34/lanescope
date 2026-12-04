@@ -6,7 +6,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To
 
 ## Repository layout
 
-This repository is an npm workspace. Each package lives in `packages/<name>/`; the Lanescope extension is in `packages/lanescope/`, its Node-free logic in `packages/lanescope-core/` and the TWX reader in `packages/twx-kit/`. The root holds the shared tooling: one `package-lock.json`, the dev dependencies, `eslint.config.mjs`, `tsconfig.base.json`, `vitest.config.ts` and the repository checks in `scripts/`.
+This repository is an npm workspace. Each package lives in `packages/<name>/`; the Lanescope extension is in `packages/lanescope/`, the browser extension in `packages/lanescope-browser/`, their shared Node-free logic in `packages/lanescope-core/` and the TWX reader in `packages/twx-kit/`. The root holds the shared tooling: one `package-lock.json`, the dev dependencies, `eslint.config.mjs`, `tsconfig.base.json`, `vitest.config.ts` and the repository checks in `scripts/`.
 
 Packages import each other by package name only (for example `'twx-kit'`), never through a relative path out of their folder. `npm run lint` checks this.
 

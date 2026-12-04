@@ -19,6 +19,7 @@ An npm workspace: each package is in `packages/`, and the commands below run eve
 | Package | What it is |
 | --- | --- |
 | [`packages/lanescope`](packages/lanescope) | The Lanescope extension (Open VSX `selcukc.lanescope`) |
+| [`packages/lanescope-browser`](packages/lanescope-browser) | Lanescope for Chrome and Edge: a side panel next to BAW Process Designer that downloads the open branch with the browser session and searches it (private, not published) |
 | [`packages/lanescope-core`](packages/lanescope-core) | Lanescope's Node-free logic (model, search, call graph, Explorer tree data), shared with a planned browser extension (private) |
 
 More packages for working with TWX exports are planned.
@@ -28,7 +29,7 @@ npm ci            # install
 npm run lint      # ESLint, package boundary check, tracked-file guard
 npm test          # all tests
 npm run build     # type-check and bundle
-npm run package   # packages/lanescope/lanescope-<version>.vsix
+npm run package   # packages/lanescope/lanescope-<version>.vsix and local/output/lanescope-browser/lanescope-browser-<version>.zip
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute and [SECURITY.md](SECURITY.md) to report a security issue.

@@ -1,0 +1,76 @@
+// The manifest the extension ships: the fewest permissions, no host
+// permission up front, no content script, a strict CSP, the version of
+// package.json, and only expected files in the build.
+
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// @ts-expect-error: a JavaScript build script without type declarations.
+import { buildExtension } from '../esbuild.mjs';
+
+const PACKAGE = path.join(__dirname, '..');
+const pkg = JSON.parse(readFileSync(path.join(PACKAGE, 'package.json'), 'utf8')) as { version: string };
+const out = mkdtempSync(path.join(tmpdir(), 'lanescope-browser-build-'));
+let manifest: Record<string, unknown>;
+
+beforeAll(async () => {
+  await buildExtension({ outdir: out, production: true });
+  manifest = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+}, 60_000);
+
+afterAll(() => rmSync(out, { recursive: true, force: true }));
+
+describe('manifest.json', () => {
+  it('is Manifest V3, named Lanescope, with the version of package.json', () => {
+    expect(manifest.manifest_version).toBe(3);
+    expect(manifest.name).toBe('Lanescope');
+    expect(manifest.version).toBe(pkg.version);
+    expect(manifest.description).toBe('Search and explore IBM Business Automation Workflow process apps next to Process Designer. Read-only; data stays in your browser.');
+    expect(JSON.stringify(manifest)).not.toMatch(/official|partner/i);
+  });
+
+  it('asks for sidePanel, storage and tabs only, and for no host up front', () => {
+    expect(manifest.permissions).toEqual(['sidePanel', 'storage', 'tabs']);
+    expect(manifest.host_permissions).toEqual([]);
+    expect(manifest.optional_host_permissions).toEqual(['https://*/*']);
+    expect(manifest.optional_permissions).toBeUndefined();
+    expect(JSON.stringify(manifest)).not.toContain('<all_urls>');
+    expect(JSON.stringify(manifest.permissions)).not.toMatch(/scripting|webRequest|cookies|debugger|history|downloads|management|nativeMessaging/);
+  });
+
+  it('has no content script and nothing web pages can load', () => {
+    expect(manifest.content_scripts).toBeUndefined();
+    expect(manifest.web_accessible_resources).toBeUndefined();
+    expect(manifest.externally_connectable).toBeUndefined();
+  });
+
+  it('allows its own scripts only', () => {
+    expect(manifest.content_security_policy).toEqual({ extension_pages: "script-src 'self'; object-src 'none'" });
+    const html = readFileSync(path.join(out, 'panel.html'), 'utf8');
+    expect(html).toContain("script-src 'self'");
+    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
+    expect(html).not.toMatch(/\son[a-z]+=/i);
+  });
+
+  it('opens the side panel from the toolbar button', () => {
+    expect(manifest.side_panel).toEqual({ default_path: 'panel.html' });
+    expect(manifest.background).toEqual({ service_worker: 'background.js', type: 'module' });
+    expect(manifest.minimum_chrome_version).toBe('116');
+  });
+
+  it('builds the expected files only, without source maps in production', () => {
+    const files = readdirSync(out, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => path.relative(out, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
+      .sort();
+    expect(files).toEqual(['background.js', 'icons/icon128.png', 'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'manifest.json', 'panel.css', 'panel.html', 'panel.js', 'worker.js']);
+    for (const f of ['panel.js', 'worker.js', 'background.js']) {
+      const js = readFileSync(path.join(out, f), 'utf8');
+      expect(js).not.toContain('sourceMappingURL');
+      // No remote code or service: the only URL in the bundles is a link in one of jszip's error messages.
+      const urls = [...new Set(js.match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}\/[^"'`\s)]*/gi) ?? [])];
+      expect(urls.filter((u) => u !== 'https://stuk.github.io/jszip/documentation/howto/read_zip.html'), f).toEqual([]);
+    }
+  });
+});

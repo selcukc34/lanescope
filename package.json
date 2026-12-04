@@ -16,7 +16,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
-    "package": "npm run package -w lanescope",
+    "package": "npm run package -w lanescope && npm run package -w lanescope-browser",
     "f5:prepare": "npm run f5:prepare -w lanescope",
     "golden": "npm run golden -w lanescope --"
   },
