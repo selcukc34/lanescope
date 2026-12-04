@@ -31,6 +31,24 @@ export const SYSTEM_DATA_TYPES: Readonly<Record<string, string>> = {
   '12.8a176cc2-eebb-4310-a9c7-9bc62b3a8002': 'XMLElement',
 };
 
+/**
+ * True when a service's name is one BAW generated from its id instead of a
+ * name a person gave: the id itself ("1.4a2b6c8d-…", the client-side human
+ * service of an inline user task), the id without its "1." prefix, or a
+ * shortened copy of the id that ends with its last group (the service of an
+ * undercover agent, e.g. "2b6c8d-ab-4def-80-1a2b3c4d5e6f" for
+ * "1.4a2b6c8d-12ab-4def-8012-1a2b3c4d5e6f"). These objects have no other
+ * name in their XML or in package.xml.
+ */
+export function isGeneratedServiceName(id: string, name: string | undefined): boolean {
+  if (name === undefined) return false;
+  const trimmed = name.trim();
+  const bare = id.replace(/^\d+\./, '');
+  if (trimmed === id || trimmed === bare) return true;
+  const tail = bare.slice(bare.lastIndexOf('-') + 1);
+  return tail.length >= 8 && /^[0-9a-f-]+$/i.test(trimmed) && trimmed.includes('-') && trimmed.toLowerCase().endsWith(`-${tail.toLowerCase()}`);
+}
+
 /** "dep/12.x" → "12.x", "itm.12.x" → "12.x"; a plain id stays as it is. */
 export function localRef(ref: string): string {
   const id = ref.slice(ref.lastIndexOf('/') + 1).trim();
@@ -55,7 +73,11 @@ export interface TwxCallee {
   objectKind: 'bpd' | 'service';
   /** processType of a service as written; undefined for a BPD. */
   processType?: string;
-  /** True for objects BAW generates and names after their own id (the UI of an inline user task). */
+  /**
+   * True for services BAW generates and names after their own id (the UI of
+   * an inline user task, the service of an undercover agent); see
+   * isGeneratedServiceName. `name` is then that generated name.
+   */
   generated: boolean;
   /** The classic signature (inputs and outputs) in seq order. */
   parameters: TwxParameter[];
@@ -150,7 +172,7 @@ export class TwxResolver {
       name: name ?? id,
       objectKind: 'service',
       ...(processType !== undefined ? { processType } : {}),
-      generated: name === id,
+      generated: isGeneratedServiceName(id, name ?? id),
       parameters: classicSignature(children(typed, 'processParameter'), 'processParameterId'),
     };
   }

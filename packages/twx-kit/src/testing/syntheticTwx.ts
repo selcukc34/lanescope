@@ -51,6 +51,15 @@
 //   kit service flow "Format Notice"   Start -> Log (calls "<base prefix>/Write Log") -> End
 //   kit BPD "Escalate Order"   lane Kit Users: Start -> Notify (calls "/Send Notice") -> End
 //   base service flow "Write Log"   Start -> End
+//
+// With `generated`, the export also holds objects BAW generates and names
+// after their own id (package.xml and the object XML name them so):
+//   BPD "Handle Returns"   Start -> Approve Return -> Second Look -> End;
+//     both activities are inline user tasks with the same generated
+//     client-side human service (name = its id)
+//   a generated client-side human service nothing calls (name = its id)
+//   UCA "Return Arrived" with the service BAW made for it (undercover agent
+//     service, processType 9), named with a shortened copy of its id
 
 import JSZip from 'jszip';
 import { readTwxArchive, type TwxArchiveContent } from '../twxReader';
@@ -805,7 +814,125 @@ export interface SyntheticOptions {
   extended?: boolean;
   /** Also two packed toolkits and an app service calling into them (see the header). */
   toolkits?: boolean;
+  /** Also the generated objects of the header: inline user task services and a UCA's service. */
+  generated?: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Generated objects (`generated`)
+
+export const RETURNS_BPD_ID = '25.00000000-0000-4000-8000-000000000030';
+/** The client-side human service of the inline user tasks of Handle Returns. */
+export const RETURN_TASK_SERVICE_ID = '1.00000000-0000-4000-8000-000000000031';
+/** A generated client-side human service that nothing calls. */
+export const ORPHAN_TASK_SERVICE_ID = '1.00000000-0000-4000-8000-000000000032';
+/** The undercover agent service of "Return Arrived". */
+export const RETURN_UCA_SERVICE_ID = '1.00000000-0000-4000-8000-000000000033';
+/** Its name, a shortened copy of its id as BAW writes it. */
+export const RETURN_UCA_SERVICE_NAME = '000000-00-4000-80-000000000033';
+export const RETURN_UCA_ID = '4.00000000-0000-4000-8000-000000000034';
+
+const GENERATED_OBJECTS = `
+    <object id="${RETURNS_BPD_ID}" name="Handle Returns" type="bpd"/>
+    <object id="${RETURN_TASK_SERVICE_ID}" name="${RETURN_TASK_SERVICE_ID}" type="process"/>
+    <object id="${ORPHAN_TASK_SERVICE_ID}" name="${ORPHAN_TASK_SERVICE_ID}" type="process"/>
+    <object id="${RETURN_UCA_SERVICE_ID}" name="${RETURN_UCA_SERVICE_NAME}" type="process"/>
+    <object id="${RETURN_UCA_ID}" name="Return Arrived" type="underCoverAgent"/>`;
+
+const inlineTask = (id: string, name: string, x: number) => `<bpmn:callActivity id="${id}" name="${name}" calledElement="${RETURN_TASK_SERVICE_ID}">
+      <bpmn:extensionElements>
+        <nodeVisualInfo x="${x}" y="40" width="95" height="70"/>
+        <activityType>InlineUserTask</activityType>
+      </bpmn:extensionElements>
+    </bpmn:callActivity>`;
+
+const RETURNS_BPMN2 = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="returns:defs">
+  <bpmn:process id="${RETURNS_BPD_ID}" name="Handle Returns">
+    <bpmn:laneSet id="returns:lanes">
+      <bpmn:lane id="returns:lane" name="Clerk">
+        <bpmn:flowNodeRef>returns:start</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>returns:approve</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>returns:second</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>returns:end</bpmn:flowNodeRef>
+        ${vis(0, 0, 800, 160)}
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="returns:start" name="Start">${vis(40, 63, 24, 24)}</bpmn:startEvent>
+    ${inlineTask('returns:approve', 'Approve Return', 140)}
+    ${inlineTask('returns:second', 'Second Look', 320)}
+    <bpmn:endEvent id="returns:end" name="End">${vis(500, 63, 24, 24)}</bpmn:endEvent>
+    <bpmn:sequenceFlow id="returns:f1" sourceRef="returns:start" targetRef="returns:approve"/>
+    <bpmn:sequenceFlow id="returns:f2" sourceRef="returns:approve" targetRef="returns:second"/>
+    <bpmn:sequenceFlow id="returns:f3" sourceRef="returns:second" targetRef="returns:end"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+
+const RETURNS_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <bpd id="${RETURNS_BPD_ID}" name="Handle Returns">
+    <bpmn2Data>${escapeXml(RETURNS_BPMN2)}</bpmn2Data>
+    <BusinessProcessDiagram id="returns:diagram">
+      <pool id="returns:pool">
+        <name>Pool</name>
+        <dimension><size w="800" h="160"/></dimension>
+        <lane id="returns:lane">
+          <name>Clerk</name>
+          <height>160</height>
+          ${flowObject('returns:start', 40, 63)}
+          ${flowObject('returns:approve', 140, 40)}
+          ${flowObject('returns:second', 320, 40)}
+          ${flowObject('returns:end', 500, 63)}
+        </lane>
+      </pool>
+    </BusinessProcessDiagram>
+  </bpd>
+</teamworks>`;
+
+/** A generated client-side human service: Start -> Coach -> End, named after its id. */
+const generatedTaskService = (id: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${id}" name="${id}">
+    <processType>10</processType>
+    <isRootProcess>false</isRootProcess>
+    <coachflow>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext">
+        <ns3:globalUserTask id="${id}:task" name="${id}">
+          <ns3:extensionElements>
+            <ext:userTaskImplementation id="${id}:impl">
+              <ns3:startEvent id="${id}:start" name="Start"/>
+              <ext:formTask id="${id}:coach" name="Coach"/>
+              <ns3:endEvent id="${id}:end" name="End"/>
+              <ns3:sequenceFlow id="${id}:f1" sourceRef="${id}:start" targetRef="${id}:coach"/>
+              <ns3:sequenceFlow id="${id}:f2" sourceRef="${id}:coach" targetRef="${id}:end"/>
+            </ext:userTaskImplementation>
+          </ns3:extensionElements>
+        </ns3:globalUserTask>
+      </ns3:definitions>
+    </coachflow>
+  </process>
+</teamworks>`;
+
+/** The undercover agent service BAW made for "Return Arrived" (processType 9). */
+const RETURN_UCA_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${RETURN_UCA_SERVICE_ID}" name="${RETURN_UCA_SERVICE_NAME}">
+    <processType>9</processType>
+    <isRootProcess>false</isRootProcess>
+  </process>
+</teamworks>`;
+
+const RETURN_UCA_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <underCoverAgent id="${RETURN_UCA_ID}" name="Return Arrived">
+    <processRef>/${RETURN_UCA_SERVICE_ID}</processRef>
+    <ucaEventTypeRef>2115.1</ucaEventTypeRef>
+    <schedType>2</schedType>
+    <schedEventName>return-arrived</schedEventName>
+    <implementationType>Variable</implementationType>
+    <isEnabled>true</isEnabled>
+    <queue>Async Queue</queue>
+  </underCoverAgent>
+</teamworks>`;
 
 const withOtherIds = (xml: string) => xml.replaceAll(BPD_ID, OTHER_BPD_ID).replace(/\b(node|flow|lane):/g, '$1-b2:');
 
@@ -961,6 +1088,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
       .replace('<dependencies/>', `<dependencies>${KIT_DEPENDENCY}</dependencies>`)
       .replace('\n  </objects>', `\n    <object id="${NOTIFY_SERVICE_ID}" name="Notify Customer" type="process"/>\n  </objects>`);
   }
+  if (options.generated) packageXml = packageXml.replace('\n  </objects>', `${GENERATED_OBJECTS}\n  </objects>`);
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -981,6 +1109,13 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
     zip.file(`objects/${CARRIER_UCA_ID}.xml`, CARRIER_UCA_OBJECT);
     zip.file(`objects/${NIGHTLY_UCA_ID}.xml`, NIGHTLY_UCA_OBJECT);
     zip.file(`objects/${CLERKS_ID}.xml`, CLERKS_OBJECT);
+  }
+  if (options.generated) {
+    zip.file(`objects/${RETURNS_BPD_ID}.xml`, RETURNS_OBJECT);
+    zip.file(`objects/${RETURN_TASK_SERVICE_ID}.xml`, generatedTaskService(RETURN_TASK_SERVICE_ID));
+    zip.file(`objects/${ORPHAN_TASK_SERVICE_ID}.xml`, generatedTaskService(ORPHAN_TASK_SERVICE_ID));
+    zip.file(`objects/${RETURN_UCA_SERVICE_ID}.xml`, RETURN_UCA_SERVICE);
+    zip.file(`objects/${RETURN_UCA_ID}.xml`, RETURN_UCA_OBJECT);
   }
   if (options.toolkits) {
     zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);

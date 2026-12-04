@@ -31,7 +31,7 @@ Status: **extraction complete**. The archive infrastructure, the API (`openTwx`,
 
 New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warnings, callees as the viewer names them, services one level deep, business objects as data types) and `src/twx/convert.ts` (scripts, parameters, variables and call mappings to the diagram model). `twxImport.ts` opens the export with `openTwx` and converts the raw model into a `ProcessPackage`.
 
-**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view and BPD issues), and everything about drawing (kinds, bounds, ports, lane bands, XML-safe ids). Lanescope did not use the new raw fields at first; it now converts loops (`TwxLoop`, see Loops) and still does not use pre/post assignments, activity conditions, message definitions, UCAs, EPVs or environment variables.
+**Stayed in Lanescope:** the DOCTYPE messages that name Lanescope (`src/input/doctypeMessages.ts`), `dependencyLabel` (in `src/twx/twxImport.ts`), the warning texts (including the text for twx-kit's coach view and BPD issues), and everything about drawing (kinds, bounds, ports, lane bands, XML-safe ids). Lanescope did not use the new raw fields at first; it now converts loops (`TwxLoop`, see Loops) and UCAs (only the service a UCA runs, to name a generated service after it), and still does not use pre/post assignments, activity conditions, message definitions, EPVs or environment variables.
 
 **Done in two steps** (services first, then BPDs and the other objects). A behaviour snapshot of Lanescope's reading pipeline (`npm run golden -- <label>`, output under `local/`) stayed identical across both, and reading the largest local export took as long as before.
 
@@ -53,6 +53,7 @@ New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warn
 | `withNotMapped(mappings, signature)` | Joins a call's mappings with the callee's signature: one entry per parameter (its first mapping or `notMapped`), then the rest (decision 4). |
 | `isLiteralMapping(mapping)` | Process Designer's literal form (`""text""` or `mappingMode` "literal"). |
 | `parseRef`, `localRef`, `SYSTEM_DATA_TYPES` | References as written → object id and toolkit prefix; System Data type names. |
+| `isGeneratedServiceName(id, name)` | True for a service name BAW generated from the id (inline user task services, undercover agent services); `TwxCallee.generated`. Their XML and `package.xml` hold no other name; a consumer names them after their owner (the calling activity, the UCA). |
 | `twx-kit/archive`: `readTwxArchive`, `readTwxFile` | The archive layer under the API (`TwxArchiveContent`: index, objects read up front, lazy reads, `toolkitContent(entry)` → `TwxToolkitContent` with `index()` and `read()`). |
 | `twx-kit/readers` | The object readers (`readBpd`, `readService`, `readBusinessObject`, `readEpv`, `readEnvironmentVariables`, `readUca`) and the element-level readers (script, mappings, parameters, variables, loop, activity condition, diagram data). |
 | Issue codes | Archive: `unsafe-entry`, ... (see `twxReader.ts`); packed toolkits: `toolkit-unreadable` (on the export), `toolkit-nested` (on the toolkit). Objects: `unreadable-object`, `doctype`, `missing-id`, `unknown-child`, `model-mismatch`, `no-model`; BPDs also `unreadable-model`, `no-process` (and `doctype` for the embedded BPMN2 model). |
@@ -265,7 +266,7 @@ Tests move with their code: the reader parts of `test/twx/*.test.ts` and `test/s
 | `FlowNode.bounds` | Lanescope: BPD `diagram.classic` (`inLane` + lane tops, `attached` + `visual` x,y) and `diagram.visual` size, else `nodeSize`; services `visual`, else `classic.absolute` / `TwxService.startPoint` |
 | `FlowNode.script`, `CalleeStep.script` | `TwxScriptNode.script` (`language`, `text`; Lanescope normalises line ends) |
 | `FlowNode.calledElement.id`, `CalleeStep.calledId` | `TwxCallNode.calledElement.id` |
-| `calledElement.name`, `kind` (", generated"), `calledName`, `calledKind` | Callee object name and `serviceType` / BPD (helper; generated = name equals id) |
+| `calledElement.name`, `kind` (", generated"), `calledName`, `calledKind` | Callee object name and `serviceType` / BPD (helper; generated: `isGeneratedServiceName`, the name then derived from the owner by Lanescope) |
 | `calledElement.internals` | Lanescope (`CalleeInternals` from the callee's `TwxService`) |
 | `FlowNode.inputs`, `outputs` (call) | Callee `TwxProcess` / `TwxService` `inputs`, `outputs` (classic signature, `seq` order) |
 | `inputMappings`, `outputMappings` (`DataMapping`) | `TwxCallNode.mappings` / `TwxIntegrationNode.mappings` joined with the signature (helper: adds `notMapped`); `literal` from `mappingMode` or the `""…""` form; parameter name from the signature, else `counterpart` |

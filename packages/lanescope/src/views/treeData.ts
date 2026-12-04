@@ -21,7 +21,7 @@ import type { DiffMark } from '../diff/diff';
 import { isMissingCall, refKey, type CallGraph, type CallGraphNode, type CallNodeRef, type OutgoingCall } from '../model/callGraph';
 import { KIND_LABELS, loopShortText, loopTypeText } from '../model/labels';
 import type { CalleeDiagramSource, CallTarget, FlowNode, FlowNodeKind, Process, ProcessPackage, ServiceEntry } from '../model/model';
-import { isSystemDataToolkit, toolkitLabel } from '../model/model';
+import { isSystemDataToolkit, parseLevelKey, toolkitLabel } from '../model/model';
 import { subProcessLevelId, subProcessLevels } from '../model/subProcess';
 import { MAX_PATH_DEPTH } from './navigation';
 import type { RevealTarget } from './protocol';
@@ -309,7 +309,7 @@ export class ContentsTree {
           description: group === 'services' ? s.kind : undefined,
           icon: group === 'processes' ? 'process' : 'service',
           expandable: openable,
-          tooltip: `${s.kind}: ${s.name} (toolkit ${short})${openability.openable ? '' : ` (${openability.reason})`}`,
+          tooltip: `${s.kind}: ${s.name}${generatedId(s)} (toolkit ${short})${openability.openable ? '' : ` (${openability.reason})`}`,
           ...(openable ? { target: { kind: 'level' as const, serviceId: s.id, levelId: s.id, below: [] } } : {}),
         },
         parent,
@@ -353,7 +353,7 @@ export class ContentsTree {
             description: s.kind,
             icon: 'service',
             expandable: openable,
-            tooltip: openability && !openability.openable ? `${s.kind}: ${s.name} (${openability.reason})` : `${s.kind}: ${s.name}`,
+            tooltip: `${s.kind}: ${s.name}${generatedId(s)}${openability && !openability.openable ? ` (${openability.reason})` : ''}`,
             ...(openable ? { target: { kind: 'level' as const, serviceId: s.id, levelId: s.id, below: [] } } : {}),
           },
           parent,
@@ -839,4 +839,12 @@ function subProcessLevelsOf(process: Process, nodeId: string): string[] {
 /** The object id of a reference, without a toolkit prefix. */
 function localRef(ref: string): string {
   return ref.slice(ref.lastIndexOf('/') + 1);
+}
+
+/**
+ * ", id 1.…" for a service BAW generated (its kind ends with ", generated"):
+ * it is named after its owner, so the tooltip gives its id as well.
+ */
+function generatedId(s: ServiceEntry): string {
+  return s.kind.endsWith(', generated') ? `, id ${parseLevelKey(s.id).id}` : '';
 }

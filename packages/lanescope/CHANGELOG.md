@@ -19,6 +19,7 @@
 ### Fixed
 
 - A call whose reference carries the prefix of a toolkit dependency no longer resolves to an object of the app with the same id.
+- Services that BAW generates and names after their own id (the client-side human service of an inline user task, the service of an undercover agent, whose name is a shortened copy of its id) are no longer shown by that id. They are named after their owner, e.g. "Approve Order (inline user task)" or "Order Arrived (UCA service)" (", …" when several activities share one; "Unnamed client-side human service" without an owner), the same in Contents, Calls, Search, the breadcrumb and Details, and marked **generated** in lists. The id stays in the tooltip and in Details' **Id** row.
 - Flow labels no longer cover the name of the next activity on short flows between two activities (seen in exports opened in Camunda Modeler, and in the viewer with **Hide generated flow labels** off). A label that would overlap a node, an event or gateway label or another flow label is placed elsewhere on its flow (its longest segment first, further from the line if needed).
 
 ### Internal

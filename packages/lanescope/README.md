@@ -101,6 +101,7 @@ A call in a `.twx` export can be opened as a diagram of its own: a service flow,
 - Calls that cannot be opened say why instead of showing a button: **Not in this export**, **Declared in the toolkit but not packed in this export** or **External service** (REST steps and external services). A call of a System Data object says that System Data is built into every BAW server: exports list its objects but do not include their content. Calls of the services and processes of packed toolkits open too: see [Toolkits](#toolkits).
 - Picking another process in the selector starts a new path.
 - A service is read when it is first opened, not when the file is opened.
+- Services that BAW generates and names after their own id (the client-side human service of an inline user task, the service of an undercover agent) are named after what owns them, e.g. **Approve Order (inline user task)** or **Order Arrived (UCA service)** (with ", …" when several activities share one), or **Unnamed client-side human service** when nothing owns them. The name is the same in the Explorer trees, the Search tab, the breadcrumb and the details panel; lists mark them as **generated**, and the id is in the tooltip and the details panel's **Id** row. The Raw XML search shows the file as it is, with the id as the name.
 
 ### Toolkits
 

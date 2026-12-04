@@ -24,9 +24,10 @@ import {
   type ToolkitRef,
   toolkitLabel,
 } from '../model/model';
-import { localRef, type TwxFile, type TwxToolkit } from 'twx-kit';
+import { isGeneratedServiceName, localRef, type TwxFile, type TwxToolkit } from 'twx-kit';
 import { readBpd } from './bpdReader';
 import { toolkitWarning, TwxConversion } from './context';
+import { generatedServiceName } from './generatedNames';
 import { readServiceDiagram } from './serviceReader';
 
 /** processType of the services that have a diagram. */
@@ -56,7 +57,7 @@ export class TwxCalleeDiagrams implements CalleeDiagramSource {
     const out: ServiceEntry[] = [];
     for (const id of this.resolver.serviceIds()) {
       const callee = this.resolver.callee(id);
-      if (callee) out.push({ id, name: callee.name, kind: callee.kind });
+      if (callee) out.push({ id, name: callee.name, kind: entryKind(callee) });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
@@ -105,17 +106,25 @@ export class TwxCalleeDiagrams implements CalleeDiagramSource {
     this.takeToolkitIssues();
     if (!location) return undefined;
     if (location.scope === 'app') {
-      const name = location.name ?? this.resolver.callee(location.id)?.name;
+      // package.xml names a generated service after its id: the viewer's name wins.
+      const callee = location.kind === 'service' ? this.resolver.callee(location.id) : undefined;
+      const name = callee?.generated ? callee.name : (location.name ?? callee?.name);
       return { key: location.key, id: location.id, objectKind: location.kind, inArchive: location.inArchive, ...(name !== undefined ? { name } : {}) };
     }
     const toolkit = await this.toolkitInfo(location.toolkit.entry);
-    if (location.name !== undefined) this.toolkitNames.set(location.key, location.name);
+    let name = location.name;
+    if (location.kind === 'service' && isGeneratedServiceName(location.id, name)) {
+      // Named after its id: the toolkit's own name for it once the toolkit is open, else its kind.
+      name = this.opened.get(location.toolkit.entry)?.callee(location.id)?.name ?? generatedServiceName('Service', []);
+    } else if (name !== undefined) {
+      this.toolkitNames.set(location.key, name);
+    }
     return {
       key: location.key,
       id: location.id,
       objectKind: location.kind,
       inArchive: location.inArchive,
-      ...(location.name !== undefined ? { name: location.name } : {}),
+      ...(name !== undefined ? { name } : {}),
       ...(toolkit ? { toolkit } : {}),
     };
   }
@@ -154,7 +163,7 @@ export class TwxCalleeDiagrams implements CalleeDiagramSource {
       if (!callee) continue;
       const key = toolkitKey(entry, id);
       this.toolkitNames.set(key, callee.name);
-      services.push({ id: key, name: callee.name, kind: callee.kind });
+      services.push({ id: key, name: callee.name, kind: entryKind(callee) });
     }
     const byName = (a: ServiceEntry, b: ServiceEntry) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
     return { toolkit, processes: processes.sort(byName), services: services.sort(byName) };
@@ -177,6 +186,7 @@ export class TwxCalleeDiagrams implements CalleeDiagramSource {
           return undefined;
         }
         const ctx = new TwxConversion(file);
+        await ctx.nameGeneratedServices();
         this.opened.set(entry, ctx);
         this.takeToolkitIssues();
         return ctx;
@@ -266,4 +276,9 @@ function toolkitRef(t: TwxToolkit, file: TwxFile): ToolkitRef {
   const shortName = pkg?.project.shortName ?? t.dependency?.project.shortName;
   const snapshot = pkg?.snapshot?.name ?? t.dependency?.snapshot.name;
   return { entry: t.entry, name, ...(shortName ? { shortName } : {}), ...(snapshot ? { snapshot } : {}) };
+}
+
+/** A service's kind as lists show it: "…, generated" for a service BAW generated (named after its owner). */
+function entryKind(callee: { kind: string; generated: boolean }): string {
+  return callee.generated ? `${callee.kind}, generated` : callee.kind;
 }
