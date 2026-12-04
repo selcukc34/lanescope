@@ -167,7 +167,7 @@ describe('search on Bob output', () => {
   it('has no scripts and no toolkits to leave out', () => {
     expect(bobIndex).toMatchObject({ scriptsOmitted: 0, toolkitsNotSearched: false });
     expect(SCRIPTS_NOT_SEARCHED).toBe('Scripts were not searched because lanescope.showScripts is off.');
-    expect(TOOLKITS_NOT_SEARCHED).toBe('Toolkits are not searched (toolkit contents cannot be opened in Lanescope yet).');
+    expect(TOOLKITS_NOT_SEARCHED).toBe('Toolkits are not searched. Turn on Include toolkits to search them.');
   });
 });
 

@@ -29,6 +29,7 @@ import {
   matchesSummary,
   SCRIPTS_NOT_SEARCHED,
   TOOLKITS_NOT_SEARCHED,
+  INDEXING_TOOLKITS,
   truncatedNote,
   type SearchCaller,
   type SearchHit,
@@ -101,6 +102,8 @@ export interface ChangesActions {
   searchScopeChanged(scope: SearchView): void;
   /** Match case or Whole word of the Raw XML search changed. */
   rawOptionsChanged(options: RawSearchOptions): void;
+  /** Include toolkits of the search changed. */
+  includeToolkitsChanged(on: boolean): void;
   /** A Raw XML result was clicked: open its file at the line (a file name result: at its first line). */
   openRaw(path: string, hit: Pick<RawLineHit, 'line' | 'column' | 'length'>): void;
 }
@@ -140,6 +143,9 @@ export class SidePanel {
   private readonly rawToggles: HTMLElement;
   private readonly matchCaseInput: HTMLInputElement;
   private readonly wholeWordInput: HTMLInputElement;
+  /** Include toolkits of the model search, shown while the file packs toolkits. */
+  private readonly toolkitsToggle: HTMLElement;
+  private readonly toolkitsInput: HTMLInputElement;
   /** The scroll box of the tab bodies, shared by every tab. */
   private readonly scroller: HTMLElement;
   /** Where each tab was scrolled to when it was left. */
@@ -160,7 +166,18 @@ export class SidePanel {
     searchScope: SearchView = 'file',
     /** Match case and Whole word of the Raw XML search, as saved. */
     rawOptions: RawSearchOptions = { matchCase: false, wholeWord: false },
+    /** Include toolkits of the search, as saved (off by default). */
+    includeToolkits = false,
   ) {
+    this.toolkitsInput = h('input', { type: 'checkbox', class: 'search-include-toolkits' });
+    this.toolkitsInput.checked = includeToolkits;
+    this.toolkitsInput.addEventListener('change', () => this.changes.includeToolkitsChanged(this.toolkitsInput.checked));
+    this.toolkitsToggle = h(
+      'label',
+      { class: 'toggle', title: 'Also search the processes and services of the toolkits packed in the file (they are indexed the first time)' },
+      this.toolkitsInput,
+      'Include toolkits',
+    );
     this.scopeSelect = h(
       'select',
       { class: 'search-scope', title: 'What the search looks at', 'aria-label': 'What the search looks at' },
@@ -283,6 +300,21 @@ export class SidePanel {
     return { matchCase: this.matchCaseInput.checked, wholeWord: this.wholeWordInput.checked };
   }
 
+  /** Include toolkits of the model search. */
+  get includeToolkits(): boolean {
+    return this.toolkitsInput.checked;
+  }
+
+  /** "Indexing toolkits…" above the results, until the next result replaces them. */
+  showIndexingToolkits(): void {
+    const body = this.tabs.get('search')!.body;
+    if (body.querySelector('.search-indexing')) return;
+    const note = h('p', { class: 'search-note search-indexing', role: 'status' }, INDEXING_TOOLKITS);
+    const top = body.querySelector('.search-top');
+    if (top) top.after(note);
+    else body.prepend(note);
+  }
+
   /** True while the Search tab is there (a search is on). */
   get searching(): boolean {
     return !this.tabs.get('search')!.button.hidden;
@@ -344,6 +376,7 @@ export class SidePanel {
     const top = h('div', { class: 'search-top' });
     if (!result.tooShort && result.objects.length > 0) top.append(h('span', { class: 'search-summary' }, matchesSummary(result)), h('span', { class: 'muted', 'aria-hidden': 'true' }, '·'));
     top.append(this.scopeSelect);
+    if ((this.data?.packedToolkits ?? 0) > 0) top.append(this.toolkitsToggle);
     body.append(top);
     const notes = [
       result.scriptsOmitted > 0 ? SCRIPTS_NOT_SEARCHED : undefined,
@@ -542,6 +575,7 @@ export class SidePanel {
         h('span', { class: 'search-object-line' },
           icon(objectIcon(object)),
           h('span', { class: 'search-object-name' }, h('span', { class: 'search-object-kind' }, `${object.label}: `), h('strong', {}, object.name || '(unnamed)')),
+          object.toolkit !== undefined ? h('span', { class: 'toolkit-badge', title: `In toolkit ${object.toolkit}` }, object.toolkit) : null,
           h('span', { class: 'count-badge', title: `${o.hitCount} ${o.hitCount === 1 ? 'match' : 'matches'}` }, String(o.hitCount)),
         ),
         calledBy !== undefined ? h('span', { class: 'search-called-by muted' }, calledBy) : null,
@@ -585,6 +619,7 @@ export class SidePanel {
             icon(c.via === 'service' ? 'service' : 'process'),
             h('span', { class: 'search-caller-name' }, c.name),
             h('span', { class: 'muted' }, ` ${where}`),
+            c.toolkit !== undefined ? h('span', { class: 'toolkit-badge', title: `In toolkit ${c.toolkit}` }, c.toolkit) : null,
           ),
         ),
       );
@@ -821,6 +856,7 @@ function renderProcess(p: ProcessSummary, revealType: RevealType): HTMLElement {
       ['Kind', p.kind],
       ['Source', p.sourceFile],
       ['Process app', p.app],
+      ['Toolkit', p.toolkit],
       ['Exporter', p.exporter],
       ['Id', p.originalId ?? p.id, true],
     ]),
@@ -846,7 +882,7 @@ function renderNode(d: NodeDetails, ctx: NodeContext): HTMLElement {
   let open: HTMLElement | null = null;
   if (d.openCallee !== undefined) {
     const calleeId = d.openCallee;
-    const isProcess = d.openProcessId !== undefined;
+    const isProcess = d.openProcessId !== undefined || d.openToolkitProcess === true;
     const isSub = d.containsNodes !== undefined;
     const [title, label] = isSub
       ? ['Open the inside of the sub-process as a diagram (or double-click it)', 'Open sub-process']
@@ -869,6 +905,7 @@ function renderNode(d: NodeDetails, ctx: NodeContext): HTMLElement {
       ['Original type', d.originalType, true],
       ['Service type', d.serviceType],
       ['Calls', d.calls],
+      ['Toolkit', d.toolkit],
       ['Contains', d.containsNodes !== undefined ? containsText(d.containsNodes) : undefined],
       ['Loop', d.loop?.type],
       ['Event', d.eventType],
@@ -882,6 +919,7 @@ function renderNode(d: NodeDetails, ctx: NodeContext): HTMLElement {
       ['Id', d.originalId ?? d.id, true],
     ]),
     open ? h('p', { class: 'actions' }, open) : null,
+    d.declaredOnly ? h('p', { class: 'hint' }, 'The toolkit declares this object in its package.xml, but the export does not pack its file, so it cannot be opened.') : null,
     d.documentation ? section('Documentation', h('p', { class: 'doc' }, d.documentation)) : null,
     d.script ? scriptSection(d.script) : null,
     d.coach ? section('Controls', controlsTable(d.coach)) : null,

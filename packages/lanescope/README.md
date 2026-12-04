@@ -98,9 +98,20 @@ A call in a `.twx` export can be opened as a diagram of its own: a service flow,
 - Service flows and human services are drawn with the positions of the BAW editor, in one pool without lanes. A linked process is drawn with its lanes, like a process picked in the selector. A service without positions is laid out automatically.
 - The breadcrumb above the diagram shows the path, e.g. **Main Process › Weather Lookup › Get Weather**. Click a part to go back to that level; **Back** or **Escape** goes up one level. Each level gets its zoom and selection back when you return to it.
 - A call that is already open higher up in the path goes back to that level instead of opening it again, with the note "… is already open in this path". A path holds at most 20 levels.
-- Calls that cannot be opened say why instead of showing a button: **Not in this export** (for example System Data's SQL Execute Statement and other toolkit services) or **External service** (REST steps and external services).
+- Calls that cannot be opened say why instead of showing a button: **Not in this export**, **Declared in the toolkit but not packed in this export** or **External service** (REST steps and external services). Calls of the services and processes of packed toolkits open too: see [Toolkits](#toolkits).
 - Picking another process in the selector starts a new path.
 - A service is read when it is first opened, not when the file is opened.
+
+### Toolkits
+
+A `.twx` export packs the toolkits the app uses (`toolkits/*.zip`, for example a toolkit your team shares). Lanescope reads them on demand, never when the file is opened, and shows their processes and services like the app's:
+
+- **Drill-down:** a call of a toolkit's service or process opens with **Open diagram** (or a double-click) like the app's own, as deep as the calls go, also from one toolkit into another. The breadcrumb marks each toolkit level with the toolkit's acronym (for example **CU**), and Details shows **Toolkit: Common Utilities (CU), snapshot 1.0**, for the call and for the opened diagram. A toolkit object that the toolkit's `package.xml` declares but the export does not pack cannot be opened; Details says so.
+- **Search:** **Include toolkits** in the Search tab (off by default, remembered per editor) also searches every process and service of the packed toolkits, with their steps, scripts (with `lanescope.showScripts` on), mappings and conditions. They are indexed the first time you turn it on ("Indexing toolkits…", well under a second for a 14 MB export) and listed after the app's objects, with the toolkit's acronym. **Shown process** takes in the toolkit objects the shown process calls directly. A toolkit object's **Callers** are the app's calls of it, then the toolkits' (with their acronym).
+- **Explorer tree:** **Lanescope Contents** ends with **Toolkits (N)**: each packed toolkit (name and acronym, its snapshot as description) with its **Processes** and **Services**; a toolkit is opened only when you expand it. In **Lanescope Calls**, a call of a toolkit object is a **(toolkit CU)** item that expands to what that object calls (only its toolkit is opened); **(declared only …)** items do not expand. **Called by** also lists the toolkit objects the app calls, with their callers in the app.
+- The comparison (Changes tab, **A**/**M** badges) covers the app's processes only, not toolkit objects.
+- A toolkit that cannot be read is one warning in the Warnings tab ("Toolkit … could not be read (…); its contents are not shown."); the app and the other toolkits are shown as before. Toolkits packed inside a toolkit are not read (one warning).
+- A call whose reference carries the prefix of a toolkit dependency names that toolkit's object, even when the app has an object with the same id.
 
 In a service diagram, clicking the empty canvas shows the service's kind (**Service flow** or **Client-side human service**) with its **Inputs**, **Outputs** and **Variables**. Selecting a coach shows its **Control · Type · Binding** table. Scripts, calls with their mappings, REST steps, gateway conditions and error boundaries show the same details as elsewhere. The validation rules (Warnings tab) run on processes only, not on service diagrams.
 
@@ -349,7 +360,7 @@ The **Search…** box in the toolbar lists every place a word appears in the **o
 
 What is searched:
 
-- **A `.twx` export:** every BPD (with the nodes inside its sub-processes), every service of the app (service flows, client-side human services and the rest, whether a process calls them or not; a service is searched in its diagram, as Lanescope draws it when it is opened), every business object and its fields. Packed toolkits (`toolkits/*.zip`) are not searched; the tab says "Toolkits are not searched (toolkit contents cannot be opened in Lanescope yet)." [Raw XML search](#raw-xml-search) does search their files.
+- **A `.twx` export:** every BPD (with the nodes inside its sub-processes), every service of the app (service flows, client-side human services and the rest, whether a process calls them or not; a service is searched in its diagram, as Lanescope draws it when it is opened), every business object and its fields. Packed toolkits (`toolkits/*.zip`) are searched only with **Include toolkits** (see [Toolkits](#toolkits)); otherwise the tab says "Toolkits are not searched. Turn on Include toolkits to search them." [Raw XML search](#raw-xml-search) always searches their files.
 - **Bob output (`.bpmn` or `.zip`):** every process in it and every business object of the XSD.
 
 In each of them: node names, documentation, lanes, performers, what a call calls, input and output mappings (parameter and expression, or "not mapped"), user task and timer settings, script code, REST services and operations, coach controls, their types and bindings, flow names and conditions, and variables, inputs and outputs. With `lanescope.showScripts` off, script code is not searched at all and the tab says "Scripts were not searched because lanescope.showScripts is off."
@@ -380,8 +391,8 @@ The texts are read in the extension the first time you search Raw XML (about a s
 
 Two sections in the Explorer side bar show the file of the Lanescope editor you used last (until you close it). Without one, they say "Open a .twx, .zip or .bpmn file with Lanescope."
 
-- **Lanescope Contents:** the file, then **Processes**, **Services** and **Business objects**, each with its count (an empty group is left out). A process lists its activities, events and gateways in diagram order (left to right, top to bottom; no sequence flows), and a sub-process holds the nodes inside it. A service lists the steps of its diagram; a service without a diagram (an external service, for example) has none. Each kind has its icon, and an activity that repeats says **loop** or **multi-instance**. Toolkit contents are not listed.
-- **Lanescope Calls:** who calls whom. It starts from the processes nothing calls; services nothing calls are in **Not called**. Under each process or service are the processes and services it calls, with the calling activity ("via Approve order"). The arrow button in the title switches to **Called by**: every process and service, with what calls it (the same as a **Callers** list in Search). A call that comes back to a process or service already in the chain is a **(cycle)** item, and a chain deeper than 20 levels ends with **…**. A call of a toolkit's service is a **(toolkit)** item and a call of something the file does not hold is **(not found)**; neither opens.
+- **Lanescope Contents:** the file, then **Processes**, **Services** and **Business objects**, each with its count (an empty group is left out). A process lists its activities, events and gateways in diagram order (left to right, top to bottom; no sequence flows), and a sub-process holds the nodes inside it. A service lists the steps of its diagram; a service without a diagram (an external service, for example) has none. Each kind has its icon, and an activity that repeats says **loop** or **multi-instance**. **Toolkits** comes last: see [Toolkits](#toolkits).
+- **Lanescope Calls:** who calls whom. It starts from the processes nothing calls; services nothing calls are in **Not called**. Under each process or service are the processes and services it calls, with the calling activity ("via Approve order"). The arrow button in the title switches to **Called by**: every process and service, with what calls it (the same as a **Callers** list in Search). A call that comes back to a process or service already in the chain is a **(cycle)** item, and a chain deeper than 20 levels ends with **…**. A call of a packed toolkit's object is a **(toolkit …)** item that expands to what it calls (see [Toolkits](#toolkits)); a call of a toolkit the export does not pack is **(toolkit)** and a call of something the file does not hold is **(not found)**; these do not open.
 
 Click an item to go there in the editor, as a search result goes: the process, service or sub-process opens, the node is selected, brought into view and shown in Details. A business object opens the Data tab. In **Lanescope Calls**, an item with "via" selects that calling activity; a process or service at the top opens it.
 
@@ -427,9 +438,9 @@ A Bob process imported into BAW 8.6.6 and exported again shows `gateway-uncondit
 
 ## Known limits
 
-- Of the toolkits packed in a `.twx` export (`toolkits/*.zip`) only `package.xml` is read, and only to name the coach views that controls use; their services are not read. The process details list the toolkits the app depends on.
+- The toolkits packed in a `.twx` export are read on demand (see [Toolkits](#toolkits)); a toolkit packed inside a toolkit is not read.
 - **Inside &lt;service&gt;** in the details panel lists one level deep; to go further, open the service as a diagram.
-- Services of toolkits cannot be opened. Coaches are listed as a control table, not drawn.
+- Coaches are listed as a control table, not drawn.
 - Sub-processes are not expanded in place: their inside opens as a level of its own (see [Opening sub-processes](#opening-sub-processes)).
 - Bob output is always laid out automatically; any layout made in another tool is not kept.
 - Size limits protect against oversized archives: a Bob `.zip` may hold at most 500 entries and 50 MB uncompressed; a `.twx` may be at most 512 MB, with at most 64 MB per entry.

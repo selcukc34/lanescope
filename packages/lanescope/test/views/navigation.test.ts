@@ -224,14 +224,16 @@ describe.skipIf(!REAL)('ViewerSession: opening calls', () => {
     expect(msg.rootProcessId).toBe(processOf(services, 'Demo_MainProcess').id);
   });
 
-  it('a call of a toolkit service does not open', async () => {
+  it('a call of a toolkit service that the export declares but does not pack does not open', async () => {
     const v = await onMain(services);
     await v.s.handleMessage({ type: 'selectProcess', processId: processOf(services, 'MyFirstProcess').id });
     const msg = await v.open(DB_CONNECTION);
     expect(names(msg)).toEqual(['MyFirstProcess', 'Service flowDB Connection']);
     const sql = nodeDetails(msg, 'SQL Execute Statement');
     expect(sql.openCallee).toBeUndefined();
-    expect(sql.openUnavailable).toBe('Not in this export');
+    expect(sql.openUnavailable).toBe('Declared in the toolkit but not packed in this export');
+    expect(sql.declaredOnly).toBe(true);
+    expect(sql.toolkit).toMatch(/^.+, snapshot .+$/);
     // Asking anyway changes nothing but the note.
     const again = await v.s
       .handleMessage({ type: 'openCallee', calleeId: '1.8ca80af0-a727-4b90-9e04-21b32cd0c65c', path: msg.path.map((l) => l.id) })

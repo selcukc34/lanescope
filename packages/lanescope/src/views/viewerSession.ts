@@ -303,8 +303,9 @@ export class ViewerSession {
   private below: string[] = [];
   /** A service shown as the root level instead of the chosen process. */
   private serviceRoot: string | undefined;
-  /** The search index and what it was built from. */
+  /** The search indexes (without and with the packed toolkits) and what they were built from. */
   private searchIndex: { pkg: ProcessPackage; showScripts: boolean; index: Promise<SearchIndex> } | undefined;
+  private toolkitSearchIndex: { pkg: ProcessPackage; showScripts: boolean; index: Promise<SearchIndex> } | undefined;
   /** Id of the latest search request; answers to older ones are not posted. */
   private latestSearch = -1;
   /** What the last render's search index is built from, and its version (RenderMessage.searchVersion). */
@@ -613,11 +614,11 @@ export class ViewerSession {
     this.latestSearch = Math.max(this.latestSearch, msg.requestId);
     const good = this.good;
     if (!good) return;
-    const index = await this.indexFor(good.loaded.pkg);
+    const index = await this.indexFor(good.loaded.pkg, msg.includeToolkits === true);
     // A newer query came in meanwhile, or the viewer closed: its answer is the one that counts.
     if (msg.requestId !== this.latestSearch || this.disposed) return;
     const shown = good.serviceRoot !== undefined
-      ? findObject(index, 'service', good.serviceRoot)
+      ? (findObject(index, 'service', good.serviceRoot) ?? findObject(index, 'process', good.serviceRoot))
       : findObject(index, 'process', good.render.rootProcessId);
     const result = search(index, msg.query, { scope: msg.scope, ...(shown !== undefined ? { shownObject: shown } : {}) });
     this.post({ type: 'searchResult', requestId: msg.requestId, result });
@@ -664,13 +665,18 @@ export class ViewerSession {
     return corpus?.find(entryPath)?.text;
   }
 
-  /** The search index of `pkg` with the current settings; built once, on first use. */
-  indexFor(pkg: ProcessPackage): Promise<SearchIndex> {
+  /**
+   * The search index of `pkg` with the current settings, with the packed
+   * toolkits or without; each built once, on first use (the one with the
+   * toolkits opens every toolkit).
+   */
+  indexFor(pkg: ProcessPackage, includeToolkits = false): Promise<SearchIndex> {
     const showScripts = this.settings.showScripts;
-    const cached = this.searchIndex;
+    const cached = includeToolkits ? this.toolkitSearchIndex : this.searchIndex;
     if (cached && cached.pkg === pkg && cached.showScripts === showScripts) return cached.index;
-    const index = buildSearchIndex(pkg, { showScripts });
-    this.searchIndex = { pkg, showScripts, index };
+    const index = buildSearchIndex(pkg, { showScripts, includeToolkits });
+    if (includeToolkits) this.toolkitSearchIndex = { pkg, showScripts, index };
+    else this.searchIndex = { pkg, showScripts, index };
     return index;
   }
 

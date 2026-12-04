@@ -69,6 +69,7 @@ afterAll(() => {
 });
 
 const NO_CHANGES: ChangesActions = {
+  includeToolkitsChanged: () => undefined,
   reveal: () => undefined,
   clearComparison: () => undefined,
   revealTrace: () => undefined,

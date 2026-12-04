@@ -27,7 +27,7 @@ import { buildCsp } from '../../src/views/webviewHtml';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
-import { BPD_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ID, DISCOUNT_SERVICE_ID, KIT_ENTRY, NOTIFY_SERVICE_ID, PRICE_SERVICE_ID, SEND_NOTICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 
@@ -1183,6 +1183,37 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       // Navigation leaves the list as it is: the process shown when it was searched stays first.
       expect(after).toEqual({ picker: 'Second Order', details: 'Approved twice?', selected: 1, first: 'Process: Synthetic Order' });
     });
+
+    it('drills down into a packed toolkit: its acronym in the breadcrumb, its toolkit in Details; Include toolkits searches it', async () => {
+      await openHosted(() => syntheticTwxPackage({ toolkits: true }), { fileName: 'synthetic-toolkits.twx' });
+      // The Send step of Notify Customer calls Send Notice of Synthetic Kit.
+      await typeSearch('Send');
+      expect(await page.eval<boolean>(`!!document.querySelector('.search-include-toolkits')`)).toBe(true);
+      await clickResult('.search-head', 'Send');
+      await pump();
+      expect(await page.eval<string>(details)).toBe('Send');
+      expect(await page.eval<string>(`document.querySelector('[aria-labelledby="tab-details"]').textContent`)).toContain('Synthetic Kit (SYNKIT), snapshot 1.0');
+      await page.eval(`document.getElementById('tab-details').click()`);
+      await page.clickButton('Open diagram');
+      expect(await postedOf('openCallee')).toEqual([{ type: 'openCallee', calleeId: `${KIT_ENTRY}#${SEND_NOTICE_ID}`, path: [NOTIFY_SERVICE_ID] }]);
+      await pump();
+      expect(await page.eval<{ crumbs: string[]; badge: string | null; details: string }>(`({ crumbs: ${crumbsText}, badge: document.querySelector('.crumbs li[aria-current] .toolkit-badge')?.textContent ?? null, details: ${details} })`)).toEqual({
+        crumbs: ['synthetic.twx', 'Service: Notify Customer', 'SYNKITSend Notice'],
+        badge: 'SYNKIT',
+        details: 'Send Notice',
+      });
+      expect(await page.eval<string>(`document.querySelector('[aria-labelledby="tab-details"]').textContent`)).toContain('Toolkit');
+
+      // Include toolkits: off at first, then the toolkits' services are found too, with their acronym.
+      await typeSearch('Write Log');
+      expect(await page.eval<string>(`document.querySelector('[aria-labelledby="tab-search"]').textContent`)).toContain('Turn on Include toolkits');
+      await page.eval(`document.querySelector('.search-include-toolkits').click()`);
+      expect(await postedOf('search')).toEqual([expect.objectContaining({ query: 'Write Log', includeToolkits: true })]);
+      await pump();
+      expect(await page.eval<Array<[string, string | undefined]>>(`[...document.querySelectorAll('.search-object')].map((d) => [d.querySelector('.search-object-name').textContent, d.querySelector('.toolkit-badge')?.textContent])`)).toEqual([
+        ['Service flow: Write Log', 'SYNBASE'],
+      ]);
+    }, 30_000);
 
     it('opens a service no process calls as a root level of its own, with the file in the breadcrumb', async () => {
       const top = await openHosted(() => syntheticTwxPackage(), { fileName: 'synthetic.twx' });

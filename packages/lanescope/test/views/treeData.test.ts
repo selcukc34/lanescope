@@ -279,7 +279,10 @@ function callPackage(extra: Record<string, { entry: ServiceEntry; diagram?: Proc
     read: async (id) => (services[id]?.diagram ? { process: services[id].diagram!, warnings: [] } : undefined),
     list: () => Object.values(services).map((s) => s.entry),
     key: (ref) => ref.slice(ref.lastIndexOf('/') + 1),
-    toolkitObject: async (ref) => (ref === '1.tk' ? { name: 'Toolkit Service' } : undefined),
+    locate: async (ref) =>
+      ref === '1.tk'
+        ? { key: 'toolkits/tk.zip#1.tk', id: '1.tk', name: 'Toolkit Service', objectKind: 'service', inArchive: false, toolkit: { entry: 'toolkits/tk.zip', name: 'Kit', shortName: 'KIT' } }
+        : undefined,
   };
   return { source: { path: '/work/x.twx', format: 'twx', bpmnFile: '', xsdFiles: [] }, processes: [p, q], dataTypes: [], warnings: [], calleeDiagrams: source };
 }
@@ -369,7 +372,7 @@ describe('Calls tree', () => {
     expect((await tree.children(p)).map((c) => [c.label, c.description, c.icon, c.expandable])).toEqual([
       ['Q', 'via Call Q', 'process', true],
       ['A', 'via Approve order', 'service', true],
-      ['Toolkit Service', '(toolkit) via Use toolkit', 'toolkit', false],
+      ['Toolkit Service', '(declared only, toolkit KIT) via Use toolkit', 'toolkit', false],
       ['1.other', '(toolkit) via Use prefixed', 'toolkit', false],
       ['1.zzz', '(not found) via Call Missing', 'notFound', false],
     ]);
@@ -425,7 +428,9 @@ describe.skipIf(!hasLocalTwx('orderDeliveryFull', 'services'))('trees of the loc
     const { tree, root } = await contentsOf(pkg);
     const groups = await tree.children(root);
     const services = pkg.calleeDiagrams?.list().length ?? 0;
-    expect(groups.map((g) => Number(g.description))).toEqual([pkg.processes.length, services, pkg.dataTypes.length].filter((n) => n > 0));
+    const toolkits = pkg.calleeDiagrams?.toolkits?.().length ?? 0;
+    expect(groups.map((g) => Number(g.description))).toEqual([pkg.processes.length, services, pkg.dataTypes.length, toolkits].filter((n) => n > 0));
+    expect(groups.at(-1)?.label).toBe('Toolkits');
     const all = await walk(tree, [root]);
     expect(new Set(all.map((i) => i.id)).size).toBe(all.length);
 

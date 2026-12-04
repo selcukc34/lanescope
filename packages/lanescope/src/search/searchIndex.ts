@@ -7,22 +7,29 @@
 // linked process: activities of processes and steps of services. It reads
 // nothing new itself: processes come with the package, the service diagrams
 // from the package's CalleeDiagramSource (cached there).
-// Packed toolkits are not read. Pure: no vscode.
+// Packed toolkits are read only with includeToolkits: then every BPD and
+// service of each packed toolkit is indexed like the export's (after them),
+// with its callers in the export and in the toolkits. Pure: no vscode.
 //
 // With showScripts off, script text (and a loop's expressions and
 // conditions, which are code too) is not put in the index at all; the index
 // only counts what it left out.
 
 import { KIND_LABELS, loopTypeText } from '../model/labels';
-import { buildCallGraph, readServiceDiagrams, refKey, type CallNodeRef } from '../model/callGraph';
-import type { CalledElement, CoachSummary, DataMapping, DataParameter, FlowNode, Process, ProcessPackage, ProcessVariable } from '../model/model';
+import { buildCallGraph, isMissingCall, readServiceDiagrams, refKey, type CallNodeRef, type MissingCall } from '../model/callGraph';
+import type { CalledElement, CallTarget, CoachSummary, DataMapping, DataParameter, FlowNode, Process, ProcessPackage, ProcessVariable, ServiceEntry } from '../model/model';
 import { subProcessLevels } from '../model/subProcess';
 import type { SearchCaller, SearchField, SearchGroup, SearchIndex, SearchLevel, SearchObject, SearchTarget } from './search';
 
 export interface SearchIndexOptions {
   /** lanescope.showScripts: when false, no script text is indexed. */
   showScripts: boolean;
+  /** Also index the BPDs and services of the packed toolkits (each toolkit is opened). */
+  includeToolkits?: boolean;
 }
+
+/** The search object kind of a located object: a BPD is a process, anything else a service. */
+const objectKindOf = (t: Pick<CallTarget, 'objectKind'>): 'process' | 'service' => (t.objectKind === 'bpd' ? 'process' : 'service');
 
 class IndexBuilder {
   readonly objects: SearchObject[] = [];
@@ -61,7 +68,9 @@ class IndexBuilder {
 export async function buildSearchIndex(pkg: ProcessPackage, options: SearchIndexOptions): Promise<SearchIndex> {
   const b = new IndexBuilder(options.showScripts);
   const services = await readServiceDiagrams(pkg);
-  const graph = await buildCallGraph(pkg, services);
+  const source = pkg.calleeDiagrams;
+  const withToolkits = options.includeToolkits === true && (source?.toolkits?.().length ?? 0) > 0;
+  const graph = await buildCallGraph(pkg, services, withToolkits ? { toolkits: true } : {});
 
   // A service opens below the first activity of a process that calls it, else on its own.
   const levelOf = (ref: CallNodeRef): SearchLevel => {
@@ -82,8 +91,21 @@ export async function buildSearchIndex(pkg: ProcessPackage, options: SearchIndex
         level: { ...owner, below: [...owner.below, ...site.levels] },
       };
     });
-  /** The services and linked processes a diagram calls directly ("service:<id>", "process:<id>"), which the "Shown process" scope takes in. */
-  const callsOf = (ref: CallNodeRef) => [...new Set(graph.callees(ref).map((s) => refKey(s.to)))].filter((k) => k !== refKey(ref));
+  /**
+   * The services and linked processes a diagram calls directly ("service:<id>",
+   * "process:<id>"), which the "Shown process" scope takes in; with the
+   * toolkits, also the toolkit objects it calls ("service:<entry>#<id>").
+   */
+  const callsOf = (ref: CallNodeRef) => {
+    const keys = graph.callees(ref).map((s) => refKey(s.to));
+    if (withToolkits) {
+      for (const call of graph.outgoing(ref)) {
+        const location = isMissingCall(call) ? call.missing.location : undefined;
+        if (location?.toolkit) keys.push(`${objectKindOf(location)}:${location.key}`);
+      }
+    }
+    return [...new Set(keys)].filter((k) => k !== refKey(ref));
+  };
 
   for (const process of pkg.processes) {
     const ref: CallNodeRef = { kind: 'process', id: process.id };
@@ -128,13 +150,117 @@ export async function buildSearchIndex(pkg: ProcessPackage, options: SearchIndex
     b.add(g, 'Documentation', t.documentation);
     for (const f of t.fields) b.add(g, 'Field', `${f.name} : ${f.type}${f.list ? '[]' : ''}`, { dataField: f.name });
   }
+  if (withToolkits) {
+    /** The export's calls of a toolkit object, as callers. */
+    const appCallers = (key: string): SearchCaller[] =>
+      graph.toolkitCallers(key).map((site: MissingCall) => {
+        const owner = levelOf(site.from);
+        return {
+          via: site.from.kind,
+          ownerId: site.from.id,
+          ownerName: graph.node(site.from)?.name ?? site.from.id,
+          nodeId: site.nodeId,
+          name: site.name,
+          levels: site.levels,
+          level: { ...owner, below: [...owner.below, ...site.levels] },
+        };
+      });
+    /** A toolkit object opens below the first process of the export that calls it, else on its own. */
+    const toolkitLevel = (key: string): SearchLevel => {
+      const c = graph.toolkitCallers(key).find((s) => s.from.kind === 'process');
+      return c ? { processId: c.from.id, below: [...c.levels, key] } : { serviceId: key, below: [] };
+    };
+    await indexToolkits(b, pkg, appCallers, toolkitLevel);
+  }
   return {
     objects: b.objects,
     groups: b.groups,
     fields: b.fields,
     scriptsOmitted: b.scriptsOmitted,
-    toolkitsNotSearched: (pkg.source.twx?.packedToolkits ?? 0) > 0,
+    toolkitsNotSearched: (pkg.source.twx?.packedToolkits ?? 0) > 0 && !withToolkits,
+    ...(withToolkits ? { toolkitsSearched: true as const } : {}),
   };
+}
+
+/**
+ * The BPDs and services of every packed toolkit, after the export's
+ * objects: each toolkit opened, each diagram read through the package's
+ * source (as the viewer draws it) and indexed like the export's. Callers:
+ * the export's calls of it, then the toolkits' (with their toolkit).
+ */
+async function indexToolkits(
+  b: IndexBuilder,
+  pkg: ProcessPackage,
+  appCallers: (key: string) => SearchCaller[],
+  toolkitLevel: (key: string) => SearchLevel,
+): Promise<void> {
+  const source = pkg.calleeDiagrams!;
+  interface Item {
+    entry: ServiceEntry;
+    kind: 'process' | 'service';
+    badge: string;
+    diagram?: Process;
+  }
+  const items: Item[] = [];
+  for (const t of source.toolkits?.() ?? []) {
+    const contents = await source.toolkitContents?.(t.entry);
+    if (!contents) continue;
+    const badge = contents.toolkit.shortName ?? contents.toolkit.name;
+    for (const [kind, list] of [['process', contents.processes], ['service', contents.services]] as const) {
+      for (const entry of list) {
+        const diagram = source.openability(entry.id).openable ? (await source.read(entry.id))?.process : undefined;
+        items.push({ entry, kind, badge, ...(diagram ? { diagram } : {}) });
+      }
+    }
+  }
+  // Who calls each toolkit object from inside the toolkits, and what each toolkit diagram calls.
+  const toolkitCallers = new Map<string, SearchCaller[]>();
+  const calls = new Map<string, string[]>();
+  for (const item of items) {
+    if (!item.diagram) continue;
+    const out: string[] = [];
+    for (const n of item.diagram.nodes) {
+      if (!n.calledElement) continue;
+      const location = await source.locate?.(n.calledElement.id, item.entry.id);
+      if (!location?.toolkit || location.key === item.entry.id) continue;
+      out.push(`${objectKindOf(location)}:${location.key}`);
+      const levels = subProcessLevels(item.diagram, n);
+      const list = toolkitCallers.get(location.key) ?? [];
+      list.push({
+        via: item.kind,
+        ownerId: item.entry.id,
+        ownerName: item.entry.name,
+        nodeId: n.id,
+        name: n.name || n.id,
+        levels,
+        level: { serviceId: item.entry.id, below: [...levels] },
+        toolkit: item.badge,
+      });
+      toolkitCallers.set(location.key, list);
+    }
+    calls.set(item.entry.id, [...new Set(out)]);
+  }
+  for (const item of items) {
+    const key = item.entry.id;
+    const callers = [...appCallers(key), ...(toolkitCallers.get(key) ?? [])];
+    const o = b.object({
+      kind: item.kind,
+      label: item.entry.kind,
+      name: item.entry.name,
+      id: key,
+      levelId: key,
+      calledBy: callers,
+      openable: item.diagram !== undefined,
+      toolkit: item.badge,
+      ...(item.diagram ? { level: toolkitLevel(key), calls: calls.get(key) ?? [] } : {}),
+    });
+    if (item.diagram) {
+      indexProcess(b, o, item.diagram, item.entry.kind);
+    } else {
+      const g = b.group(o, { type: 'root' }, item.entry.kind, item.entry.name, []);
+      b.add(g, 'Name', item.entry.name, { isName: true });
+    }
+  }
 }
 
 /** The nodes, flows and data of one diagram (a process or a service), as groups of object `o`. */
