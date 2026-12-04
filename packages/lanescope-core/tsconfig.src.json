@@ -1,0 +1,11 @@
+{
+  // src/ is Node-free: checked without Node's types (no Buffer, process,
+  // node:*), with the browser's globals (TextDecoder). The bundle check is
+  // scripts/check-browser-safe.mjs at the repository root.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "types": []
+  },
+  "include": ["src"]
+}

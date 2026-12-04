@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmn, readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
-import type { Flow, FlowNode, Process } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Flow, FlowNode, Process } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import {
   activityWithoutDocumentation,
   disconnectedNode,

@@ -3,7 +3,7 @@
 // locations, and the mapping of BAW ids onto ids that are valid in XML.
 // Shared by the BPD converter and the service converter.
 
-import type { TwxLinkVisual, TwxVisual } from 'twx-kit';
+import type { TwxLinkVisual, TwxVisual } from 'twx-kit/core';
 import { XmlIdMap } from '../model/ids';
 import type { Bounds, Flow, PortLocation, PortSide, Process } from '../model/model';
 

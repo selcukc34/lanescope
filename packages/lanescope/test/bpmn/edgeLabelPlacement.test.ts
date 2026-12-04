@@ -8,8 +8,8 @@ import { labelCandidates, labelScore, placeFlowLabel, type LabelObstacles } from
 import { boundsOverlap, countLabelOverlaps } from '../../src/bpmn/labelOverlaps';
 import { layoutProcess, type Point } from '../../src/bpmn/layout';
 import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
-import type { Bounds, Flow, FlowNode, Process } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Bounds, Flow, FlowNode, Process } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx, type LocalTwx } from '../localFixtures';
 
 const SIZE = { width: 100, height: 18 };

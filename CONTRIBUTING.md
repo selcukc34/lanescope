@@ -6,7 +6,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). To
 
 ## Repository layout
 
-This repository is an npm workspace. Each package lives in `packages/<name>/`; today there is one, the Lanescope extension in `packages/lanescope/`. The root holds the shared tooling: one `package-lock.json`, the dev dependencies, `eslint.config.mjs`, `tsconfig.base.json`, `vitest.config.ts` and the repository checks in `scripts/`.
+This repository is an npm workspace. Each package lives in `packages/<name>/`; the Lanescope extension is in `packages/lanescope/`, its Node-free logic in `packages/lanescope-core/` and the TWX reader in `packages/twx-kit/`. The root holds the shared tooling: one `package-lock.json`, the dev dependencies, `eslint.config.mjs`, `tsconfig.base.json`, `vitest.config.ts` and the repository checks in `scripts/`.
 
 Packages import each other by package name only (for example `'twx-kit'`), never through a relative path out of their folder. `npm run lint` checks this.
 
@@ -16,7 +16,7 @@ Packages import each other by package name only (for example `'twx-kit'`), never
 - **No network.** The extension and its webview make no network requests and send no telemetry. Webview scripts are bundled locally; no CDN.
 - **Dependencies.** The runtime dependencies are `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs` and `bpmn-js`. Please open an issue before adding another one.
 - **English** for code, comments, UI text, commit messages and docs.
-- Parsing, model, layout and validation code (`packages/lanescope/src/input`, `model`, `bpmn`, `xsd`, `twx`, `validate`, `diff`, `trace`, `search`) does not import `vscode`, so it can be tested in plain Node. ESLint checks this.
+- Parsing, model, layout and validation code (`packages/lanescope/src/input`, `bpmn`, `xsd`, `validate`, `diff`, `trace`) does not import `vscode`, so it can be tested in plain Node. `packages/lanescope-core` (model, TWX conversion, search, call graph, tree data) uses no Node API either, so it runs in a browser. ESLint and `npm run check:browser-safe` check this.
 
 ## Never commit BAW exports: the local/ folder
 

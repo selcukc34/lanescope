@@ -14,8 +14,8 @@ import {
   type ProcessLayout,
 } from '../../src/bpmn/layout';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
-import type { Bounds, Process, ProcessPackage } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Bounds, Process, ProcessPackage } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { emptyLane, validateProcess } from '../../src/validate/validate';
 import type { HostMessage, RenderMessage } from '../../src/views/protocol';
 import { ViewerSession } from '../../src/views/viewerSession';

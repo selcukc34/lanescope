@@ -25,9 +25,8 @@
 // EPV links are in the raw model but not shown. Shapes not seen in a real
 // export are not guessed at: they are reported as warnings and left out.
 
-import type { TwxCallNode, TwxEventNode, TwxLane, TwxLaneDiagram, TwxNode, TwxProcess } from 'twx-kit';
-import { docText } from 'twx-kit/text';
-import { nodeSize } from '../bpmn/layout';
+import { docText, type TwxCallNode, type TwxEventNode, type TwxLane, type TwxLaneDiagram, type TwxNode, type TwxProcess } from 'twx-kit/core';
+import { nodeSize } from '../model/nodeSize';
 import type { Flow, FlowNode, FlowNodeKind, Lane, Process, TimerSettings, UserTaskSettings } from '../model/model';
 import type { TwxConversion } from './context';
 import { callMappings, NON_FLOW_ELEMENTS, parametersOf, toDataParameter, toLoop, toScript, toVariable } from './convert';

@@ -9,9 +9,9 @@
 import { describe, expect, it } from 'vitest';
 import { readBpmnZip } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { ProcessPackage } from '../../src/model/model';
+import type { ProcessPackage } from 'lanescope-core/model';
 import { openTwx } from 'twx-kit';
-import { twxToProcessPackage } from '../../src/twx/twxImport';
+import { twxToProcessPackage } from 'lanescope-core/twx';
 import type { HostMessage, RenderMessage, ViewerSettings } from '../../src/views/protocol';
 import { ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { craftedBobZip, craftedTwx, INNER_SERVICE_ID, SCRIPT_MARKER, SERVICE_ID } from './crafted';

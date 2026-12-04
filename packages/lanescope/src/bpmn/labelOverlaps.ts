@@ -2,7 +2,7 @@
 // drawn: a node, the external label of an event or gateway, or another flow
 // label. Pure; used by the tests to check the label placement of layout.ts.
 
-import type { Bounds } from '../model/model';
+import type { Bounds } from 'lanescope-core/model';
 import type { ProcessLayout } from './layout';
 
 export interface LabelOverlapCounts {

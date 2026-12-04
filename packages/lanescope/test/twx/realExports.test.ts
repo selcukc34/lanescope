@@ -3,8 +3,8 @@
 // include the nodes inside sub-processes; flow counts include their flows.
 
 import { describe, expect, it } from 'vitest';
-import type { Process, ProcessPackage } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Process, ProcessPackage } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { layoutProcess } from '../../src/bpmn/layout';
 import { hasLocalTwx, localTwx, type LocalTwx } from '../localFixtures';
 

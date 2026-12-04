@@ -16,11 +16,11 @@ import type {
   ProcessPackage,
   ProcessVariable,
   ToolkitRef,
-} from '../model/model';
-import { isSystemDataToolkit, toolkitKey, toolkitLabel } from '../model/model';
+} from 'lanescope-core/model';
+import { isSystemDataToolkit, toolkitKey, toolkitLabel } from 'lanescope-core/model';
 import { toDiagramXml } from '../bpmn/toDiagramXml';
-import { KIND_LABELS, loopTypeText } from '../model/labels';
-import { childCounts, subProcessLevelId } from '../model/subProcess';
+import { KIND_LABELS, loopTypeText } from 'lanescope-core/labels';
+import { childCounts, subProcessLevelId } from 'lanescope-core/sub-process';
 import { validateProcess } from '../validate/validate';
 import {
   DEFAULT_VIEWER_SETTINGS,
@@ -53,7 +53,7 @@ export interface LevelView {
   note?: string;
 }
 
-/** The level id of a process of a package, or of a sub-process diagram (see ./navigation). */
+/** The level id of a process of a package, or of a sub-process diagram (see lanescope-core/navigation). */
 export function processLevelId(process: Process): string {
   return process.subProcess?.levelId ?? process.originalId ?? process.id;
 }

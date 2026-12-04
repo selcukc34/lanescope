@@ -1,21 +1,28 @@
 // The text of every file inside the opened file, for the Raw XML search
-// (src/search/rawSearch): a .twx or a Bob .zip through twx-kit's
+// (src/search/rawSearch): the bytes of a .twx or a Bob .zip through twx-kit's
 // listTextEntries (nested zips such as packed toolkits included, binary
-// files left out, the zip limits over the whole tree), a single .bpmn as the
-// file itself. Every file, binary ones too, is listed by name for the file
-// name search. Files of a TWX are named after the object they hold, from
-// the package.xml of their own level (the export's, or the toolkit's);
-// the opened file's files come first, then those of each toolkit.
-// Read-only; never writes anything.
+// files left out, the zip limits over the whole tree). Every file, binary
+// ones too, is listed by name for the file name search. Files of a TWX are
+// named after the object they hold, from the package.xml of their own level
+// (the export's, or the toolkit's); the opened file's files come first, then
+// those of each toolkit. Read-only; never writes anything.
+//
+// Node-free: bytes in, a RawCorpus out. Lanescope reads the file from disk
+// (and a single .bpmn as the file itself) in its src/input/rawFile.ts.
 
-import { readFile, stat } from 'node:fs/promises';
-import * as path from 'node:path';
-import { DEFAULT_TWX_LIMITS, type TwxObjectEntry, type TwxObjectKind } from 'twx-kit';
-import { readPackageXml } from 'twx-kit/package-xml';
-import { DEFAULT_TEXT_ENTRY_LIMITS, listTextEntries, NESTED_PATH_SEPARATOR, type TextEntryLimits } from 'twx-kit/text-entries';
-import { decodeText, ZipLimitError } from 'twx-kit/zip';
+import {
+  baseName,
+  DEFAULT_TEXT_ENTRY_LIMITS,
+  DEFAULT_TWX_LIMITS,
+  listTextEntries,
+  NESTED_PATH_SEPARATOR,
+  readPackageXml,
+  ZipLimitError,
+  type TextEntryLimits,
+  type TwxObjectEntry,
+  type TwxObjectKind,
+} from 'twx-kit/core';
 import { RawCorpus, type RawEntry, type RawFileInfo, type RawName } from '../search/rawSearch';
-import { DEFAULT_LIMITS as BOB_LIMITS } from './bpmnInput';
 
 /** Limits of a .twx: those the viewer reads it with, nested zips three levels deep. */
 export const TWX_RAW_LIMITS: TextEntryLimits = {
@@ -23,14 +30,6 @@ export const TWX_RAW_LIMITS: TextEntryLimits = {
   maxEntries: DEFAULT_TWX_LIMITS.maxEntries,
   maxEntryBytes: DEFAULT_TWX_LIMITS.maxEntryBytes,
   maxTotalUncompressedBytes: DEFAULT_TWX_LIMITS.maxTotalUncompressedBytes,
-};
-
-/** Limits of a Bob .zip: those of the Bob reader (src/input/bpmnInput). */
-export const BOB_RAW_LIMITS: TextEntryLimits = {
-  ...DEFAULT_TEXT_ENTRY_LIMITS,
-  maxEntries: BOB_LIMITS.maxEntries,
-  maxEntryBytes: BOB_LIMITS.maxUncompressedBytes,
-  maxTotalUncompressedBytes: BOB_LIMITS.maxUncompressedBytes,
 };
 
 export class RawTextError extends Error {
@@ -44,23 +43,6 @@ export class RawTextError extends Error {
 export interface RawTextHints {
   /** Readable kinds of the export's own services by object id ("Service flow", ...). */
   serviceKinds?: ReadonlyMap<string, string>;
-}
-
-/** Reads the text files of a .twx, .zip or .bpmn from disk. */
-export async function readRawCorpus(filePath: string, hints: RawTextHints = {}): Promise<RawCorpus> {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === '.bpmn') {
-    if ((await stat(filePath)).size > BOB_LIMITS.maxUncompressedBytes) {
-      throw new RawTextError(`The file is larger than ${BOB_LIMITS.maxUncompressedBytes} bytes.`);
-    }
-    const bytes = await readFile(filePath);
-    const entry: RawEntry = { path: path.basename(filePath), kind: 'BPMN', text: decodeText(bytes) };
-    return new RawCorpus([entry], undefined, { nestedZips: 0, skipped: 0, totalBytes: bytes.length });
-  }
-  const limits = ext === '.twx' ? TWX_RAW_LIMITS : BOB_RAW_LIMITS;
-  const maxFile = ext === '.twx' ? DEFAULT_TWX_LIMITS.maxFileBytes : BOB_LIMITS.maxUncompressedBytes;
-  if ((await stat(filePath)).size > maxFile) throw new RawTextError(`The file is larger than ${maxFile} bytes.`);
-  return readRawArchive(await readFile(filePath), limits, hints);
 }
 
 /** The text files of zip or TWX bytes. */
@@ -128,7 +110,7 @@ function describeLevels(texts: Array<{ path: string; text: string }>, nested: st
     const zipName = prefix.slice(0, -NESTED_PATH_SEPARATOR.length).split(NESTED_PATH_SEPARATOR).pop() ?? '';
     levels.set(prefix, {
       objects,
-      ...(prefix !== '' ? { toolkit: project || path.posix.basename(zipName) } : {}),
+      ...(prefix !== '' ? { toolkit: project || baseName(zipName) } : {}),
       ...(prefix === '' && hints.serviceKinds ? { serviceKinds: hints.serviceKinds } : {}),
     });
   }
@@ -175,7 +157,7 @@ function fileInfo(entryPath: string, levels: Map<string, Level>): RawFileInfo {
   const managed = MANAGED_FILE.exec(inner);
   if (managed) {
     const o = level?.objects.get(managed[1]);
-    return { ...info, title: o?.name || path.posix.basename(managed[2]), kind: 'Managed file' };
+    return { ...info, title: o?.name || baseName(managed[2]), kind: 'Managed file' };
   }
   return info;
 }

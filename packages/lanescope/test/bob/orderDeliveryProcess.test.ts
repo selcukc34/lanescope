@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { FlowNode, Process, ProcessPackage } from '../../src/model/model';
+import type { FlowNode, Process, ProcessPackage } from 'lanescope-core/model';
 
 const FIXTURE = BOB_ZIP;
 

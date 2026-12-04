@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BOB_DESCRIPTION_MD } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { ProcessPackage } from '../../src/model/model';
+import type { ProcessPackage } from 'lanescope-core/model';
 import { parseWebviewMessage, type HostMessage, type RenderMessage } from '../../src/views/protocol';
 import { NO_STEPS_NOTICE, ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { checkNewDescriptionTarget, newDescriptionPath } from '../../src/views/descriptionFiles';

@@ -5,12 +5,12 @@
 import { describe, expect, it } from 'vitest';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { diffProcess } from '../../src/diff/diff';
-import type { Flow, FlowNode, Process, ProcessPackage } from '../../src/model/model';
-import { childCounts, findSubProcess, subProcessDiagram, subProcessLevelId } from '../../src/model/subProcess';
+import type { Flow, FlowNode, Process, ProcessPackage } from 'lanescope-core/model';
+import { childCounts, findSubProcess, subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
 import type { HostMessage, LaneDetails, NodeDetails, RenderMessage } from '../../src/views/protocol';
 import { validateProcess } from '../../src/validate/validate';
 import { PROCESSES_ONLY_NOTE, ViewerSession } from '../../src/views/viewerSession';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { changeGroups } from '../../webview/panelText';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { CHECK_STOCK_ID, ON_ERROR_ID, SUB_LANE_IDS, syntheticTwxPackage } from '../syntheticPackage';

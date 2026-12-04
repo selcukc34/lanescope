@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readBpmnPackage } from '../input/bpmnInput';
 import { readProcessPackage } from '../bpmn/bpmnReader';
-import { readTwxPackage } from '../twx/twxImport';
+import { readTwxPackage } from '../twx/twxFile';
 import {
   BPMN_EXPORT_NOTE,
   checkExportTarget,
@@ -32,7 +32,7 @@ import { DESCRIPTION_TEMPLATE } from '../trace/template';
 import { checkNewDescriptionTarget, newDescriptionPath } from './descriptionFiles';
 import { buildWebviewHtml, createNonce } from './webviewHtml';
 import { ExplorerTrees } from './explorerTree';
-import { readRawCorpus } from '../input/rawText';
+import { readRawCorpus } from '../input/rawFile';
 import { openRawEntry, RAW_SCHEME, RawDocumentProvider } from './rawDocuments';
 
 export const VIEW_TYPE = 'lanescope.processViewer';

@@ -3,7 +3,7 @@
 
 import { TwxFile } from 'twx-kit';
 import type { TwxArchiveContent } from 'twx-kit/archive';
-import { TwxConversion } from '../../src/twx/context';
+import { TwxConversion } from 'lanescope-core/twx/context';
 
 export function conversionOf(objects: Record<string, string>): TwxConversion {
   const preloaded = new Map(Object.entries(objects));

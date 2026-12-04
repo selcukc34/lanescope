@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { TwxLoop } from 'twx-kit';
 import type { ActivityLoop, FlowNode, Process, ProcessPackage } from '../../src/model/model';
 import { toLoop } from '../../src/twx/convert';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../readTwx';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { syntheticTwxPackage, TRACK_BPD_ID } from '../syntheticPackage';
 

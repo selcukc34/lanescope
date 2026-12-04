@@ -1,5 +1,6 @@
 // The data of the two Explorer trees, free of the vscode module so it is
-// unit-testable: ./explorerTree turns these items into TreeItems.
+// unit-testable: Lanescope's src/views/explorerTree turns these items into
+// TreeItems. Node-free (lanescope-core/tree-data).
 //
 // Contents: the open file, then its processes (each with its activities,
 // events and gateways in diagram order, the inside of a sub-process below
@@ -17,16 +18,37 @@
 // across reloads of the same file, so the tree keeps what was open.
 // Never script or mapping text: names, kinds and short labels only.
 
-import type { DiffMark } from '../diff/diff';
 import { isMissingCall, refKey, type CallGraph, type CallGraphNode, type CallNodeRef, type OutgoingCall } from '../model/callGraph';
 import { KIND_LABELS, loopShortText, loopTypeText } from '../model/labels';
 import type { CalleeDiagramSource, CallTarget, FlowNode, FlowNodeKind, Process, ProcessPackage, ServiceEntry } from '../model/model';
 import { isSystemDataToolkit, parseLevelKey, toolkitLabel } from '../model/model';
 import { subProcessLevelId, subProcessLevels } from '../model/subProcess';
 import { MAX_PATH_DEPTH } from './navigation';
-import type { RevealTarget } from './protocol';
 
-/** What an item is drawn with; ./explorerTree maps each to a codicon. */
+/** How an element of the current version is marked in the diagram (Lanescope's version comparison, src/diff, re-exports it). */
+export type DiffMark = 'added' | 'changed';
+
+/**
+ * Where an item of the Explorer tree goes in the editor: a level of the
+ * viewer and, optionally, a node on it; or a business object (the Data tab).
+ */
+export type RevealTarget =
+  | {
+      kind: 'level';
+      /** The object whose diagram holds the node: a process of the package (its id in `processes`) ... */
+      processId?: string;
+      /** ... or a service (its object id). Exactly one of the two is set. */
+      serviceId?: string;
+      /** The level id that object is opened with (a process: originalId ?? id; a service: its object id). */
+      levelId: string;
+      /** Sub-process levels to open below the object's diagram, outermost first. */
+      below: string[];
+      /** The node to select; none selects nothing (the object's summary in Details). */
+      nodeId?: string;
+    }
+  | { kind: 'dataType'; name: string };
+
+/** What an item is drawn with; Lanescope's src/views/explorerTree maps each to a codicon. */
 export type TreeIcon =
   | 'file'
   | 'group'
@@ -64,7 +86,7 @@ export interface TreeItemData {
   change?: DiffMark;
 }
 
-/** Badge and theme colour of a marked item (a FileDecoration in ./explorerTree). */
+/** Badge and theme colour of a marked item (a FileDecoration in Lanescope's src/views/explorerTree). */
 export interface ChangeDecoration {
   badge: 'A' | 'M';
   /** A VS Code theme colour id. */

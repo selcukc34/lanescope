@@ -18,8 +18,10 @@
 // The input is untrusted, so the reader enforces limits on the entry count,
 // the size of one entry and the total uncompressed size; entries with unsafe
 // paths are skipped with an issue. Read-only.
+//
+// Node-free: it reads bytes only (readTwxArchive). Reading a file from disk
+// (readTwxFile) is in ./node; twx-kit/archive exports both.
 
-import { readFile, stat } from 'node:fs/promises';
 import JSZip from 'jszip';
 import {
   decodeText,
@@ -111,16 +113,6 @@ export class TwxReadError extends Error {
     super(message, options);
     this.name = 'TwxReadError';
   }
-}
-
-/** Reads a .twx file from disk. */
-export async function readTwxFile(filePath: string, limits: Partial<TwxLimits> = {}): Promise<TwxArchiveContent> {
-  const lim = { ...DEFAULT_TWX_LIMITS, ...limits };
-  const info = await stat(filePath);
-  if (info.size > lim.maxFileBytes) {
-    throw new TwxReadError(`The TWX file is larger than ${lim.maxFileBytes} bytes.`);
-  }
-  return readTwxArchive(await readFile(filePath), filePath, lim);
 }
 
 const OBJECT_ENTRY = /^objects\/([0-9]+\.[A-Za-z0-9-]+)\.xml$/;

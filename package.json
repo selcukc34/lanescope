@@ -11,7 +11,8 @@
     "packages/*"
   ],
   "scripts": {
-    "lint": "eslint . && node scripts/check-package-boundaries.mjs && node scripts/check-tracked-files.mjs",
+    "lint": "eslint . && node scripts/check-package-boundaries.mjs && node scripts/check-tracked-files.mjs && node scripts/check-browser-safe.mjs",
+    "check:browser-safe": "node scripts/check-browser-safe.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",

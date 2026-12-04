@@ -14,10 +14,12 @@ npm workspaces; one `package-lock.json` and the dev dependencies at the root, ru
 | --- | --- | --- | --- |
 | `packages/lanescope` | released (Open VSX `selcukc.lanescope`) | Read-only VS Code extension that renders IBM BAW processes as BPMN diagrams | [packages/lanescope/CLAUDE.md](packages/lanescope/CLAUDE.md) |
 | `packages/twx-kit` | used by Lanescope (not published yet) | UI-independent reader of `.twx` exports into a raw model, shared by Lanescope and tw-mock | [packages/twx-kit/docs/design.md](packages/twx-kit/docs/design.md) |
+| `packages/lanescope-core` | used by Lanescope (private) | Lanescope's Node-free logic (model, TWX conversion, search, call graph, Explorer tree data), for Lanescope and the planned browser extension; imports only `twx-kit/core` | [packages/lanescope-core/README.md](packages/lanescope-core/README.md) |
 | `packages/tw-mock` | planned | | |
 
 - Packages import each other **by package name only** (e.g. `'twx-kit'`), never by a relative path out of their folder or a `packages/...` path. `scripts/check-package-boundaries.mjs` enforces this.
-- Root commands run everything: `npm run lint` (ESLint, boundary check, tracked-file guard), `npm run typecheck`, `npm test` (every package and the repository script tests), `npm run build`, `npm run package`. CI uses the same commands.
+- Allowed dependencies between packages: `lanescope` → `lanescope-core`, `twx-kit`; `lanescope-core` → `twx-kit` only (through `twx-kit/core`); `twx-kit` → none. The boundary check enforces this too.
+- Root commands run everything: `npm run lint` (ESLint, boundary check, tracked-file guard, browser-safe check of lanescope-core), `npm run typecheck`, `npm test` (every package and the repository script tests), `npm run build`, `npm run package`. CI uses the same commands.
 - Tags `vX.Y.Z` are Lanescope releases (version in `packages/lanescope/package.json`).
 
 ## Private files: local/

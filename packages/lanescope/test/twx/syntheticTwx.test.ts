@@ -3,9 +3,9 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { layoutProcess } from '../../src/bpmn/layout';
-import type { CalleeStep, Process, ProcessPackage } from '../../src/model/model';
-import { readServiceDiagram } from '../../src/twx/serviceReader';
-import { TwxConversion } from '../../src/twx/context';
+import type { CalleeStep, Process, ProcessPackage } from 'lanescope-core/model';
+import { readServiceDiagram } from 'lanescope-core/twx/serviceReader';
+import { TwxConversion } from 'lanescope-core/twx/context';
 import {
   BPD_ID,
   DISCOUNT_SERVICE_ID,

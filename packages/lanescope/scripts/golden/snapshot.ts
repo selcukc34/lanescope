@@ -19,9 +19,9 @@ import * as path from 'node:path';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
-import type { Process, ProcessPackage } from '../../src/model/model';
-import { subProcessDiagram, subProcessLevelId } from '../../src/model/subProcess';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Process, ProcessPackage } from 'lanescope-core/model';
+import { subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
+import { readTwxPackage } from '../../src/twx/twxFile';
 
 /** Options of the diagram export (src/views/viewerSession.ts) with "Hide generated flow labels" off: every label and lane is kept. */
 const DIAGRAM_OPTIONS = { hideGeneratedFlowLabels: false, hideEmptyLanes: false } as const;

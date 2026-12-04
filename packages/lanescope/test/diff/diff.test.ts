@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { diffProcess, matchProcess, type DiffEntry, type ProcessDiff } from '../../src/diff/diff';
-import type { Flow, FlowNode, Lane, Process, ProcessPackage } from '../../src/model/model';
+import type { Flow, FlowNode, Lane, Process, ProcessPackage } from 'lanescope-core/model';
 import { AUTO_APPROVE_CONDITION_V2, NOTIFY_FLOW_ID, NOTIFY_TASK_ID, V1_ZIP, V2_ZIP, orderDeliveryV2 } from '../bobV2';
 import { syntheticTwxPackage } from '../syntheticPackage';
 

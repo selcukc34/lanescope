@@ -8,7 +8,7 @@
 // with few bends. No grid segment crosses a grown node, so the path never
 // runs through a node. Pure: no DOM, no vscode.
 
-import type { Bounds, PortLocation, PortSide } from '../model/model';
+import type { Bounds, PortLocation, PortSide } from 'lanescope-core/model';
 
 export interface Point {
   x: number;

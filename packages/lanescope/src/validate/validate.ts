@@ -2,7 +2,7 @@
 // reports issues; nothing is changed. The views show the issues in the
 // Warnings tab.
 
-import type { Flow, FlowNode, FlowNodeKind, Lane, Process } from '../model/model';
+import type { Flow, FlowNode, FlowNodeKind, Lane, Process } from 'lanescope-core/model';
 
 export type Severity = 'warning';
 

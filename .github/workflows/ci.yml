@@ -63,9 +63,16 @@ jobs:
       - name: Tracked-file guard
         run: node scripts/check-tracked-files.mjs
 
-      # ESLint, the package boundary check and the tracked-file guard.
+      # ESLint, the package boundary check, the tracked-file guard and the
+      # browser-safe check.
       - name: Lint
         run: npm run lint
+
+      # lanescope-core (with twx-kit/core) bundled for the browser without
+      # shims: fails on any Node or vscode import or Node global. `npm run
+      # lint` runs it too; this step shows it, with the bundle size, on its own.
+      - name: Browser-safe check (lanescope-core)
+        run: npm run check:browser-safe
 
       # The real BAW exports (local/fixtures/) are never in the repository,
       # so the tests that need them are skipped here. Log how many.

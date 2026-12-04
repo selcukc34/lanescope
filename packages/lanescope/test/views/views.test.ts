@@ -3,12 +3,12 @@ import { BOB_ZIP } from '../paths';
 import { LOAD_TIMEOUT_MS, startLoadWatchdog } from '../../webview/loadWatchdog';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { ProcessPackage } from '../../src/model/model';
+import type { ProcessPackage } from 'lanescope-core/model';
 import { DEFAULT_VIEW_OPTIONS, parseWebviewMessage, type HostMessage, type RenderMessage } from '../../src/views/protocol';
 import { buildErrorMessage, buildRenderMessage } from '../../src/views/viewModel';
 import { ViewerSession } from '../../src/views/viewerSession';
 import { buildCsp, buildWebviewHtml, createNonce } from '../../src/views/webviewHtml';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
 const FIXTURE = BOB_ZIP;

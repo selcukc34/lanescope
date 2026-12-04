@@ -8,8 +8,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
-import { readRawCorpus } from '../../src/input/rawText';
-import { searchRaw } from '../../src/search/rawSearch';
+import { readRawCorpus } from '../../src/input/rawFile';
+import { searchRaw } from 'lanescope-core/raw-search';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { LOCAL_OUTPUT_DIR } from '../paths';
 

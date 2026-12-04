@@ -4,7 +4,7 @@
 // and the source file is never touched.
 
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
-import type { Bounds, FlowNode, FlowNodeKind, Process } from '../model/model';
+import type { Bounds, FlowNode, FlowNodeKind, Process } from 'lanescope-core/model';
 import { icpDescriptor } from './bpmnReader';
 import { layoutProcess, type LayoutOptions, type ProcessLayout } from './layout';
 

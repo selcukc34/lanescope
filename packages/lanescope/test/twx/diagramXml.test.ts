@@ -5,10 +5,10 @@
 
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 import { describe, expect, it } from 'vitest';
-import { isXmlId, XmlIdMap } from '../../src/model/ids';
-import type { Bounds } from '../../src/model/model';
+import { isXmlId, XmlIdMap } from 'lanescope-core/ids';
+import type { Bounds } from 'lanescope-core/model';
 import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, LOCAL_TWX, localTwx, type LocalTwx } from '../localFixtures';
 import { SYNTHETIC_FILE, syntheticTwxPackage } from '../syntheticPackage';
 

@@ -6,7 +6,7 @@
 // The viewer names them after what owns them, the same everywhere (Contents,
 // Calls, Search, breadcrumb, Details); the id stays in Details' Id row.
 
-import { localRef, type TwxFile } from 'twx-kit';
+import { localRef, type TwxFile } from 'twx-kit/core';
 
 /** What owns a generated service: an activity that calls it, or a UCA that runs it. */
 export interface ServiceOwner {

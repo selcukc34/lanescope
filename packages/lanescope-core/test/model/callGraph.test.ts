@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCallGraph, refKey, type CallNodeRef } from '../../src/model/callGraph';
 import type { CalleeDiagramSource, FlowNode, Process, ProcessPackage, ServiceEntry } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../readTwx';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { BPD_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 

@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import { layoutProcess } from '../../src/bpmn/layout';
 import { freePort, routeBetweenPorts, segmentCrosses } from '../../src/bpmn/orthogonalRouter';
-import type { Bounds, PortLocation, Process } from '../../src/model/model';
-import { portLocation } from '../../src/twx/bpdReader';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Bounds, PortLocation, Process } from 'lanescope-core/model';
+import { portLocation } from 'lanescope-core/twx/bpdReader';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, LOCAL_TWX, localTwx, type LocalTwx } from '../localFixtures';
 import { SYNTHETIC_FILE, syntheticTwxPackage } from '../syntheticPackage';
 

@@ -2,16 +2,16 @@
 // them): every toolkit lists its contents, every toolkit diagram opens, the
 // export's missing calls are classified, and the search with Include
 // toolkits indexes them. Counts only, written to
-// local/output/lanescope/local-toolkits.json (no names leave the files).
+// local/output/lanescope-core/local-toolkits.json (no names leave the files).
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildCallGraph, isMissingCall } from '../../src/model/callGraph';
 import { buildSearchIndex } from '../../src/search/searchIndex';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../readTwx';
 import { hasLocalTwx, localTwx, type LocalTwx } from '../localFixtures';
-import { LOCAL_DIR } from '../paths';
+import { LOCAL_OUTPUT_DIR } from '../paths';
 
 const NAMES: LocalTwx[] = ['services', 'orderDelivery', 'orderDeliveryFull'];
 
@@ -51,7 +51,7 @@ describe.skipIf(!hasLocalTwx(...NAMES))('packed toolkits of the local exports', 
       expect(source.toolkitWarnings?.() ?? []).toEqual([]);
       report[name] = { toolkits, calls, indexedToolkitObjects: indexed };
     }
-    const out = path.join(LOCAL_DIR, 'output', 'lanescope');
+    const out = LOCAL_OUTPUT_DIR;
     mkdirSync(out, { recursive: true });
     writeFileSync(path.join(out, 'local-toolkits.json'), `${JSON.stringify(report, null, 2)}\n`);
   }, 300_000);

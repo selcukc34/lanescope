@@ -7,13 +7,13 @@
 import JSZip from 'jszip';
 import { openTwx, type TwxFile } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
-import { buildCallGraph, isMissingCall } from '../../src/model/callGraph';
-import { isSystemDataToolkit, toolkitKey, type ProcessPackage } from '../../src/model/model';
-import { findObject, search } from '../../src/search/search';
-import { buildSearchIndex } from '../../src/search/searchIndex';
-import { twxToProcessPackage } from '../../src/twx/twxImport';
+import { buildCallGraph, isMissingCall } from 'lanescope-core/call-graph';
+import { isSystemDataToolkit, toolkitKey, type ProcessPackage } from 'lanescope-core/model';
+import { findObject, search } from 'lanescope-core/search';
+import { buildSearchIndex } from 'lanescope-core/search-index';
+import { twxToProcessPackage } from 'lanescope-core/twx';
 import type { NodeDetails, RenderMessage } from '../../src/views/protocol';
-import { CallsTree, ContentsTree, type TreeItemData } from '../../src/views/treeData';
+import { CallsTree, ContentsTree, type TreeItemData } from 'lanescope-core/tree-data';
 import { ViewerSession } from '../../src/views/viewerSession';
 import { DECLARED_ONLY, SYSTEM_DATA_NOT_PACKED } from '../../src/views/viewModel';
 import {

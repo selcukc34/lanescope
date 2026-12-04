@@ -7,7 +7,7 @@ import 'bpmn-js/dist/assets/bpmn-js.css';
 import './main.css';
 
 import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
-import { isPathPrefix, pathKey } from '../src/views/navigation';
+import { isPathPrefix, pathKey } from 'lanescope-core/navigation';
 import type {
   DescriptionStatusMessage,
   ErrorMessage,
@@ -23,8 +23,8 @@ import type {
 } from '../src/views/protocol';
 import { isRevealMessage } from '../src/views/protocol';
 import type { TraceTarget } from '../src/trace/trace';
-import type { SearchCaller, SearchLevel, SearchObject, SearchResult, SearchTarget } from '../src/search/search';
-import type { RawSearchResult } from '../src/search/rawSearch';
+import type { SearchCaller, SearchLevel, SearchObject, SearchResult, SearchTarget } from 'lanescope-core/search';
+import type { RawSearchResult } from 'lanescope-core/raw-search';
 import { clear, h } from './dom';
 import { addDrilldownArrows, keepImportedRoot, NO_BPMN_DRILLDOWN } from './drilldown';
 import { renderExportPng, renderExportSvg } from './exportImage';

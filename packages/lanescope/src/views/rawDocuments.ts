@@ -6,7 +6,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { rawEntryLanguage } from '../input/rawText';
+import { rawEntryLanguage } from 'lanescope-core/raw-text';
 import type { OpenRawEntryMessage } from './protocol';
 
 export const RAW_SCHEME = 'lanescope-xml';

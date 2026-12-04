@@ -1,12 +1,13 @@
 // Messages exchanged between the extension host and the webview. Types only:
 // this file is imported by both sides and must not import `vscode` or DOM code.
 
+import type { CalleeStepKind, DataType } from 'lanescope-core/model';
+import { MAX_PATH_DEPTH } from 'lanescope-core/navigation';
+import type { RawSearchResult } from 'lanescope-core/raw-search';
+import { MAX_QUERY_LENGTH, type SearchResult, type SearchScope } from 'lanescope-core/search';
+import type { RevealTarget } from 'lanescope-core/tree-data';
 import type { DiffEntry, DiffMark } from '../diff/diff';
-import type { CalleeStepKind, DataType } from '../model/model';
-import { MAX_QUERY_LENGTH, type SearchResult, type SearchScope } from '../search/search';
-import type { RawSearchResult } from '../search/rawSearch';
 import type { TraceCounts, TraceRow } from '../trace/trace';
-import { MAX_PATH_DEPTH } from './navigation';
 
 /** Display options the user can toggle in the webview toolbar. */
 export interface ViewOptions {
@@ -249,7 +250,7 @@ export interface ProcessSummary {
 
 /** One level of the breadcrumb: a process, or a service opened from a call. */
 export interface LevelSummary {
-  /** Level id (see ../views/navigation): the BAW object id, or a Bob process id. */
+  /** Level id (see lanescope-core/navigation): the BAW object id, or a Bob process id. */
   id: string;
   name: string;
   /** e.g. "Process", "Service flow". */
@@ -418,25 +419,7 @@ export interface RawSearchResultMessage {
   result: RawSearchResult;
 }
 
-/**
- * Where an item of the Explorer tree goes in the editor: a level of the
- * viewer and, optionally, a node on it; or a business object (the Data tab).
- */
-export type RevealTarget =
-  | {
-      kind: 'level';
-      /** The object whose diagram holds the node: a process of the package (its id in `processes`) ... */
-      processId?: string;
-      /** ... or a service (its object id). Exactly one of the two is set. */
-      serviceId?: string;
-      /** The level id that object is opened with (a process: originalId ?? id; a service: its object id). */
-      levelId: string;
-      /** Sub-process levels to open below the object's diagram, outermost first. */
-      below: string[];
-      /** The node to select; none selects nothing (the object's summary in Details). */
-      nodeId?: string;
-    }
-  | { kind: 'dataType'; name: string };
+export type { RevealTarget };
 
 /**
  * Host -> webview: an item of the Explorer tree was clicked. The webview goes

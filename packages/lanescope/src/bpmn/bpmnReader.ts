@@ -14,10 +14,10 @@ import type {
   Lane,
   Process,
   ProcessPackage,
-} from '../model/model';
+} from 'lanescope-core/model';
 import type { BpmnPackageInput } from '../input/bpmnInput';
 import { assertNoDoctype, DOCTYPE_MESSAGE, DoctypeError, hasDoctype } from 'twx-kit/xml-guard';
-import { doctypeOpenErrorMessage, doctypeSkippedWarning } from '../input/doctypeMessages';
+import { doctypeOpenErrorMessage, doctypeSkippedWarning } from 'lanescope-core/doctype-messages';
 import { htmlToPlainText } from 'twx-kit/text';
 import { readXsd } from '../xsd/xsdReader';
 

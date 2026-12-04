@@ -8,7 +8,7 @@ import type { CalleeInternals, CalleeStep, ProcessPackage } from '../../src/mode
 import { openTwx } from 'twx-kit';
 import { TwxConversion } from '../../src/twx/context';
 import { serviceInternals } from '../../src/twx/serviceReader';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../readTwx';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { conversionOf } from './inMemoryTwx';
 

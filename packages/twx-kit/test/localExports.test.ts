@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openTwx } from '../src/twxFile';
+import { openTwx } from '../src';
 import { LOCAL_FIXTURE_DIR, LOCAL_OUTPUT_DIR, localTwxFiles } from './localFixtures';
 
 const FILES = localTwxFiles();

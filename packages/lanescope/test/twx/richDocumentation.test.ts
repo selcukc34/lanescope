@@ -4,8 +4,8 @@
 // BPMN2 model, once more in the object XML).
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Process, ProcessPackage } from '../../src/model/model';
-import { twxToProcessPackage } from '../../src/twx/twxImport';
+import type { Process, ProcessPackage } from 'lanescope-core/model';
+import { twxToProcessPackage } from 'lanescope-core/twx';
 import { buildRenderMessage } from '../../src/views/viewModel';
 import { DEFAULT_VIEW_OPTIONS } from '../../src/views/protocol';
 import { TwxFile } from 'twx-kit';

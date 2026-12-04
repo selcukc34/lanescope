@@ -1,0 +1,41 @@
+{
+  "name": "lanescope-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Node-free logic of Lanescope (model, TWX conversion, search, call graph, Explorer tree data), shared by the VS Code extension and the browser extension. Not published.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/lanescope-core"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope/tree/main/packages/lanescope-core#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model/model.ts",
+    "./ids": "./src/model/ids.ts",
+    "./labels": "./src/model/labels.ts",
+    "./sub-process": "./src/model/subProcess.ts",
+    "./call-graph": "./src/model/callGraph.ts",
+    "./node-size": "./src/model/nodeSize.ts",
+    "./search": "./src/search/search.ts",
+    "./search-index": "./src/search/searchIndex.ts",
+    "./raw-search": "./src/search/rawSearch.ts",
+    "./raw-text": "./src/input/rawText.ts",
+    "./doctype-messages": "./src/input/doctypeMessages.ts",
+    "./twx": "./src/twx/twxImport.ts",
+    "./twx/*": "./src/twx/*.ts",
+    "./tree-data": "./src/views/treeData.ts",
+    "./navigation": "./src/views/navigation.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.src.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "twx-kit": "0.0.0"
+  }
+}
