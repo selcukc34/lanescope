@@ -919,7 +919,7 @@ function renderNode(d: NodeDetails, ctx: NodeContext): HTMLElement {
       ['Id', d.originalId ?? d.id, true],
     ]),
     open ? h('p', { class: 'actions' }, open) : null,
-    d.declaredOnly ? h('p', { class: 'hint' }, 'The toolkit declares this object in its package.xml, but the export does not pack its file, so it cannot be opened.') : null,
+    d.declaredOnly && !d.builtInToolkit ? h('p', { class: 'hint' }, 'The toolkit declares this object in its package.xml, but the export does not pack its file, so it cannot be opened.') : null,
     d.documentation ? section('Documentation', h('p', { class: 'doc' }, d.documentation)) : null,
     d.script ? scriptSection(d.script) : null,
     d.coach ? section('Controls', controlsTable(d.coach)) : null,

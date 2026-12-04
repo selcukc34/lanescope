@@ -9,6 +9,7 @@ import type { ProcessPackage } from '../../src/model/model';
 import { isPathPrefix, MAX_PATH_DEPTH, openInPath, pathKey, resolvePath } from '../../src/views/navigation';
 import { parseWebviewMessage, type HostMessage, type NodeDetails, type RenderMessage } from '../../src/views/protocol';
 import { ViewerSession } from '../../src/views/viewerSession';
+import { SYSTEM_DATA_NOT_PACKED } from '../../src/views/viewModel';
 import { readTwxPackage } from '../../src/twx/twxImport';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
@@ -224,16 +225,17 @@ describe.skipIf(!REAL)('ViewerSession: opening calls', () => {
     expect(msg.rootProcessId).toBe(processOf(services, 'Demo_MainProcess').id);
   });
 
-  it('a call of a toolkit service that the export declares but does not pack does not open', async () => {
+  it('a call of a System Data service (declared, never packed) does not open and says why', async () => {
     const v = await onMain(services);
     await v.s.handleMessage({ type: 'selectProcess', processId: processOf(services, 'MyFirstProcess').id });
     const msg = await v.open(DB_CONNECTION);
     expect(names(msg)).toEqual(['MyFirstProcess', 'Service flowDB Connection']);
     const sql = nodeDetails(msg, 'SQL Execute Statement');
     expect(sql.openCallee).toBeUndefined();
-    expect(sql.openUnavailable).toBe('Declared in the toolkit but not packed in this export');
+    expect(sql.openUnavailable).toBe(SYSTEM_DATA_NOT_PACKED);
     expect(sql.declaredOnly).toBe(true);
-    expect(sql.toolkit).toMatch(/^.+, snapshot .+$/);
+    expect(sql.builtInToolkit).toBe(true);
+    expect(sql.toolkit).toMatch(/^System Data \(TWSYS\), snapshot .+$/);
     // Asking anyway changes nothing but the note.
     const again = await v.s
       .handleMessage({ type: 'openCallee', calleeId: '1.8ca80af0-a727-4b90-9e04-21b32cd0c65c', path: msg.path.map((l) => l.id) })

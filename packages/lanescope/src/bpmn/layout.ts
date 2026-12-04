@@ -14,6 +14,7 @@
 import type { ElkEdgeSection, ElkExtendedEdge, ElkNode, ElkPort, LayoutOptions as ElkOptions } from 'elkjs/lib/elk-api';
 import type { Bounds, Flow, FlowNode, FlowNodeKind, PortLocation, Process } from '../model/model';
 import { ELK_TIMEOUT_MS, ElkLayoutError, runElkLayout } from './elkRunner';
+import { labelScore, placeFlowLabel } from './edgeLabelPlacement';
 import { createRouteBudget, freePort, routeBetweenPorts, type RouteBudget } from './orthogonalRouter';
 
 export interface Point {
@@ -949,7 +950,10 @@ function frame(
 // first, sliding along it when a sibling's label is there already: near the
 // gateway the flows of a split run close together and their labels would
 // crowd. Then ELK's own position (Bob output), then beside each of the first
-// segments. Other labels keep a small gap (LABEL_GAP, LABEL_FLOW_GAP).
+// segments. Other labels keep a small gap (LABEL_GAP, LABEL_FLOW_GAP). When
+// the best of these still overlaps a node, a node label or another flow label
+// (a short flow between two activities leaves no room near its start),
+// ./edgeLabelPlacement tries the whole flow and keeps its box if it is better.
 
 function placeEdgeLabels(
   graph: Graph,
@@ -999,6 +1003,22 @@ function placeEdgeLabels(
         bestScore = score;
         if (score === 0) break;
       }
+    }
+    // Still on a node, a node label or another flow label (a flow too short
+    // for its label, as between two activities): try the whole flow,
+    // longest segment first, and further away from the line.
+    const others = [...placed.values()];
+    if (best && labelScore(best, { nodes: nodeBoxes, nodeLabels: softBoxes, labels: others, flows: [] }) > 0) {
+      const obstacles = {
+        nodes: nodeBoxes,
+        nodeLabels: softBoxes,
+        labels: others,
+        flows: segments.filter((sg) => sg.flowId !== flow.id).map((sg) => [sg.a, sg.b] as const),
+        labelGap: LABEL_GAP,
+        flowGap: LABEL_FLOW_GAP,
+      };
+      const better = placeFlowLabel(points, size, obstacles);
+      if (better && labelScore(better, obstacles) < labelScore(best, obstacles)) best = better;
     }
     placed.set(flow.id, roundBounds(best!));
   }

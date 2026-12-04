@@ -54,9 +54,10 @@ const HAS_DEFAULT = ['bpmn:Activity', 'bpmn:ExclusiveGateway', 'bpmn:InclusiveGa
  * bpmn-js draws a label for every named flow; the model keeps them.
  * Likewise, lanes hidden by LayoutOptions.hideEmptyLanes are left out.
  *
- * The defaults are meant for display only. An export of the laid-out BPMN
- * (a planned feature) must pass `hideGeneratedFlowLabels: false` and
- * `hideEmptyLanes: false`, so that no flow names or lanes are lost.
+ * The defaults are meant for display. The export of the laid-out BPMN
+ * (src/views/viewerSession.ts, exportDiagramOptions) passes
+ * `hideEmptyLanes: false`, so that no lane is lost, and the toolbar's
+ * choice for `hideGeneratedFlowLabels`.
  */
 export async function toDiagramXml(process: Process, options: DiagramXmlOptions = {}): Promise<DiagramXmlResult> {
   const lay = options.layout ?? (await layoutProcess(process, options));

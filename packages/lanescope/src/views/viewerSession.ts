@@ -34,9 +34,10 @@
 // resolves it again and stays at the deepest level that still exists. Picking
 // another process in the picker starts a new path.
 //
-// Export: exportBpmn() lays out the drawn level again with every flow name
-// and lane kept (the toolbar toggles do not apply) and never with script
-// text. A BPMN export is written by the host right away; for an SVG or PNG
+// Export: exportBpmn() lays out the drawn level again with every lane kept
+// and never with script text. Generated "To <target>" flow names are written
+// only when the "Hide generated flow labels" toggle is off; every other flow
+// name is always written. A BPMN export is written by the host right away; for an SVG or PNG
 // the host sends that XML to the webview (exportSource) and accepts the
 // image back (exportData) only for the request id it gave out last. Where to
 // write is asked (ExportHost) before anything is drawn.
@@ -246,8 +247,15 @@ export interface BpmnExport {
   levelName?: string;
 }
 
-/** Exports keep every flow name and every lane, whatever the toolbar shows. */
-const EXPORT_DIAGRAM_OPTIONS = { hideGeneratedFlowLabels: false, hideEmptyLanes: false } as const;
+/**
+ * Layout options of an export: every lane, whatever the toolbar shows, and
+ * the generated "To <target>" flow names as the "Hide generated flow labels"
+ * toggle shows them. Other flow names (and those of conditional and default
+ * flows) are always written.
+ */
+export function exportDiagramOptions(options: ViewOptions): { hideGeneratedFlowLabels: boolean; hideEmptyLanes: false } {
+  return { hideGeneratedFlowLabels: options.hideGeneratedFlowLabels, hideEmptyLanes: false };
+}
 
 /** A BPMN script element (bpmn:script), which an export must never hold. */
 const SCRIPT_ELEMENT = /<(?:[\w.-]+:)?script[\s/>]/;
@@ -748,8 +756,8 @@ export class ViewerSession {
 
   /**
    * The drawn level as BPMN with its layout: the same process the viewer
-   * shows (chosen process and opened levels), laid out with every flow name
-   * and lane. Holds no script text.
+   * shows (chosen process and opened levels), laid out with every lane and
+   * the flow names the toolbar shows (exportDiagramOptions). Holds no script text.
    */
   async exportBpmn(): Promise<BpmnExport> {
     const good = this.good;
@@ -764,7 +772,7 @@ export class ViewerSession {
     );
     if (resolved.missing !== undefined) throw new Error('The shown diagram is no longer in the file.');
     const process = resolved.levels[resolved.levels.length - 1].value.process;
-    const { xml } = await toDiagramXml(process, EXPORT_DIAGRAM_OPTIONS);
+    const { xml } = await toDiagramXml(process, exportDiagramOptions(this.currentOptions));
     // toDiagramXml writes no script; this keeps it that way.
     if (SCRIPT_ELEMENT.test(xml)) throw new Error('The export would contain script text.');
     const below = good.below.length > 0 || serviceRoot !== undefined;

@@ -17,7 +17,7 @@ import type {
   ProcessVariable,
   ToolkitRef,
 } from '../model/model';
-import { toolkitKey, toolkitLabel } from '../model/model';
+import { isSystemDataToolkit, toolkitKey, toolkitLabel } from '../model/model';
 import { toDiagramXml } from '../bpmn/toDiagramXml';
 import { KIND_LABELS, loopTypeText } from '../model/labels';
 import { childCounts, subProcessLevelId } from '../model/subProcess';
@@ -73,6 +73,10 @@ export function levelSummary(process: Process): LevelSummary {
 
 /** Why a call of a toolkit object declared only in the toolkit's package.xml does not open. */
 export const DECLARED_ONLY = 'Declared in the toolkit but not packed in this export';
+
+/** Why a call of a System Data object (declared only, as in every export) does not open. */
+export const SYSTEM_DATA_NOT_PACKED =
+  'System Data is built into every BAW server; exports list its objects but do not include their content, so it cannot be opened here.';
 
 /** "Toolkit: Common Utilities (CU), snapshot 1.0", as Details shows it (without "Toolkit: "). */
 export function toolkitLine(t: ToolkitRef): string {
@@ -308,7 +312,8 @@ function subProcessOpenability(node: FlowNode, count: number): Pick<NodeDetails,
  * A call the export does not hold, or any call of a toolkit's diagram, as
  * the package's source locates it: a packed toolkit's object opens by its
  * key and names its toolkit; one declared only in the toolkit's package.xml
- * does not open. A call nothing holds keeps what it had ("Not in this export").
+ * does not open (System Data's objects say why: the toolkit is built into
+ * BAW). A call nothing holds keeps what it had ("Not in this export").
  */
 async function locateCall(details: NodeDetails, node: FlowNode, pkg: ProcessPackage, scope: string | undefined): Promise<void> {
   const called = node.calledElement!;
@@ -329,8 +334,13 @@ async function locateCall(details: NodeDetails, node: FlowNode, pkg: ProcessPack
   }
   if (!location.inArchive) {
     delete details.openCallee;
-    details.openUnavailable = DECLARED_ONLY;
     details.declaredOnly = true;
+    if (isSystemDataToolkit(location.toolkit)) {
+      details.openUnavailable = SYSTEM_DATA_NOT_PACKED;
+      details.builtInToolkit = true;
+    } else {
+      details.openUnavailable = DECLARED_ONLY;
+    }
     return;
   }
   const openable = location.objectKind === 'bpd' || location.objectKind === 'service' ? source.openability(location.key) : { openable: false as const, reason: 'Not a diagram' };

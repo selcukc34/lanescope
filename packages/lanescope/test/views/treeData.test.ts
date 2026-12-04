@@ -261,6 +261,7 @@ function callPackage(extra: Record<string, { entry: ServiceEntry; diagram?: Proc
     callNode('callTk', 'Use toolkit', '1.tk'),
     callNode('callPfx', 'Use prefixed', 'pfx/1.other'),
     callNode('callMissing', 'Call Missing', '1.zzz'),
+    callNode('callSys', 'Use System Data', '1.sys'),
   ], '25.p');
   p.nodes[0].kind = 'subProcess';
   const q = callProcess('q', 'Q', [callNode('callP', 'Call P', '25.p')], '25.q');
@@ -282,7 +283,9 @@ function callPackage(extra: Record<string, { entry: ServiceEntry; diagram?: Proc
     locate: async (ref) =>
       ref === '1.tk'
         ? { key: 'toolkits/tk.zip#1.tk', id: '1.tk', name: 'Toolkit Service', objectKind: 'service', inArchive: false, toolkit: { entry: 'toolkits/tk.zip', name: 'Kit', shortName: 'KIT' } }
-        : undefined,
+        : ref === '1.sys'
+          ? { key: 'toolkits/sys.zip#1.sys', id: '1.sys', name: 'System Service', objectKind: 'service', inArchive: false, toolkit: { entry: 'toolkits/sys.zip', name: 'System Data', shortName: 'TWSYS' } }
+          : undefined,
   };
   return { source: { path: '/work/x.twx', format: 'twx', bpmnFile: '', xsdFiles: [] }, processes: [p, q], dataTypes: [], warnings: [], calleeDiagrams: source };
 }
@@ -375,7 +378,12 @@ describe('Calls tree', () => {
       ['Toolkit Service', '(declared only, toolkit KIT) via Use toolkit', 'toolkit', false],
       ['1.other', '(toolkit) via Use prefixed', 'toolkit', false],
       ['1.zzz', '(not found) via Call Missing', 'notFound', false],
+      ['System Service', '(built into BAW, toolkit TWSYS) via Use System Data', 'toolkit', false],
     ]);
+    expect((await child(tree, p, 'System Service')).tooltip).toBe(
+      'System Service: in toolkit System Data (TWSYS), which is built into every BAW server; exports do not include its content',
+    );
+    expect((await child(tree, p, 'Toolkit Service')).tooltip).toBe('Toolkit Service: declared in toolkit Kit (KIT) but not packed in this export');
     // A click selects the calling activity.
     expect((await child(tree, p, '1.zzz')).target).toEqual({ kind: 'level', processId: 'p', levelId: '25.p', below: [], nodeId: 'callMissing' });
   });

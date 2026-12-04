@@ -130,6 +130,18 @@ export function toolkitLabel(t: Pick<ToolkitRef, 'name' | 'shortName'>): string 
   return t.shortName && t.shortName !== t.name ? `${t.name} (${t.shortName})` : t.name;
 }
 
+/** Acronyms of BAW's System Data toolkit ("TWSYS" in BAW's package.xml). */
+const SYSTEM_DATA_ACRONYMS = new Set(['TWSYS', 'SYSD']);
+
+/**
+ * True for BAW's System Data toolkit, by its package.xml name ("System
+ * Data") or acronym. Every BAW server has it built in: an export declares
+ * its objects but does not pack their files.
+ */
+export function isSystemDataToolkit(t: Pick<ToolkitRef, 'name' | 'shortName'>): boolean {
+  return t.name.trim().toLowerCase() === 'system data' || SYSTEM_DATA_ACRONYMS.has((t.shortName ?? '').trim().toUpperCase());
+}
+
 /** A service of an export, as CalleeDiagramSource.list() gives it. */
 export interface ServiceEntry {
   /** Object id, e.g. "1.bebd697e-…"; a toolkit's: its level key ("<entry>#1.…"). */
