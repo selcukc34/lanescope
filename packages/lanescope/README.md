@@ -105,6 +105,8 @@ A call in a `.twx` export can be opened as a diagram of its own: a service flow,
 
 ### Toolkits
 
+![A service of a packed toolkit opened from a call, with the toolkit acronym in the breadcrumb and the Toolkit line in Details](https://raw.githubusercontent.com/selcukc34/lanescope/main/media/screenshots/twx-toolkits.png)
+
 A `.twx` export packs the toolkits the app uses (`toolkits/*.zip`, for example a toolkit your team shares). Lanescope reads them on demand, never when the file is opened, and shows their processes and services like the app's:
 
 - **Drill-down:** a call of a toolkit's service or process opens with **Open diagram** (or a double-click) like the app's own, as deep as the calls go, also from one toolkit into another. The breadcrumb marks each toolkit level with the toolkit's acronym (for example **CU**), and Details shows **Toolkit: Common Utilities (CU), snapshot 1.0**, for the call and for the opened diagram. A toolkit object that the toolkit's `package.xml` declares but the export does not pack cannot be opened; Details says so.
@@ -381,6 +383,8 @@ The index is built in the extension the first time you search, and again after t
 
 **Raw XML** in the scope list of the Search tab (next to **All file** and **Shown process**) searches the text of every file **inside** the open file, like "Find in Files": in a `.twx`, every object XML, `META-INF/package.xml` and the rest of `META-INF`, managed files (OpenAPI/Swagger, JSON, YAML, WSDL, XSD, text, JavaScript, CSS, HTML) and, inside the packed toolkits (`toolkits/*.zip`, nested zips up to 3 levels), all of these again; in a Bob `.zip`, its `.bpmn`, `.xsd` and `.md`; a single `.bpmn` is searched as it is. Only binary files (images, office files, archives, fonts, Java classes, and anything holding a NUL byte) are left out. It complements the keyword search, which stays as it is.
 
+![Raw XML search results grouped by file, and a match opened read-only in the service XML](https://raw.githubusercontent.com/selcukc34/lanescope/main/media/screenshots/twx-raw-xml-search.png)
+
 - **Plain text, no regular expressions.** Case-insensitive by default; **Match case** and **Whole word** (a letter, digit or `_` must not touch the match, so `.` ends a word: `order` finds `tw.local.order.items` but not `tw.local.orderId`) are next to the scope.
 - **XML entities:** a file is searched as written and with `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` and numeric entities decoded, so `a < b` finds `a &lt; b` (and `&lt;` typed as such is found too). Rows show the decoded text; line numbers are those of the file.
 - **Results:** one group per file, the object's name and kind from `package.xml` in its head ("Approve Order — Service flow", "orders-openapi.json — Managed file"; the path when there is none), the toolkit it is in, and the match count; then one row per line: the line number and the line with every match marked (long lines cut around the first match). The open file's own files come first, then the toolkits'. **File names** lists the files whose path or object name holds the query, binary files too. At most 2000 matches are listed ("Showing first 2000 matches (results truncated)").
@@ -392,6 +396,8 @@ The texts are read in the extension the first time you search Raw XML (about a s
 ## Explorer tree
 
 Two sections in the Explorer side bar show the file of the Lanescope editor you used last (until you close it). Without one, they say "Open a .twx, .zip or .bpmn file with Lanescope."
+
+![The Lanescope Contents and Lanescope Calls trees next to a process](https://raw.githubusercontent.com/selcukc34/lanescope/main/media/screenshots/twx-explorer-tree.png)
 
 - **Lanescope Contents:** the file, then **Processes**, **Services** and **Business objects**, each with its count (an empty group is left out). A process lists its activities, events and gateways in diagram order (left to right, top to bottom; no sequence flows), and a sub-process holds the nodes inside it. A service lists the steps of its diagram; a service without a diagram (an external service, for example) has none. Each kind has its icon, and an activity that repeats says **loop** or **multi-instance**. **Toolkits** comes last: see [Toolkits](#toolkits).
 - **Lanescope Calls:** who calls whom. It starts from the processes nothing calls; services nothing calls are in **Not called**. Under each process or service are the processes and services it calls, with the calling activity ("via Approve order"). The arrow button in the title switches to **Called by**: every process and service, with what calls it (the same as a **Callers** list in Search). A call that comes back to a process or service already in the chain is a **(cycle)** item, and a chain deeper than 20 levels ends with **…**. A call of a packed toolkit's object is a **(toolkit …)** item that expands to what it calls (see [Toolkits](#toolkits)); a call of a toolkit the export does not pack is **(toolkit)** and a call of something the file does not hold is **(not found)**; these do not open.

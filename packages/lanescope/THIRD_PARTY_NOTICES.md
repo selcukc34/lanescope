@@ -16,13 +16,13 @@ Direct dependencies are marked with \*.
 | --- | --- | --- |
 | [@nodable/entities](https://github.com/nodable/val-parsers) | 3.1.0 | MIT |
 | [anynum](https://github.com/NaturalIntelligence/anynum) | 1.0.1 | MIT |
-| [bpmn-js](https://github.com/bpmn-io/bpmn-js) \* | 18.31.1 | bpmn.io license (MIT terms plus the watermark condition) |
+| [bpmn-js](https://github.com/bpmn-io/bpmn-js) \* | 18.33.1 | bpmn.io license (MIT terms plus the watermark condition) |
 | [bpmn-moddle](https://github.com/bpmn-io/bpmn-moddle) \* | 10.3.1 | MIT |
 | [core-util-is](https://github.com/isaacs/core-util-is) | 1.0.3 | MIT |
 | [diagram-js](https://github.com/bpmn-io/diagram-js) | 15.30.0 | MIT |
 | [didi](https://github.com/nikku/didi) | 12.0.0 | MIT |
 | [domify](https://github.com/sindresorhus/domify) | 3.0.0 | MIT |
-| [elkjs](https://github.com/kieler/elkjs) \* | 0.12.1 | EPL-2.0 (elected from EPL-2.0 OR GPL-3.0-or-later) |
+| [elkjs](https://github.com/kieler/elkjs) \* | 0.12.2 | EPL-2.0 (elected from EPL-2.0 OR GPL-3.0-or-later) |
 | [fast-xml-builder](https://github.com/NaturalIntelligence/fast-xml-builder) | 1.3.2 | MIT |
 | [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) \* | 5.12.1 | MIT |
 | [ids](https://github.com/bpmn-io/ids) | 3.0.2 | MIT |
@@ -106,7 +106,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### bpmn-js 18.31.1
+### bpmn-js 18.33.1
 
 ```text
 Copyright (c) 2014-present Camunda Services GmbH
@@ -251,7 +251,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### elkjs 0.12.1
+### elkjs 0.12.2
 
 ```text
 # Eclipse Public License - v 2.0
