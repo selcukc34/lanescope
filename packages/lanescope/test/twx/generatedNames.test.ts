@@ -6,13 +6,13 @@
 
 import { isGeneratedServiceName } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
-import { buildCallGraph } from '../../src/model/callGraph';
-import type { ProcessPackage } from '../../src/model/model';
-import { search } from '../../src/search/search';
-import { buildSearchIndex } from '../../src/search/searchIndex';
-import { generatedServiceName } from '../../src/twx/generatedNames';
-import { readTwxPackage } from '../../src/twx/twxImport';
-import { CallsTree, ContentsTree, type TreeItemData } from '../../src/views/treeData';
+import { buildCallGraph } from 'lanescope-core/call-graph';
+import type { ProcessPackage } from 'lanescope-core/model';
+import { search } from 'lanescope-core/search';
+import { buildSearchIndex } from 'lanescope-core/search-index';
+import { generatedServiceName } from 'lanescope-core/twx/generatedNames';
+import { readTwxPackage } from '../../src/twx/twxFile';
+import { CallsTree, ContentsTree, type TreeItemData } from 'lanescope-core/tree-data';
 import { buildRenderMessage, levelSummary } from '../../src/views/viewModel';
 import { DEFAULT_VIEW_OPTIONS } from '../../src/views/protocol';
 import { hasLocalTwx, localTwx, LOCAL_TWX, type LocalTwx } from '../localFixtures';

@@ -1,6 +1,8 @@
 // scripts/check-package-boundaries.mjs on two made-up packages in a temporary
 // folder: one imports the other through a relative path (a violation), the
-// other imports it by name and stays inside its own folder (clean).
+// other imports it by name and stays inside its own folder (clean). Then the
+// allowed dependencies between lanescope, lanescope-core and twx-kit, on
+// made-up packages of those names.
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -73,5 +75,30 @@ describe('check-package-boundaries', () => {
     const result = run(path.join(__dirname, '..', '..'));
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
+  });
+
+  it('checks which workspace packages a package may import, and lanescope-core through twx-kit/core only', () => {
+    const deps = mkdtempSync(path.join(tmpdir(), 'boundaries-deps-'));
+    const put = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(deps, file)), { recursive: true });
+      writeFileSync(path.join(deps, file), text);
+    };
+    try {
+      for (const name of ['lanescope', 'lanescope-core', 'twx-kit']) put(`packages/${name}/package.json`, JSON.stringify({ name }));
+      put('packages/lanescope/src/a.ts', "import { x } from 'lanescope-core/model';\nimport { y } from 'twx-kit';\nimport { z } from 'twx-kit/archive';\nexport { x, y, z };\n");
+      put('packages/lanescope-core/src/b.ts', "import { a } from 'twx-kit/core';\nimport { b } from 'twx-kit';\nimport { c } from 'twx-kit/text';\nimport { d } from 'lanescope';\nexport { a, b, c, d };\n");
+      put('packages/lanescope-core/test/b.test.ts', "import { openTwx } from 'twx-kit';\nimport { syntheticTwx } from 'twx-kit/testing';\nexport { openTwx, syntheticTwx };\n");
+      put('packages/twx-kit/src/c.ts', "import { e } from 'lanescope-core';\nimport JSZip from 'jszip';\nexport { e, JSZip };\n");
+      const result = spawnSync(process.execPath, [SCRIPT, '--root', deps], { encoding: 'utf8' });
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n').slice(1).map((l) => l.trim())).toEqual([
+        "packages/lanescope-core/src/b.ts:2: 'twx-kit' lanescope-core/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
+        "packages/lanescope-core/src/b.ts:3: 'twx-kit/text' lanescope-core/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
+        "packages/lanescope-core/src/b.ts:4: 'lanescope' lanescope-core may not import lanescope (allowed: twx-kit)",
+        "packages/twx-kit/src/c.ts:1: 'lanescope-core' twx-kit may not import lanescope-core (allowed: no workspace package)",
+      ]);
+    } finally {
+      rmSync(deps, { recursive: true, force: true });
+    }
   });
 });

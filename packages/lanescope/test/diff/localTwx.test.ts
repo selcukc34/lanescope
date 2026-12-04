@@ -6,8 +6,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { diffProcess, matchProcess } from '../../src/diff/diff';
-import type { ProcessPackage } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { ProcessPackage } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { V1_ZIP } from '../bobV2';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 

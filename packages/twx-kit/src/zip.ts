@@ -7,8 +7,9 @@
 // checkCRC32: that option inflates every entry while loading, before any
 // limit can be checked. Here nothing is inflated until inflate() is called,
 // and inflate() checks the CRC-32 of what it read.
+//
+// Node-free: Uint8Array and TextDecoder only (twx-kit/core).
 
-import * as path from 'node:path';
 import JSZip from 'jszip';
 
 /** Internals of a JSZip entry that its typings leave out. */
@@ -162,7 +163,13 @@ export function isSafeEntryName(name: string): boolean {
 
 /** macOS resource-fork entries (__MACOSX/, ._name) are not part of the package. */
 export function isMetadataEntry(name: string): boolean {
-  return name.startsWith('__MACOSX/') || path.posix.basename(name).startsWith('._');
+  return name.startsWith('__MACOSX/') || baseName(name).startsWith('._');
+}
+
+/** The last segment of a "/"-separated name, trailing slashes ignored (as path.posix.basename). */
+export function baseName(name: string): string {
+  const trimmed = name.replace(/\/+$/, '');
+  return trimmed.slice(trimmed.lastIndexOf('/') + 1);
 }
 
 export function decodeText(bytes: Uint8Array): string {

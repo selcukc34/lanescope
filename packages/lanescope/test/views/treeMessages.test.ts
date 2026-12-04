@@ -4,8 +4,8 @@
 // tells the trees after a render.
 
 import { describe, expect, it } from 'vitest';
-import type { ProcessPackage } from '../../src/model/model';
-import { MAX_PATH_DEPTH } from '../../src/views/navigation';
+import type { ProcessPackage } from 'lanescope-core/model';
+import { MAX_PATH_DEPTH } from 'lanescope-core/navigation';
 import { isRevealMessage, parseWebviewMessage, type HostMessage } from '../../src/views/protocol';
 import { ViewerSession, type RenderedState, type ViewerSelection } from '../../src/views/viewerSession';
 import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';

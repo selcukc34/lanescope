@@ -3,7 +3,7 @@
 // variables (type names resolved), and call mappings joined with the callee's
 // signature, with the warnings the viewer shows.
 
-import type { TwxLoop, TwxMapping, TwxMappings, TwxParameter, TwxScript, TwxVariable } from 'twx-kit';
+import type { TwxLoop, TwxMapping, TwxMappings, TwxParameter, TwxScript, TwxVariable } from 'twx-kit/core';
 import type { ActivityLoop, DataMapping, DataParameter, ProcessVariable, Script } from '../model/model';
 import type { CalleeInfo, TwxConversion } from './context';
 

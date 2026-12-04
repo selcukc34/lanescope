@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { ProcessPackage } from '../../src/model/model';
 import { findObject, search, type SearchIndex, type SearchResult } from '../../src/search/search';
 import { buildSearchIndex } from '../../src/search/searchIndex';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../readTwx';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
 /** Only script bodies of the export hold this word: the three script steps of the service JsLoops. */

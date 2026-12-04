@@ -13,8 +13,8 @@ import { layoutProcess, MAX_DIAGRAM_FLOWS, MAX_DIAGRAM_NODES } from '../../src/b
 import { createRouteBudget, routeBetweenPorts } from '../../src/bpmn/orthogonalRouter';
 import { readBpmnZip, DEFAULT_LIMITS } from '../../src/input/bpmnInput';
 import { declaredEntryCount } from 'twx-kit/zip';
-import type { Flow, FlowNode, Process, ProcessPackage } from '../../src/model/model';
-import { childCounts, subProcessDiagram } from '../../src/model/subProcess';
+import type { Flow, FlowNode, Process, ProcessPackage } from 'lanescope-core/model';
+import { childCounts, subProcessDiagram } from 'lanescope-core/sub-process';
 import { readTwxArchive } from 'twx-kit/archive';
 import type { HostMessage } from '../../src/views/protocol';
 import { ViewerSession, type Timers } from '../../src/views/viewerSession';

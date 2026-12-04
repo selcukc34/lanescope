@@ -1,16 +1,16 @@
 // The Explorer trees of the Lanescope editor: "Lanescope Contents" (what the
 // open file holds) and "Lanescope Calls" (who calls whom). Both follow the
 // Lanescope editor that was active last and show what its viewer read
-// (./treeData builds the items; nothing is read again). A click on an item
-// goes there in the editor (ViewerSession.reveal); with
+// (lanescope-core/tree-data builds the items; nothing is read again). A
+// click on an item goes there in the editor (ViewerSession.reveal); with
 // lanescope.explorer.followSelection on, the Contents tree follows the
 // selection in the editor. Read-only: nothing here writes a file.
 
 import * as vscode from 'vscode';
-import { buildCallGraph, type CallGraph } from '../model/callGraph';
-import type { ProcessPackage } from '../model/model';
+import { buildCallGraph, type CallGraph } from 'lanescope-core/call-graph';
+import type { ProcessPackage } from 'lanescope-core/model';
 import type { RevealTarget } from './protocol';
-import { CallsTree, changeDecoration, ContentsTree, type CallsMode, type TreeIcon, type TreeItemData } from './treeData';
+import { CallsTree, changeDecoration, ContentsTree, type CallsMode, type TreeIcon, type TreeItemData } from 'lanescope-core/tree-data';
 import type { RenderedState, ViewerSelection, ViewerSession } from './viewerSession';
 
 export const CONTENTS_VIEW = 'lanescope.contents';

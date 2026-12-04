@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { ProcessPackage } from '../../src/model/model';
+import type { ProcessPackage } from 'lanescope-core/model';
 import type { HostMessage, RenderMessage } from '../../src/views/protocol';
 import { REFRESH_DEBOUNCE_MS, ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { isWatchedChange, watchPatternFor } from '../../src/views/watchPattern';

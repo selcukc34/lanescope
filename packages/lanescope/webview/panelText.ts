@@ -2,11 +2,11 @@
 // in plain Node.
 
 import type { DiffEntry } from '../src/diff/diff';
-import type { CalleeStepKind } from '../src/model/model';
+import type { CalleeStepKind } from 'lanescope-core/model';
 import type { CalleeDetails, CalleeStepDetails, DiffView, TraceView } from '../src/views/protocol';
 import type { TraceRow, TraceStatus } from '../src/trace/trace';
-import type { SearchCaller, SearchGroup, SearchObject, SearchResult, SearchScope } from '../src/search/search';
-import type { RawSearchResult } from '../src/search/rawSearch';
+import type { SearchCaller, SearchGroup, SearchObject, SearchResult, SearchScope } from 'lanescope-core/search';
+import type { RawSearchResult } from 'lanescope-core/raw-search';
 
 /**
  * A type is a link only when the Data tab has a row for it. System Data

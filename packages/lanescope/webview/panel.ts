@@ -24,7 +24,7 @@ import type {
   UserTaskDetails,
   VariableDetails,
 } from '../src/views/protocol';
-import type { DataType } from '../src/model/model';
+import type { DataType } from 'lanescope-core/model';
 import {
   matchesSummary,
   SCRIPTS_NOT_SEARCHED,
@@ -38,8 +38,8 @@ import {
   type SearchResultGroup,
   type SearchResultObject,
   type SearchTarget,
-} from '../src/search/search';
-import { rawMatchesSummary, rawTruncatedNote, type RawFileInfo, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from '../src/search/rawSearch';
+} from 'lanescope-core/search';
+import { rawMatchesSummary, rawTruncatedNote, type RawFileInfo, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
 import type { TraceRow, TraceTarget } from '../src/trace/trace';
 import { clear, h } from './dom';
 import {

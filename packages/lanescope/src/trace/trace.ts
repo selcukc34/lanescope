@@ -9,8 +9,8 @@
 // view can open them); only top-level activities and gateways count as
 // extra. Start, end and other events are never extra.
 
-import type { DataType, Flow, FlowNode, FlowNodeKind, Process, ProcessPackage } from '../model/model';
-import { subProcessLevels } from '../model/subProcess';
+import type { DataType, Flow, FlowNode, FlowNodeKind, Process, ProcessPackage } from 'lanescope-core/model';
+import { subProcessLevels } from 'lanescope-core/sub-process';
 import type { DescribedBusinessObject, DescribedHumanTask, DescriptionItem, GatewayPathGroup, ProcessDescription } from './description';
 
 export type TraceRowKind = 'step' | 'gateway-path' | 'bo-field' | 'task-field' | 'extra-node';

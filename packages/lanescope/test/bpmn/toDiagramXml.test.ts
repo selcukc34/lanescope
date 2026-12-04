@@ -15,7 +15,7 @@ import {
   layoutProcess,
 } from '../../src/bpmn/layout';
 import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
-import type { Bounds, FlowNode, Process } from '../../src/model/model';
+import type { Bounds, FlowNode, Process } from 'lanescope-core/model';
 
 const FIXTURE = BOB_ZIP;
 const OUTPUT_DIR = LOCAL_OUTPUT_DIR;

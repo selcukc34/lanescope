@@ -19,6 +19,7 @@ An npm workspace: each package is in `packages/`, and the commands below run eve
 | Package | What it is |
 | --- | --- |
 | [`packages/lanescope`](packages/lanescope) | The Lanescope extension (Open VSX `selcukc.lanescope`) |
+| [`packages/lanescope-core`](packages/lanescope-core) | Lanescope's Node-free logic (model, search, call graph, Explorer tree data), shared with a planned browser extension (private) |
 
 More packages for working with TWX exports are planned.
 

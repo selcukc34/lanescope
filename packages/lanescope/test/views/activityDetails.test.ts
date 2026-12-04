@@ -6,11 +6,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { ProcessPackage } from '../../src/model/model';
+import type { ProcessPackage } from 'lanescope-core/model';
 import { DEFAULT_VIEW_OPTIONS, type HostMessage, type NodeDetails, type RenderMessage } from '../../src/views/protocol';
 import { buildRenderMessage } from '../../src/views/viewModel';
 import { ViewerSession } from '../../src/views/viewerSession';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 
 const BOB = BOB_ZIP;

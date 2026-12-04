@@ -28,8 +28,8 @@
 //
 // Drill-down: "openCallee" opens a called service, a linked process or the
 // inside of a sub-process as a diagram one level below the shown one
-// (./navigation, src/model/subProcess). Service diagrams are
-// read on first open, not with the package, and cached with it. The path
+// (lanescope-core/navigation, lanescope-core/sub-process). Service diagrams
+// are read on first open, not with the package, and cached with it. The path
 // below the chosen process is kept across toggles and settings; a reload
 // resolves it again and stays at the deepest level that still exists. Picking
 // another process in the picker starts a new path.
@@ -57,14 +57,14 @@
 // (at any depth, through sub-processes only) shows the comparison of the
 // chosen process; its marks fall on the elements drawn there.
 //
-// Search: the index of the whole file (src/search) is built on the host the
+// Search: the index of the whole file (lanescope-core/search-index) is built on the host the
 // first time the webview searches, and again after a reload or a change of
 // showScripts (it is kept with the package it was built from). Each query
 // is answered with its request id; an answer to a request older than the
 // latest one is not posted.
 //
 // Raw XML search: the text of every file inside the opened file (src/input/
-// rawText, through RawHost) is read the first time the webview asks for a
+// rawFile and lanescope-core/raw-text, through RawHost) is read the first time the webview asks for a
 // Raw XML search or a file of it, kept with the shown package and dropped
 // when a reload brings another package (RawHost.changed then tells the open
 // read-only documents). It is the one place where script text is shown with
@@ -93,14 +93,14 @@ import { diffProcess, matchProcess } from '../diff/diff';
 import { toDiagramXml } from '../bpmn/toDiagramXml';
 import { BPMN_EXPORT_COMMENT } from './exportFiles';
 import type { DiffMark } from '../diff/diff';
-import type { Process, ProcessPackage } from '../model/model';
-import { findSubProcess, isSubProcessLevelId, SUB_LEVEL_PREFIX, subProcessDiagram, subProcessLevelId } from '../model/subProcess';
-import { MAX_PATH_DEPTH, openInPath, resolvePath } from './navigation';
+import type { Process, ProcessPackage } from 'lanescope-core/model';
+import { findSubProcess, isSubProcessLevelId, SUB_LEVEL_PREFIX, subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
+import { MAX_PATH_DEPTH, openInPath, resolvePath } from 'lanescope-core/navigation';
 import { parseDescription, type ProcessDescription } from '../trace/description';
 import { checkTrace, traceSummary } from '../trace/trace';
-import { findObject, search, type SearchIndex } from '../search/search';
-import { buildSearchIndex } from '../search/searchIndex';
-import { RAW_SEARCH_SHOWS_SCRIPTS, searchRaw, type RawCorpus, type RawSearchResult } from '../search/rawSearch';
+import { findObject, search, type SearchIndex } from 'lanescope-core/search';
+import { buildSearchIndex } from 'lanescope-core/search-index';
+import { RAW_SEARCH_SHOWS_SCRIPTS, searchRaw, type RawCorpus, type RawSearchResult } from 'lanescope-core/raw-search';
 import {
   DEFAULT_VIEW_OPTIONS,
   DEFAULT_VIEWER_SETTINGS,

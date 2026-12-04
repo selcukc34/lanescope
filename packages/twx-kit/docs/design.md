@@ -39,7 +39,7 @@ New in Lanescope: `src/twx/context.ts` (`TwxConversion`: the opened export, warn
 
 | Function | What it does |
 | --- | --- |
-| `openTwx(path \| bytes, { limits?, path?, keepRaw? })` | Reads the archive index at once: `package.xml`, every object (declared or present), the packed toolkits, archive issues. Returns a `TwxFile`. |
+| `openTwx(path \| bytes, { limits?, path?, keepRaw? })` (bytes only from `twx-kit/core`) | Reads the archive index at once: `package.xml`, every object (declared or present), the packed toolkits, archive issues. Returns a `TwxFile`. |
 | `TwxFile.archive` | The index (`TwxArchive`), plain data. |
 | `TwxFile.readObject(id)` | One object read into the raw model on first use, then cached (the same object every time): `TwxProcess` (BPDs and sub-process diagram objects), `TwxService`, `TwxBusinessObject`, `TwxEpv`, `TwxEnvironmentVariableSet`, `TwxUca`; every other kind (participants, coach views, managed assets, ...) and a file without the element of its kind is a `TwxUnknownObject`, with its element in `raw` only with `keepRaw` (decision 11). Undefined when the archive has none or it cannot be parsed (an issue). |
 | `TwxFile.readObjectNow(id)` | The same, synchronously, for the objects read up front (BPDs, services, business objects). |
@@ -68,7 +68,7 @@ An export packs every toolkit it needs, its dependencies' dependencies included,
 - **Failures stay local.** A toolkit that cannot be read (not a zip, over a limit, a corrupt entry) is one `toolkit-unreadable` issue of the export, reported once; `readIndex()` and `open()` then give undefined. The export and the other toolkits are read as before. Toolkits packed inside a toolkit are not read (`toolkit-nested` issue of that toolkit).
 - **Resolution order** (`locate(ref)`, seen from the export or from an opened toolkit): a reference whose prefix is one of this file's dependencies looks in the toolkit packed for that dependency's snapshot, then in the other packed toolkits; never in this file's own objects. Any other reference (no prefix, an empty one, or a prefix this file does not declare) looks in this file's own objects (declared in its `package.xml` or present), then in the toolkits of its dependencies in `package.xml` order, then in the other packed toolkits in entry name order. A toolkit never resolves into the export's own objects. Only indexes are read; nothing is opened.
 - **Identity.** The same object id can be in the export and in a toolkit, or in two toolkits (two snapshots of one toolkit). An object's identity is its `key`: the id for the export's objects (the key consumers already use), `<toolkit entry>#<id>` for a toolkit's. `TwxResolver.callee(ref)` of a file stays within that file.
-- **Browser.** The toolkit code works on `Uint8Array` and the zip layer only (no `node:fs`, `node:path` or `Buffer`); only `readTwxFile` reads from disk.
+- **Browser.** The toolkit code works on `Uint8Array` and the zip layer only (no `node:fs`, `node:path` or `Buffer`); only `readTwxFile` reads from disk. `twx-kit/core` is the Node-free entry: everything but `src/node.ts` (`readTwxFile`, and the `openTwx` that takes a path), which the package root and `twx-kit/archive` add. `scripts/check-browser-safe.mjs` bundles it for the browser in CI.
 
 ## Purpose
 

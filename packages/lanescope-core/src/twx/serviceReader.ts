@@ -25,8 +25,8 @@
 // Anything else is not guessed at: the step is kind "unknown" and a warning
 // is reported once.
 
-import type { TwxEventNode, TwxFlow, TwxNode, TwxService } from 'twx-kit';
-import { nodeSize } from '../bpmn/layout';
+import { docText, type TwxEventNode, type TwxFlow, type TwxNode, type TwxService } from 'twx-kit/core';
+import { nodeSize } from '../model/nodeSize';
 import type {
   Bounds,
   CalleeInternals,
@@ -41,7 +41,6 @@ import type {
 import type { TwxConversion } from './context';
 import { callMappings, NON_FLOW_ELEMENTS, parametersOf, toDataParameter, toScript, toVariable } from './convert';
 import { setPorts, visualBounds, withXmlIds } from './diagram';
-import { docText } from 'twx-kit/text';
 
 /** processType of the services whose inside is read. */
 const SERVICE_FLOW = '12';

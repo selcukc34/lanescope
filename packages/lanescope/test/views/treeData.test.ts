@@ -7,11 +7,11 @@
 import { describe, expect, it } from 'vitest';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import { buildCallGraph } from '../../src/model/callGraph';
-import type { CalleeDiagramSource, FlowNode, Process, ProcessPackage, ServiceEntry } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
-import { MAX_PATH_DEPTH } from '../../src/views/navigation';
-import { CallsTree, changeDecoration, ContentsTree, diagramOrder, type TreeItemData } from '../../src/views/treeData';
+import { buildCallGraph } from 'lanescope-core/call-graph';
+import type { CalleeDiagramSource, FlowNode, Process, ProcessPackage, ServiceEntry } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
+import { MAX_PATH_DEPTH } from 'lanescope-core/navigation';
+import { CallsTree, changeDecoration, ContentsTree, diagramOrder, type TreeItemData } from 'lanescope-core/tree-data';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { BOB_ZIP } from '../paths';
 import { BPD_ID, CARRIER_SERVICE_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, ROUTE_SERVICE_ID, syntheticTwxPackage, TRACK_BPD_ID } from '../syntheticPackage';

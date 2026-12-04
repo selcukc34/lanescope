@@ -12,7 +12,8 @@
 // and flows are routed with a simple orthogonal router instead.
 
 import type { ElkEdgeSection, ElkExtendedEdge, ElkNode, ElkPort, LayoutOptions as ElkOptions } from 'elkjs/lib/elk-api';
-import type { Bounds, Flow, FlowNode, FlowNodeKind, PortLocation, Process } from '../model/model';
+import type { Bounds, Flow, FlowNode, PortLocation, Process } from 'lanescope-core/model';
+import { EVENT_SIZE, GATEWAY_SIZE, isEvent, isGateway, nodeSize, TASK_SIZE } from 'lanescope-core/node-size';
 import { ELK_TIMEOUT_MS, ElkLayoutError, runElkLayout } from './elkRunner';
 import { labelScore, placeFlowLabel } from './edgeLabelPlacement';
 import { createRouteBudget, freePort, routeBetweenPorts, type RouteBudget } from './orthogonalRouter';
@@ -89,9 +90,7 @@ export class DiagramTooLargeError extends Error {
   }
 }
 
-export const TASK_SIZE = { width: 100, height: 80 };
-export const EVENT_SIZE = { width: 36, height: 36 };
-export const GATEWAY_SIZE = { width: 50, height: 50 };
+export { EVENT_SIZE, GATEWAY_SIZE, nodeSize, TASK_SIZE };
 
 /** Minimum width of the external label of an event or gateway. */
 export const NODE_LABEL_MIN_WIDTH = 120;
@@ -169,21 +168,6 @@ const INTERACTIVE_OPTIONS: ElkOptions = {
   'elk.layered.crossingMinimization.strategy': 'INTERACTIVE',
   'elk.layered.nodePlacement.strategy': 'INTERACTIVE',
 };
-
-/** Default diagram size of a node kind. Sub-processes are drawn collapsed. */
-export function nodeSize(kind: FlowNodeKind): { width: number; height: number } {
-  if (isEvent(kind)) return { ...EVENT_SIZE };
-  if (isGateway(kind)) return { ...GATEWAY_SIZE };
-  return { ...TASK_SIZE };
-}
-
-function isEvent(kind: FlowNodeKind): boolean {
-  return kind === 'startEvent' || kind === 'endEvent' || kind === 'intermediateEvent';
-}
-
-function isGateway(kind: FlowNodeKind): boolean {
-  return kind === 'exclusiveGateway' || kind === 'parallelGateway' || kind === 'inclusiveGateway' || kind === 'eventBasedGateway';
-}
 
 /** True when the flow name only repeats its target: "To <target name>". */
 export function isGeneratedFlowLabel(flow: Flow, targetName: string): boolean {
@@ -286,7 +270,7 @@ export async function layoutProcess(process: Process, options: LayoutOptions = {
   const nodeIds = new Set(process.nodes.map((n) => n.id));
 
   // Collapsed sub-processes: their children are not drawn here; the viewer
-  // opens a sub-process as a diagram of its own (src/model/subProcess).
+  // opens a sub-process as a diagram of its own (lanescope-core/sub-process).
   const hiddenNodeIds = new Set<string>();
   for (const node of process.nodes) {
     if (node.parentId !== undefined) hiddenNodeIds.add(node.id);

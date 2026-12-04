@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { Flow, FlowNode, Process } from '../../src/model/model';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import type { Flow, FlowNode, Process } from 'lanescope-core/model';
+import { readTwxPackage } from '../../src/twx/twxFile';
 import { gatewayUnconditionedFlow, validateProcess } from '../../src/validate/validate';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 

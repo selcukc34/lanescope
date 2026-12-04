@@ -4,6 +4,11 @@
 // relative path out of its own folder or by a path that starts with
 // packages/. Keeps each package movable to a repository of its own.
 //
+// It also checks which workspace packages a package may import at all
+// (ALLOWED_DEPENDENCIES, by package name; a package not listed there is not
+// checked), and that lanescope-core's src/ reaches twx-kit only through its
+// Node-free entry twx-kit/core (ENTRY_RULES; its tests may use any entry).
+//
 //   node scripts/check-package-boundaries.mjs [--root <dir>]
 //
 // Reads every .ts/.tsx/.mts/.cts/.js/.mjs/.cjs file under packages/*/
@@ -16,6 +21,18 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+/** Workspace packages each package may import (by package name). */
+export const ALLOWED_DEPENDENCIES = {
+  'twx-kit': [],
+  'lanescope-core': ['twx-kit'],
+  lanescope: ['lanescope-core', 'twx-kit'],
+};
+
+/** Entries of a workspace package that the files under `dirs` of a package may import. */
+export const ENTRY_RULES = {
+  'lanescope-core': [{ dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" }],
+};
 
 const EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs']);
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'out', '.git']);
@@ -51,6 +68,23 @@ export function specifiers(text) {
   return found;
 }
 
+/** The package name in <dir>/package.json, else the folder name. */
+function packageName(dir) {
+  try {
+    const name = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).name;
+    if (typeof name === 'string' && name) return name;
+  } catch {
+    // No or unreadable package.json: the folder name.
+  }
+  return path.basename(dir);
+}
+
+/** The package a bare specifier names ("twx-kit/core" -> "twx-kit", "@a/b/c" -> "@a/b"). */
+function specifierPackage(specifier) {
+  const parts = specifier.split('/');
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+}
+
 /** Imports that cross a package boundary, for every package under root/packages. */
 export function checkBoundaries(root) {
   const packagesDir = path.join(root, 'packages');
@@ -63,8 +97,13 @@ export function checkBoundaries(root) {
   }
   const violations = [];
   let files = 0;
+  const names = new Map(packages.map((dir) => [dir, packageName(path.join(packagesDir, dir))]));
+  const workspace = new Set(names.values());
   for (const name of packages.sort()) {
     const packageDir = path.join(packagesDir, name);
+    const own = names.get(name);
+    const allowed = Object.hasOwn(ALLOWED_DEPENDENCIES, own) ? ALLOWED_DEPENDENCIES[own] : undefined;
+    const entryRules = Object.hasOwn(ENTRY_RULES, own) ? ENTRY_RULES[own] : [];
     for (const file of sourceFiles(packageDir)) {
       files++;
       const rel = path.relative(root, file).split(path.sep).join('/');
@@ -76,6 +115,17 @@ export function checkBoundaries(root) {
           const target = path.resolve(path.dirname(file), specifier);
           const inside = path.relative(packageDir, target);
           if (inside.startsWith('..') || path.isAbsolute(inside)) reason = `leaves packages/${name}/`;
+        } else {
+          const target = specifierPackage(specifier);
+          if (workspace.has(target) && target !== own) {
+            const inDir = path.relative(packageDir, file).split(path.sep)[0];
+            const rule = entryRules.find((r) => r.dependency === target && r.dirs.includes(inDir));
+            if (allowed && !allowed.includes(target)) {
+              reason = `${own} may not import ${target} (allowed: ${allowed.length > 0 ? allowed.join(', ') : 'no workspace package'})`;
+            } else if (rule && !rule.entries.includes(specifier)) {
+              reason = `${own}/${inDir}/ imports ${target} only through ${rule.entries.join(', ')} (${rule.why})`;
+            }
+          }
         }
         if (reason) violations.push({ file: rel, line, specifier, reason });
       }
@@ -91,7 +141,8 @@ function main(argv) {
   if (violations.length > 0) {
     console.error(`check-package-boundaries: ${violations.length} import(s) cross a package boundary:`);
     for (const v of violations) {
-      console.error(`  ${v.file}:${v.line}: '${v.specifier}' ${v.reason}; import other packages by name, e.g. 'twx-kit'`);
+      const hint = v.reason.startsWith('leaves') || v.reason.startsWith('starts') ? "; import other packages by name, e.g. 'twx-kit'" : '';
+      console.error(`  ${v.file}:${v.line}: '${v.specifier}' ${v.reason}${hint}`);
     }
     return 1;
   }

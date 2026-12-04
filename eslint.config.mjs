@@ -1,8 +1,12 @@
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 // One config for the whole repository; run `npm run lint` from the root.
 const LANESCOPE = 'packages/lanescope';
+
+// Node's builtin modules, by name and with the node: prefix (fs, node:fs, fs/promises, ...).
+const NODE_BUILTINS = [...new Set(builtinModules.flatMap((m) => (m.startsWith('_') ? [] : [m, `node:${m}`])))];
 
 export default tseslint.config(
   { ignores: ['**/dist/**', '**/out/**', '**/node_modules/**', '**/*.vsix', 'local/**'] },
@@ -13,23 +17,20 @@ export default tseslint.config(
     languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
   },
   {
-    // Parsing, model, layout, validation, comparison, trace and search code must stay free of the
-    // vscode module so it can be unit-tested in plain Node.
+    // Parsing, layout, validation, comparison and trace code must stay free of the vscode module so
+    // it can be unit-tested in plain Node (the model, search and tree data are in lanescope-core).
     // The pure parts of src/views and the webview UI follow the same rule.
     files: [
       'src/input/**',
-      'src/model/**',
       'src/bpmn/**',
       'src/xsd/**',
       'src/twx/**',
       'src/validate/**',
       'src/diff/**',
       'src/trace/**',
-      'src/search/**',
       'src/views/descriptionFiles.ts',
       'src/views/exportFiles.ts',
       'src/views/protocol.ts',
-      'src/views/treeData.ts',
       'src/views/viewModel.ts',
       'src/views/viewerSession.ts',
       'src/views/webviewHtml.ts',
@@ -57,6 +58,41 @@ export default tseslint.config(
           ],
           patterns: [{ group: ['bpmn-js/*', 'elkjs/*', 'lanescope/*'], message: 'twx-kit has no diagram, layout or Lanescope code.' }],
         },
+      ],
+    },
+  },
+  {
+    // lanescope-core runs in a browser too (the planned browser extension): no vscode, no Node API
+    // (builtins, node:*, Buffer, process), no Lanescope or diagram code, and twx-kit only through
+    // its Node-free entry twx-kit/core. Its tests run in Node and may read files.
+    // scripts/check-browser-safe.mjs checks the bundle as well.
+    files: ['packages/lanescope-core/src/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'vscode', message: 'lanescope-core is UI-independent.' },
+            { name: 'lanescope', message: 'lanescope-core must not depend on Lanescope; Lanescope depends on lanescope-core.' },
+            { name: 'bpmn-js', message: 'lanescope-core has no diagram or layout code.' },
+            { name: 'bpmn-moddle', message: 'lanescope-core has no diagram or layout code.' },
+            { name: 'elkjs', message: 'lanescope-core has no diagram or layout code.' },
+            { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            ...NODE_BUILTINS.map((name) => ({ name, message: 'lanescope-core is Node-free (it runs in a browser).' })),
+          ],
+          patterns: [
+            { group: ['node:*'], message: 'lanescope-core is Node-free (it runs in a browser).' },
+            { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { group: ['bpmn-js/*', 'elkjs/*', 'lanescope/*'], message: 'lanescope-core has no diagram, layout or Lanescope code.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['Buffer', 'process', 'global', 'require', '__dirname', '__filename', 'setImmediate', 'clearImmediate'].map((name) => ({
+          name,
+          message: 'lanescope-core is Node-free (it runs in a browser): use Uint8Array, TextDecoder and standard JavaScript.',
+        })),
       ],
     },
   },

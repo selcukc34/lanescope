@@ -24,7 +24,7 @@ import {
   type ToolkitRef,
   toolkitLabel,
 } from '../model/model';
-import { isGeneratedServiceName, localRef, type TwxFile, type TwxToolkit } from 'twx-kit';
+import { isGeneratedServiceName, localRef, type TwxFile, type TwxToolkit } from 'twx-kit/core';
 import { readBpd } from './bpdReader';
 import { toolkitWarning, TwxConversion } from './context';
 import { generatedServiceName } from './generatedNames';

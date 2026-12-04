@@ -7,9 +7,9 @@
 import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { diffProcess } from '../../src/diff/diff';
-import type { FlowNode, Process, ProcessPackage } from '../../src/model/model';
-import { search, type SearchIndex, type SearchResult } from '../../src/search/search';
-import { buildSearchIndex } from '../../src/search/searchIndex';
+import type { FlowNode, Process, ProcessPackage } from 'lanescope-core/model';
+import { search, type SearchIndex, type SearchResult } from 'lanescope-core/search';
+import { buildSearchIndex } from 'lanescope-core/search-index';
 import { DEFAULT_VIEW_OPTIONS, type HostMessage, type NodeDetails, type RenderMessage } from '../../src/views/protocol';
 import { buildRenderMessage } from '../../src/views/viewModel';
 import { ViewerSession } from '../../src/views/viewerSession';

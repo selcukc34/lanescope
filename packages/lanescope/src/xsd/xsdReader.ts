@@ -4,7 +4,7 @@
 
 import { XMLParser } from 'fast-xml-parser';
 import { assertNoDoctype } from 'twx-kit/xml-guard';
-import type { DataField, DataType } from '../model/model';
+import type { DataField, DataType } from 'lanescope-core/model';
 
 type XsdNode = Record<string, unknown>;
 

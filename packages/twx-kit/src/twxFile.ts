@@ -16,6 +16,9 @@
 //   twx.toolkits()                     every packed toolkit; nothing inflated
 //   await twx.locate(ref)              where a reference points: the export or a toolkit
 //   await toolkit.open()               the toolkit as a TwxFile of its own
+//
+// Node-free: openTwx here takes bytes only (twx-kit/core). The openTwx of the
+// package root (./node) takes a file path as well.
 
 import { readBpd } from './bpdReader';
 import type {
@@ -32,7 +35,7 @@ import { readBusinessObject, readEnvironmentVariables, readEpv, readUca } from '
 import { objectKindOf, readPackageXml } from './packageXml';
 import { parseRef, TwxResolver } from './resolver';
 import { readService } from './serviceReader';
-import { readTwxArchive, readTwxFile, type TwxArchiveContent, type TwxLimits, type TwxToolkitContent } from './twxReader';
+import { readTwxArchive, type TwxArchiveContent, type TwxLimits, type TwxToolkitContent } from './twxReader';
 import { attr, parseXml, type XmlElement } from './xml';
 import { DoctypeError } from './xmlGuard';
 
@@ -45,13 +48,9 @@ export interface OpenTwxOptions {
   keepRaw?: boolean;
 }
 
-/** Opens a .twx file (a path) or its bytes: the archive index at once, the objects on demand. */
-export async function openTwx(source: string | Uint8Array, options: OpenTwxOptions = {}): Promise<TwxFile> {
-  const content =
-    typeof source === 'string'
-      ? await readTwxFile(source, options.limits)
-      : await readTwxArchive(source, options.path ?? 'memory.twx', options.limits);
-  return TwxFile.fromContent(content, options);
+/** Opens the bytes of a .twx: the archive index at once, the objects on demand. Node-free (twx-kit/core); the package root's openTwx also takes a path. */
+export async function openTwx(source: Uint8Array, options: OpenTwxOptions = {}): Promise<TwxFile> {
+  return TwxFile.fromContent(await readTwxArchive(source, options.path ?? 'memory.twx', options.limits), options);
 }
 
 /** An opened export. Not plain data: TwxFile.archive and what readObject returns are. */

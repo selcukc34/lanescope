@@ -3,8 +3,7 @@
 // callees as the viewer names them, and the services read one level deep
 // (CalleeInternals), each read once and cached.
 
-import { localRef, parseRef, type TwxFile, type TwxIssue, type TwxService } from 'twx-kit';
-import { docText } from 'twx-kit/text';
+import { docText, localRef, parseRef, type TwxFile, type TwxIssue, type TwxService } from 'twx-kit/core';
 import type { CalleeInternals, DataField, DataType } from '../model/model';
 import { generatedServiceName, serviceOwners, type ServiceOwner } from './generatedNames';
 import { serviceInternals } from './serviceReader';

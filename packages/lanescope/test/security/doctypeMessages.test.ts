@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { readBpmnZip, type BpmnPackageInput } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { openTwx } from 'twx-kit';
-import { twxToProcessPackage } from '../../src/twx/twxImport';
+import { twxToProcessPackage } from 'lanescope-core/twx';
 import { BPD_ID, craftedBpmn, craftedTwx, craftedXsd, zipOf } from './crafted';
 
 const DOCTYPE = '<!DOCTYPE root [<!ENTITY secret "SECRET_ENTITY_TEXT">]>';

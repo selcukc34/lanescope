@@ -15,7 +15,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./archive": "./src/twxReader.ts",
+    "./archive": "./src/archive.ts",
+    "./core": "./src/core.ts",
     "./package-xml": "./src/packageXml.ts",
     "./readers": "./src/readers.ts",
     "./xml": "./src/xml.ts",

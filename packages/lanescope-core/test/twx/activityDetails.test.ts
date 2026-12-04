@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FlowNode, Process, ProcessPackage } from '../../src/model/model';
 import { readBpd } from '../../src/twx/bpdReader';
-import { readTwxPackage } from '../../src/twx/twxImport';
+import { readTwxPackage } from '../readTwx';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { conversionOf } from './inMemoryTwx';
 

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BOB_ZIP } from '../paths';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { FlowNode, ProcessPackage } from '../../src/model/model';
+import type { FlowNode, ProcessPackage } from 'lanescope-core/model';
 import {
   findObject,
   foldCase,
@@ -19,8 +19,8 @@ import {
   truncatedNote,
   type SearchIndex,
   type SearchResult,
-} from '../../src/search/search';
-import { buildSearchIndex } from '../../src/search/searchIndex';
+} from 'lanescope-core/search';
+import { buildSearchIndex } from 'lanescope-core/search-index';
 import { CHECK_STOCK_ID, DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 
 const VALIDATE_ID = 'bpmnid-ca534cf5-ff40-5898-873c-68c5b8ff5674';

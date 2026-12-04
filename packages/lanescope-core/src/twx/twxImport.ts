@@ -6,18 +6,20 @@
 // are read when the viewer opens them (./calleeDiagrams, through twx-kit's
 // lazy object reads). Of the packed toolkits only package.xml is read, and
 // only to name the coach views that controls use.
+//
+// Node-free: an export opened from its bytes (readTwxBytes). Lanescope reads
+// a .twx from disk with twx-kit's openTwx and converts it here.
 
-import { openTwx, type TwxDependency, type TwxFile, TwxReadError, type TwxLimits } from 'twx-kit';
-import { hasDoctype } from 'twx-kit/xml-guard';
+import { hasDoctype, openTwx, type TwxDependency, type TwxFile, TwxReadError, type TwxLimits } from 'twx-kit/core';
 import { doctypeOpenErrorMessage, doctypeSkippedWarning } from '../input/doctypeMessages';
 import type { ProcessPackage, Process } from '../model/model';
 import { readBpd } from './bpdReader';
 import { TwxCalleeDiagrams } from './calleeDiagrams';
 import { TwxConversion } from './context';
 
-/** Reads a .twx file from disk into the shared model. */
-export async function readTwxPackage(filePath: string, limits: Partial<TwxLimits> = {}): Promise<ProcessPackage> {
-  return twxToProcessPackage(await openTwx(filePath, { limits }));
+/** Reads the bytes of a .twx into the shared model; `path` is the label kept in source.path (default "memory.twx"). */
+export async function readTwxBytes(bytes: Uint8Array, options: { path?: string; limits?: Partial<TwxLimits> } = {}): Promise<ProcessPackage> {
+  return twxToProcessPackage(await openTwx(bytes, options));
 }
 
 /** Converts an export opened with twx-kit's openTwx into the shared model. */

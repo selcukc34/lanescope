@@ -8,8 +8,9 @@ import * as path from 'node:path';
 import JSZip from 'jszip';
 import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
 import { describe, expect, it } from 'vitest';
-import { BOB_RAW_LIMITS, rawEntryLanguage, readRawArchive, readRawCorpus, RawTextError } from '../../src/input/rawText';
-import { searchRaw } from '../../src/search/rawSearch';
+import { rawEntryLanguage, readRawArchive, RawTextError } from 'lanescope-core/raw-text';
+import { BOB_RAW_LIMITS, readRawCorpus } from '../../src/input/rawFile';
+import { searchRaw } from 'lanescope-core/raw-search';
 import { BOB_ZIP } from '../paths';
 
 const MANAGED_ID = '61.00000000-0000-4000-8000-0000000000f1';

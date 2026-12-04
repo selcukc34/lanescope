@@ -6,9 +6,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { syntheticTwxBytes } from 'twx-kit/testing';
-import { readRawArchive } from '../../src/input/rawText';
-import type { ProcessPackage } from '../../src/model/model';
-import { RAW_SEARCH_SHOWS_SCRIPTS, type RawCorpus } from '../../src/search/rawSearch';
+import { readRawArchive } from 'lanescope-core/raw-text';
+import type { ProcessPackage } from 'lanescope-core/model';
+import { RAW_SEARCH_SHOWS_SCRIPTS, type RawCorpus } from 'lanescope-core/raw-search';
 import { MAX_RAW_PATH_LENGTH, parseWebviewMessage, type HostMessage, type OpenRawEntryMessage, type RawSearchResultMessage } from '../../src/views/protocol';
 import { ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';

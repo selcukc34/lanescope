@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import type { ProcessPackage } from '../../src/model/model';
-import { MAX_HITS, truncatedNote } from '../../src/search/search';
+import type { ProcessPackage } from 'lanescope-core/model';
+import { MAX_HITS, truncatedNote } from 'lanescope-core/search';
 import { parseWebviewMessage, type HostMessage, type RenderMessage, type SearchResultMessage } from '../../src/views/protocol';
 import { PROCESSES_ONLY_NOTE, ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';

@@ -42,7 +42,8 @@
 // its parameters only, a loop by its type ("Loop settings changed" when only
 // its expressions or settings differ).
 
-import { KIND_LABELS, loopTypeText } from '../model/labels';
+import type { DiffMark } from 'lanescope-core/tree-data';
+import { KIND_LABELS, loopTypeText } from 'lanescope-core/labels';
 import type {
   DataField,
   DataMapping,
@@ -55,12 +56,12 @@ import type {
   Process,
   ProcessPackage,
   ProcessVariable,
-} from '../model/model';
+} from 'lanescope-core/model';
 
 export type DiffElementType = 'process' | 'node' | 'flow' | 'lane' | 'dataType';
 
-/** How an element of the current version is marked in the diagram. */
-export type DiffMark = 'added' | 'changed';
+/** How an element of the current version is marked in the diagram (defined with the tree data, which shows it). */
+export type { DiffMark };
 
 export interface DiffEntry {
   elementType: DiffElementType;
