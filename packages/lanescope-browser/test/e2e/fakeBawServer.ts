@@ -1,0 +1,101 @@
+// A fake BAW for the end-to-end test, over HTTPS with a certificate made for
+// the run (openssl, in a temporary folder): a Process Designer page, the
+// processApps list and the export of a branch (twx-kit's synthetic export),
+// both only with the session cookie (else 401), as BAW sets it: HttpOnly,
+// Secure, SameSite=Strict. Every request is recorded.
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
+import { processAppsResponse, SYN_APP_ID, SYN_BRANCH_ID } from '../fakeBaw';
+
+export const SESSION_COOKIE = { name: 'LtpaToken2', value: 'synthetic-session' };
+
+export interface Recorded {
+  path: string;
+  cookie: boolean;
+  accept: string;
+  origin?: string;
+  authorization: boolean;
+}
+
+export interface FakeBaw {
+  origin: string;
+  requests: Recorded[];
+  close(): Promise<void>;
+}
+
+/** Makes a self-signed certificate for 127.0.0.1 in `dir`. */
+export function makeCertificate(dir: string): { key: string; cert: string } {
+  const key = path.join(dir, 'key.pem');
+  const cert = path.join(dir, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], {
+    stdio: 'ignore',
+  });
+  return { key: readFileSync(key, 'utf8'), cert: readFileSync(cert, 'utf8') };
+}
+
+export async function startFakeBaw(tls: { key: string; cert: string }, exportBytes: Uint8Array): Promise<FakeBaw> {
+  const requests: Recorded[] = [];
+  const server: Server = createServer(tls, (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? '/', 'https://127.0.0.1');
+    const cookie = (req.headers.cookie ?? '').split(/;\s*/).includes(`${SESSION_COOKIE.name}=${SESSION_COOKIE.value}`);
+    requests.push({
+      path: url.pathname + url.search,
+      cookie,
+      accept: String(req.headers.accept ?? ''),
+      ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+      authorization: req.headers.authorization !== undefined,
+    });
+    if (url.pathname === '/WebPD/jsp/bootstrap.jsp' || url.pathname === '/other.html') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Synthetic page</title><p>Synthetic page');
+      return;
+    }
+    if (!cookie) {
+      res.writeHead(401, { 'content-type': 'text/plain' }).end('CWTBG0019E: synthetic: authentication required');
+      return;
+    }
+    if (url.pathname === '/rest/bpm/wle/v1/processApps') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(processAppsResponse()));
+      return;
+    }
+    if (url.pathname === `/bpm/repo/projects/${SYN_APP_ID}/export`) {
+      const accept = String(req.headers.accept ?? '');
+      if (!accept.includes('application/zip') && !accept.includes('*/*')) {
+        res.writeHead(406).end();
+        return;
+      }
+      // BAW would send the app's default branch for a branch of another app; the extension must never ask for one.
+      if (url.searchParams.get('branch') !== SYN_BRANCH_ID) {
+        res.writeHead(500, { 'content-type': 'text/plain' }).end('the test server serves the synthetic branch only');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-length': String(exportBytes.length) });
+      // In pieces, so the panel shows progress.
+      let at = 0;
+      const step = Math.ceil(exportBytes.length / 5);
+      const next = () => {
+        if (at >= exportBytes.length) {
+          res.end();
+          return;
+        }
+        res.write(exportBytes.subarray(at, at + step));
+        at += step;
+        setTimeout(next, 20);
+      };
+      next();
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('CWLLG3036E: synthetic: not found');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `https://127.0.0.1:${port}`,
+    requests,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
+}

@@ -1,0 +1,11 @@
+{
+  // src/ runs in the browser (an extension page, its Web Worker and its
+  // service worker): checked with the browser's globals and without Node's
+  // types. The chrome.* API it uses is declared in src/platform/chromeApi.d.ts.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "lanescope-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lanescope for Chrome and Edge: a side panel next to IBM Business Automation Workflow Process Designer that downloads the open branch with the browser session and searches it in the browser. Not published.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/lanescope-browser"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope/tree/main/packages/lanescope-browser#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "scripts": {
+    "build": "npm run typecheck && node esbuild.mjs",
+    "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.src.json --noEmit",
+    "test": "vitest run",
+    "package": "node esbuild.mjs --production && node scripts/package.mjs"
+  },
+  "dependencies": {
+    "lanescope-core": "0.0.0",
+    "twx-kit": "0.0.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2"
+  }
+}

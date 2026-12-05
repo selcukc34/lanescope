@@ -84,14 +84,19 @@ describe('check-package-boundaries', () => {
       writeFileSync(path.join(deps, file), text);
     };
     try {
-      for (const name of ['lanescope', 'lanescope-core', 'twx-kit']) put(`packages/${name}/package.json`, JSON.stringify({ name }));
-      put('packages/lanescope/src/a.ts', "import { x } from 'lanescope-core/model';\nimport { y } from 'twx-kit';\nimport { z } from 'twx-kit/archive';\nexport { x, y, z };\n");
+      for (const name of ['lanescope', 'lanescope-browser', 'lanescope-core', 'twx-kit']) put(`packages/${name}/package.json`, JSON.stringify({ name }));
+      put('packages/lanescope/src/a.ts', "import { x } from 'lanescope-core/model';\nimport { y } from 'twx-kit';\nimport { z } from 'twx-kit/archive';\nimport { w } from 'lanescope-browser';\nexport { x, y, z, w };\n");
+      put('packages/lanescope-browser/src/p.ts', "import { a } from 'lanescope-core/raw-search';\nimport { b } from 'twx-kit/core';\nimport { c } from 'twx-kit/zip';\nimport { d } from 'lanescope';\nexport { a, b, c, d };\n");
+      put('packages/lanescope-browser/test/p.test.ts', "import { syntheticTwx } from 'twx-kit/testing';\nexport { syntheticTwx };\n");
       put('packages/lanescope-core/src/b.ts', "import { a } from 'twx-kit/core';\nimport { b } from 'twx-kit';\nimport { c } from 'twx-kit/text';\nimport { d } from 'lanescope';\nexport { a, b, c, d };\n");
       put('packages/lanescope-core/test/b.test.ts', "import { openTwx } from 'twx-kit';\nimport { syntheticTwx } from 'twx-kit/testing';\nexport { openTwx, syntheticTwx };\n");
       put('packages/twx-kit/src/c.ts', "import { e } from 'lanescope-core';\nimport JSZip from 'jszip';\nexport { e, JSZip };\n");
       const result = spawnSync(process.execPath, [SCRIPT, '--root', deps], { encoding: 'utf8' });
       expect(result.status).toBe(1);
       expect(result.stderr.trim().split('\n').slice(1).map((l) => l.trim())).toEqual([
+        "packages/lanescope/src/a.ts:4: 'lanescope-browser' lanescope may not import lanescope-browser (allowed: lanescope-core, twx-kit)",
+        "packages/lanescope-browser/src/p.ts:3: 'twx-kit/zip' lanescope-browser/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
+        "packages/lanescope-browser/src/p.ts:4: 'lanescope' lanescope-browser may not import lanescope (allowed: lanescope-core, twx-kit)",
         "packages/lanescope-core/src/b.ts:2: 'twx-kit' lanescope-core/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
         "packages/lanescope-core/src/b.ts:3: 'twx-kit/text' lanescope-core/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
         "packages/lanescope-core/src/b.ts:4: 'lanescope' lanescope-core may not import lanescope (allowed: twx-kit)",

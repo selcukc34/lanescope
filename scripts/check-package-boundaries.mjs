@@ -6,8 +6,10 @@
 //
 // It also checks which workspace packages a package may import at all
 // (ALLOWED_DEPENDENCIES, by package name; a package not listed there is not
-// checked), and that lanescope-core's src/ reaches twx-kit only through its
-// Node-free entry twx-kit/core (ENTRY_RULES; its tests may use any entry).
+// checked; no package lists lanescope-browser, so nothing imports it), and
+// that the src/ of lanescope-core and lanescope-browser reaches twx-kit only
+// through its Node-free entry twx-kit/core (ENTRY_RULES; their tests may use
+// any entry).
 //
 //   node scripts/check-package-boundaries.mjs [--root <dir>]
 //
@@ -27,11 +29,13 @@ export const ALLOWED_DEPENDENCIES = {
   'twx-kit': [],
   'lanescope-core': ['twx-kit'],
   lanescope: ['lanescope-core', 'twx-kit'],
+  'lanescope-browser': ['lanescope-core', 'twx-kit'],
 };
 
 /** Entries of a workspace package that the files under `dirs` of a package may import. */
 export const ENTRY_RULES = {
   'lanescope-core': [{ dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" }],
+  'lanescope-browser': [{ dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" }],
 };
 
 const EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs']);
