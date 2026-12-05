@@ -22,7 +22,7 @@ import {
   type TwxObjectEntry,
   type TwxObjectKind,
 } from 'twx-kit/core';
-import { RawCorpus, type RawEntry, type RawFileInfo, type RawName } from '../search/rawSearch';
+import { RawCorpus, type RawCorpusOptions, type RawEntry, type RawFileInfo, type RawName } from '../search/rawSearch';
 
 /** Limits of a .twx: those the viewer reads it with, nested zips three levels deep. */
 export const TWX_RAW_LIMITS: TextEntryLimits = {
@@ -46,7 +46,7 @@ export interface RawTextHints {
 }
 
 /** The text files of zip or TWX bytes. */
-export async function readRawArchive(data: Uint8Array, limits: TextEntryLimits = TWX_RAW_LIMITS, hints: RawTextHints = {}): Promise<RawCorpus> {
+export async function readRawArchive(data: Uint8Array, limits: TextEntryLimits = TWX_RAW_LIMITS, hints: RawTextHints = {}, options: RawCorpusOptions = {}): Promise<RawCorpus> {
   const texts: Array<{ path: string; text: string }> = [];
   const binaries: string[] = [];
   const nested: string[] = [];
@@ -79,7 +79,7 @@ export async function readRawArchive(data: Uint8Array, limits: TextEntryLimits =
     ...texts.map((t) => ({ ...infoOf(t.path), text: true })),
     ...binaries.map((p) => ({ ...infoOf(p), text: false })),
   ].sort((a, b) => order(a.path) - order(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return new RawCorpus(entries, names, { nestedZips: nested.length, skipped, totalBytes: bytes });
+  return new RawCorpus(entries, names, { nestedZips: nested.length, skipped, totalBytes: bytes }, options);
 }
 
 /** The opened file or a nested zip: its objects by id (package.xml) and the toolkit name. */

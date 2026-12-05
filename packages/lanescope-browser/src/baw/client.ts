@@ -4,7 +4,8 @@
 // sends a password or token of its own, and sends requests to the BAW
 // origin of the open Process Designer tab only.
 //
-//   GET {base}/rest/bpm/wle/v1/processApps                          the process apps
+//   GET {base}/rest/bpm/wle/pd/v1/assets?containerRef={branchId}    the branch's app and objects (Process Designer's own call)
+//   GET {base}/rest/bpm/wle/v1/processApps                          the process apps (when assets does not answer)
 //   GET {base}/bpm/repo/projects/{appId}/export?branch={branchId}   the branch tip as a .twx
 //
 // `fetch` is passed in, so the tests use a fake one.
@@ -56,13 +57,25 @@ export function processAppsUrl(base: string): string {
   return `${base}${PROCESS_APPS}`;
 }
 
+export function assetsUrl(base: string, branchId: string): string {
+  return `${base}/rest/bpm/wle/pd/v1/assets?containerRef=${encodeURIComponent(branchId)}`;
+}
+
 export function exportUrl(base: string, appId: string, branchId: string): string {
   return `${base}/bpm/repo/projects/${encodeURIComponent(appId)}/export?branch=${encodeURIComponent(branchId)}`;
 }
 
 /** GET processApps: the parsed JSON. */
-export async function getProcessApps(fetchFn: FetchLike, base: string, signal?: AbortSignal): Promise<unknown> {
-  const url = processAppsUrl(base);
+export function getProcessApps(fetchFn: FetchLike, base: string, signal?: AbortSignal): Promise<unknown> {
+  return getJson(fetchFn, processAppsUrl(base), signal);
+}
+
+/** GET assets?containerRef=: the parsed JSON. */
+export function getAssets(fetchFn: FetchLike, base: string, branchId: string, signal?: AbortSignal): Promise<unknown> {
+  return getJson(fetchFn, assetsUrl(base, branchId), signal);
+}
+
+async function getJson(fetchFn: FetchLike, url: string, signal?: AbortSignal): Promise<unknown> {
   const res = await send(fetchFn, url, { headers: { Accept: 'application/json' }, ...(signal ? { signal } : {}) });
   const body = await readText(res, url, signal);
   try {

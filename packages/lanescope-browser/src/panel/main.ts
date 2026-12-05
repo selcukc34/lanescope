@@ -1,16 +1,24 @@
 // The side panel (panel.html): the source of the data (the branch open in
-// Process Designer, or a .twx file), its state, and the Raw XML search with
-// the XML view. Works in the side panel, in a tab of the extension, and as
-// a plain page (then only "Open a .twx file…").
+// Process Designer, or a .twx file), its state, and two tabs: Search
+// (Keyword or Raw XML) and Explorer (Contents, Calls, Called by). A result
+// or an Explorer item opens Details or the XML view over the tab; Back
+// returns (./navigator). Works in the side panel, in a tab of the
+// extension, and as a plain page (then only "Open a .twx file…").
 
-import type { RawFileInfo, RawLineHit, RawSearchOptions, RawSearchResult } from 'lanescope-core/raw-search';
+import type { RawFileInfo, RawLineHit } from 'lanescope-core/raw-search';
+import { INDEXING_TOOLKITS, type SearchCaller } from 'lanescope-core/search';
 import { formatBytes, formatDuration, progressText, sourceLine } from '../format';
 import { MAX_EXPORT_BYTES } from '../limits';
 import { chromePlatform, isExtension } from '../platform/chrome';
 import { pagePlatform } from '../platform/page';
+import type { ItemDetails, ItemRef, LoadSummary, XmlTarget } from '../protocol';
 import { Connection, type ConnectionState, type Source } from './connection';
+import { DetailsView } from './detailsView';
 import { h, replace } from './dom';
-import { SearchView } from './searchView';
+import { ExplorerView } from './explorerView';
+import { Navigator } from './navigator';
+import { QuickList } from './quickList';
+import { SearchView, type SearchSettings } from './searchView';
 import { WorkerClient } from './workerClient';
 import { XmlView } from './xmlView';
 
@@ -19,7 +27,7 @@ const worker = new WorkerClient(new Worker(new URL('./worker.js', import.meta.ur
 const connection = new Connection({
   platform,
   fetch: (url, init) => fetch(url, init),
-  process: (bytes) => worker.load(bytes),
+  process: (bytes, name) => worker.load(bytes, name),
   maxBytes: MAX_EXPORT_BYTES,
 });
 
@@ -27,27 +35,72 @@ const connection = new Connection({
 
 const header = h('header', { class: 'source' });
 const status = h('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
+const quickList = new QuickList();
 const fileInput = h('input', { type: 'file', accept: '.twx,.zip', hidden: true, 'aria-hidden': 'true' });
 const openFileButton = h('button', { type: 'button', class: 'secondary' }, 'Open a .twx file…');
 const toolbar = h('div', { class: 'toolbar' }, openFileButton, fileInput);
 const empty = h('p', { class: 'empty muted' }, 'Lanescope downloads the branch open in Process Designer with your BAW session and searches it here. Nothing leaves your browser.');
 
-let lastSearch: { query: string; options: RawSearchOptions; result: RawSearchResult; ms: number } | undefined;
-let resultsScroll = 0;
-/** The result row the XML view was opened from (focused again on Back). */
-let openedFrom: HTMLElement | undefined;
+type Tab = 'search' | 'explorer';
+/** What is shown over the tab: Details of an item, or a file in the XML view. `from` takes the focus back on Back. */
+type View =
+  | { kind: 'details'; ref: ItemRef; query?: string; details?: ItemDetails; callers: SearchCaller[]; from?: HTMLElement }
+  | { kind: 'xml'; target: XmlTarget; text: string; from?: HTMLElement };
+
+let tab: Tab = 'search';
+const nav = new Navigator<View>();
+let lastSearch: { query: string; settings: SearchSettings } | undefined;
 /** Bumped by every search; an older answer is dropped. */
 let searchSeq = 0;
+/** Bumped by every Details or XML view opened; a slower older one is dropped. */
+let viewSeq = 0;
+let toolkitsIndexed = false;
+let model: LoadSummary['model'] | undefined;
 
 const searchView = new SearchView({
-  search: (query, options) => void runSearch(query, options),
-  optionsChanged: (options) => void platform.saveSettings({ matchCase: options.matchCase, wholeWord: options.wholeWord }),
-  open: (info, hit) => void openXml(info, hit),
+  search: (query, settings) => void runSearch(query, settings),
+  settingsChanged: (s) => void platform.saveSettings({ ...s }),
+  openRaw: (info, hit) => void openRaw(info, hit),
+  details: (ref, query) => void openDetails(ref, query),
 });
-const xmlView = new XmlView(() => closeXml());
-const main = h('main', { class: 'work' }, searchView.element, xmlView.element);
+const explorerView = new ExplorerView({
+  roots: (tree) => worker.treeRoots(tree),
+  children: (tree, id) => worker.treeChildren(tree, id),
+  details: (node) => {
+    if (node.ref) void openDetails(node.ref);
+  },
+});
+const detailsView = new DetailsView({
+  back: () => back(),
+  details: (ref, query) => void openDetails(ref, query),
+  showXml: (ref) => void showXml(ref),
+});
+const xmlView = new XmlView(() => back());
 
-document.body.append(h('div', { class: 'app' }, header, status, toolbar, empty, main));
+const tabButtons = new Map<Tab, HTMLButtonElement>();
+const tabList = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Lanescope' });
+for (const [name, label] of [['search', 'Search'], ['explorer', 'Explorer']] as const) {
+  const b = h('button', { type: 'button', role: 'tab', class: 'tab', id: `tab-${name}`, 'aria-controls': `panel-${name}`, 'aria-selected': String(name === tab), tabindex: name === tab ? 0 : -1 }, label);
+  b.addEventListener('click', () => void selectTab(name));
+  b.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const other: Tab = name === 'search' ? 'explorer' : 'search';
+    void selectTab(other).then(() => tabButtons.get(other)?.focus());
+  });
+  tabButtons.set(name, b);
+  tabList.append(b);
+}
+searchView.element.id = 'panel-search';
+searchView.element.setAttribute('role', 'tabpanel');
+searchView.element.setAttribute('aria-labelledby', 'tab-search');
+explorerView.element.id = 'panel-explorer';
+explorerView.element.setAttribute('role', 'tabpanel');
+explorerView.element.setAttribute('aria-labelledby', 'tab-explorer');
+explorerView.element.hidden = true;
+const main = h('main', { class: 'work' }, tabList, searchView.element, explorerView.element, detailsView.element, xmlView.element);
+
+document.body.append(h('div', { class: 'app' }, header, status, quickList.element, toolbar, empty, main));
 
 openFileButton.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
@@ -67,17 +120,24 @@ render(connection.current);
 function render(s: ConnectionState): void {
   renderHeader(s);
   renderStatus(s);
+  quickList.show(s.activity.kind === 'downloading' || s.activity.kind === 'reading' ? s.quickList : undefined);
   const ready = s.source !== undefined;
   empty.hidden = ready || s.activity.kind !== 'idle';
   main.hidden = !ready;
   searchView.setEnabled(ready && s.activity.kind !== 'reading');
   if (s.source !== shownSource) {
     shownSource = s.source;
-    closeXml();
+    nav.clear();
+    showView(undefined);
+    toolkitsIndexed = false;
+    model = s.source?.summary.model;
+    searchView.setModel(model);
+    explorerView.reset(model?.unavailable);
     if (s.source) {
+      if (tab === 'explorer') void explorerView.show();
       // New data: the last query runs again on it.
-      if (lastSearch) void runSearch(lastSearch.query, lastSearch.options);
-      else searchView.focus();
+      if (lastSearch) void runSearch(lastSearch.query, { ...lastSearch.settings, ...(model?.unavailable !== undefined ? { scope: 'raw' as const } : {}) });
+      else if (tab === 'search') searchView.focus();
     } else {
       lastSearch = undefined;
       searchView.clear();
@@ -115,7 +175,10 @@ function renderHeader(s: ConnectionState): void {
 
 function readInfo(src: Source): string {
   const s = src.summary;
-  return `${s.files} files (${s.toolkits} toolkits) read in ${formatDuration(s.ms)}, ${formatBytes(s.chars)} of text`;
+  const m = s.model;
+  const read = `${s.files} files (${s.toolkits} toolkits) read in ${formatDuration(s.ms)}, ${formatBytes(s.chars)} of text`;
+  const objects = m.unavailable !== undefined ? 'no model: Raw XML search only' : `${m.processes} processes, ${m.services} services, ${m.dataTypes} business objects`;
+  return `${read}; ${objects}${src.kind === 'baw' ? `; app found with ${src.resolvedBy}` : ''}`;
 }
 
 function refreshButton(s: ConnectionState): HTMLButtonElement | null {
@@ -177,45 +240,119 @@ function cancelButton(): HTMLButtonElement {
   return b;
 }
 
-// --- Search and XML view ----------------------------------------------------
+// --- Tabs, Details and the XML view -------------------------------------------
 
-async function runSearch(query: string, options: RawSearchOptions): Promise<void> {
-  closeXml();
-  searchView.searching();
+async function selectTab(next: Tab): Promise<void> {
+  nav.clear();
+  tab = next;
+  for (const [name, b] of tabButtons) {
+    b.setAttribute('aria-selected', String(name === next));
+    b.tabIndex = name === next ? 0 : -1;
+  }
+  showView(undefined);
+  if (next === 'explorer') await explorerView.show();
+}
+
+/** Shows a view over the tab, or the tab itself. */
+function showView(view: View | undefined): void {
+  const overlay = view !== undefined;
+  tabList.hidden = overlay;
+  searchView.element.hidden = overlay || tab !== 'search';
+  explorerView.element.hidden = overlay || tab !== 'explorer';
+  if (view?.kind !== 'details') detailsView.hide();
+  if (view?.kind !== 'xml') xmlView.hide();
+  if (view?.kind === 'details') {
+    if (view.details) detailsView.show(view.details, view.callers);
+    else detailsView.missing();
+  } else if (view?.kind === 'xml') {
+    xmlView.show({ ...view.target, text: view.text });
+  }
+}
+
+/** The element with the focus, to take it back there on Back. */
+function focusedElement(): HTMLElement | undefined {
+  return document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined;
+}
+
+function push(view: View): void {
+  nav.push(view);
+  showView(view);
+}
+
+async function openDetails(ref: ItemRef, query?: string): Promise<void> {
+  const seq = ++viewSeq;
+  const from = focusedElement();
+  try {
+    const [details, callers] = await Promise.all([worker.details(ref, query), worker.callers(ref)]);
+    if (seq !== viewSeq) return;
+    push({ kind: 'details', ref, ...(query !== undefined ? { query } : {}), ...(details ? { details } : {}), callers, ...(from ? { from } : {}) });
+  } catch (err) {
+    if (seq === viewSeq) searchView.failed(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function showXml(ref: ItemRef): Promise<void> {
+  const seq = ++viewSeq;
+  const from = focusedElement();
+  const r = await worker.showXml(ref);
+  if (seq !== viewSeq || !r) return;
+  push({ kind: 'xml', target: r.target, text: r.text, ...(from ? { from } : {}) });
+}
+
+async function openRaw(info: RawFileInfo, hit: Pick<RawLineHit, 'line' | 'column' | 'length'>): Promise<void> {
+  const seq = ++viewSeq;
+  const from = focusedElement();
+  const text = await worker.file(info.path);
+  if (seq !== viewSeq || text === undefined) return;
+  push({ kind: 'xml', target: { info, line: hit.line, column: hit.column, length: hit.length }, text, ...(from ? { from } : {}) });
+}
+
+/** Back: the view under the top one (or the tab), the focus where it was. */
+function back(): void {
+  const from = nav.top?.from;
+  viewSeq++;
+  const view = nav.back();
+  showView(view);
+  if (from?.isConnected && from.offsetParent !== null) from.focus({ preventScroll: false });
+  else if (!view && tab === 'search') searchView.focusResults();
+  else if (!view) explorerView.focus();
+}
+
+// --- Search -------------------------------------------------------------------
+
+/** Runs a search in the Search tab (also on new data while another tab or view is shown: its results wait there). */
+async function runSearch(query: string, settings: SearchSettings): Promise<void> {
+  const keyword = settings.scope === 'keyword' && model?.unavailable === undefined;
+  searchView.searching(keyword && settings.includeToolkits && !toolkitsIndexed && (model?.unavailable === undefined ? model?.toolkits ?? 0 : 0) > 0 ? INDEXING_TOOLKITS : 'Searching…');
   const seq = ++searchSeq;
   try {
-    const { result, ms } = await worker.search(query, options);
-    // An answer to an older query is dropped.
-    if (seq !== searchSeq) return;
-    lastSearch = { query, options, result, ms };
-    searchView.show(result, ms);
+    if (keyword) {
+      const { result, ms, indexMs } = await worker.keywordSearch(query, settings.includeToolkits);
+      if (seq !== searchSeq) return;
+      if (indexMs !== undefined) toolkitsIndexed = true;
+      lastSearch = { query, settings };
+      searchView.showKeyword(result, ms, indexMs);
+    } else {
+      const { result, ms } = await worker.search(query, { matchCase: settings.matchCase, wholeWord: settings.wholeWord });
+      // An answer to an older query is dropped.
+      if (seq !== searchSeq) return;
+      lastSearch = { query, settings };
+      searchView.showRaw(result, ms);
+    }
   } catch (err) {
     if (seq === searchSeq) searchView.failed(err instanceof Error ? err.message : String(err));
   }
 }
 
-async function openXml(info: RawFileInfo, hit: Pick<RawLineHit, 'line' | 'column' | 'length'>): Promise<void> {
-  const text = await worker.file(info.path);
-  if (text === undefined) return;
-  resultsScroll = searchView.results.scrollTop;
-  openedFrom = document.activeElement instanceof HTMLElement && searchView.results.contains(document.activeElement) ? document.activeElement : undefined;
-  searchView.element.hidden = true;
-  xmlView.show({ info, text, line: hit.line, column: hit.column, length: hit.length });
-}
-
-function closeXml(): void {
-  if (xmlView.element.hidden) return;
-  xmlView.hide();
-  searchView.element.hidden = false;
-  searchView.results.scrollTop = resultsScroll;
-  (openedFrom ?? searchView.results.querySelector<HTMLElement>('button.row'))?.focus({ preventScroll: true });
-  openedFrom = undefined;
-}
-
 // --- Start ------------------------------------------------------------------
 
 void platform.loadSettings().then((s) => {
-  searchView.options = { matchCase: s.matchCase === true, wholeWord: s.wholeWord === true };
+  searchView.settings = {
+    matchCase: s.matchCase === true,
+    wholeWord: s.wholeWord === true,
+    includeToolkits: s.includeToolkits === true,
+    scope: s.scope === 'raw' ? 'raw' : 'keyword',
+  };
 });
 platform.onTargetChange(() => void connection.refreshTab());
 void connection.refreshTab();

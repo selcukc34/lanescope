@@ -1,6 +1,5 @@
-// Small text helpers of the panel (pure).
-
-import type { RawFileInfo } from 'lanescope-core/raw-search';
+// Small text helpers of the panel (pure). The texts of search results
+// shared with Lanescope are in lanescope-core/search-text.
 
 /** "14.8 MB", "512 KB", "900 B". */
 export function formatBytes(n: number): string {
@@ -29,20 +28,4 @@ export function progressText(received: number, total?: number): string {
   if (total === undefined || total <= 0) return `Downloading… ${formatBytes(received)}`;
   const pct = Math.min(100, Math.floor((received / total) * 100));
   return `Downloading… ${pct}% (${formatBytes(received)} of ${formatBytes(total)})`;
-}
-
-/** A path split for display: the folder part and the file name. */
-export function splitPath(entryPath: string): { dir: string; name: string } {
-  const at = entryPath.lastIndexOf('/');
-  return at < 0 ? { dir: '', name: entryPath } : { dir: entryPath.slice(0, at + 1), name: entryPath.slice(at + 1) };
-}
-
-/** What a file holds, as a result head says it: "Approve Order — Service flow", else the file name. */
-export function fileTitle(f: RawFileInfo): string {
-  return f.title !== undefined ? `${f.title} — ${f.kind ?? 'Object'}` : splitPath(f.path).name;
-}
-
-/** The muted line under a head: the toolkit and the path. */
-export function fileSubtitle(f: RawFileInfo): string {
-  return [f.toolkit !== undefined ? `Toolkit: ${f.toolkit}` : undefined, f.path].filter((s): s is string => s !== undefined).join(' · ');
 }

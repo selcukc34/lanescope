@@ -1,7 +1,7 @@
 // The panel's text helpers and the XML view's line arithmetic.
 
 import { describe, expect, it } from 'vitest';
-import { fileSubtitle, fileTitle, formatBytes, formatClock, formatDuration, progressText, sourceLine, splitPath } from '../src/format';
+import { formatBytes, formatClock, formatDuration, progressText, sourceLine } from '../src/format';
 import { lineText, MAX_SHOWN_LINE, scrollTopFor, shownLine, visibleRange } from '../src/panel/xmlLines';
 
 describe('format', () => {
@@ -17,12 +17,6 @@ describe('format', () => {
     expect(progressText(3 * 1024 * 1024)).toBe('Downloading… 3.0 MB');
   });
 
-  it('names files as result heads do', () => {
-    expect(splitPath('toolkits/a.zip!/objects/1.x.xml')).toEqual({ dir: 'toolkits/a.zip!/objects/', name: '1.x.xml' });
-    expect(fileTitle({ path: 'objects/1.x.xml', title: 'Price Order', kind: 'Service flow' })).toBe('Price Order — Service flow');
-    expect(fileTitle({ path: 'objects/1.x.xml' })).toBe('1.x.xml');
-    expect(fileSubtitle({ path: 'toolkits/a.zip!/objects/1.y.xml', toolkit: 'Kit' })).toBe('Toolkit: Kit · toolkits/a.zip!/objects/1.y.xml');
-  });
 });
 
 describe('XML view lines', () => {

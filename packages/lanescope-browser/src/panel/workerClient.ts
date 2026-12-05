@@ -2,7 +2,8 @@
 // awaited; replies are checked before use.
 
 import type { RawSearchOptions, RawSearchResult } from 'lanescope-core/raw-search';
-import { isWorkerReply, type LoadSummary, type PanelRequest, type WorkerReply } from '../protocol';
+import type { SearchCaller, SearchResult } from 'lanescope-core/search';
+import { isWorkerReply, type ItemDetails, type ItemRef, type LoadSummary, type PanelRequest, type TreeName, type TreeNode, type WorkerReply, type XmlTarget } from '../protocol';
 
 type Pending = { resolve: (r: WorkerReply) => void; reject: (e: Error) => void };
 
@@ -35,9 +36,9 @@ export class WorkerClient {
   }
 
   /** Hands the bytes over (transferred: the panel no longer holds them). */
-  async load(bytes: Uint8Array): Promise<LoadSummary> {
+  async load(bytes: Uint8Array, name: string): Promise<LoadSummary> {
     const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer ? bytes.buffer : bytes.slice().buffer;
-    const r = await this.request({ type: 'load', id: this.next(), bytes: buffer }, [buffer]);
+    const r = await this.request({ type: 'load', id: this.next(), bytes: buffer, name }, [buffer]);
     if (r.type !== 'loaded') throw new Error('Unexpected reply');
     return r.summary;
   }
@@ -52,6 +53,42 @@ export class WorkerClient {
     const r = await this.request({ type: 'file', id: this.next(), path });
     if (r.type !== 'file') throw new Error('Unexpected reply');
     return r.text;
+  }
+
+  async keywordSearch(query: string, includeToolkits: boolean): Promise<{ result: SearchResult; ms: number; indexMs?: number }> {
+    const r = await this.request({ type: 'keywordSearch', id: this.next(), query, includeToolkits });
+    if (r.type !== 'keywordSearched') throw new Error('Unexpected reply');
+    return { result: r.result, ms: r.ms, ...(r.indexMs !== undefined ? { indexMs: r.indexMs } : {}) };
+  }
+
+  async details(ref: ItemRef, query?: string): Promise<ItemDetails | undefined> {
+    const r = await this.request({ type: 'details', id: this.next(), ref, ...(query !== undefined ? { query } : {}) });
+    if (r.type !== 'details') throw new Error('Unexpected reply');
+    return r.details;
+  }
+
+  async callers(ref: ItemRef): Promise<SearchCaller[]> {
+    const r = await this.request({ type: 'callers', id: this.next(), ref });
+    if (r.type !== 'callers') throw new Error('Unexpected reply');
+    return r.callers;
+  }
+
+  async treeRoots(tree: TreeName): Promise<TreeNode[]> {
+    const r = await this.request({ type: 'treeRoots', id: this.next(), tree });
+    if (r.type !== 'tree') throw new Error('Unexpected reply');
+    return r.nodes;
+  }
+
+  async treeChildren(tree: TreeName, node: string): Promise<TreeNode[]> {
+    const r = await this.request({ type: 'treeChildren', id: this.next(), tree, node });
+    if (r.type !== 'tree') throw new Error('Unexpected reply');
+    return r.nodes;
+  }
+
+  async showXml(ref: ItemRef): Promise<{ target: XmlTarget; text: string } | undefined> {
+    const r = await this.request({ type: 'showXml', id: this.next(), ref });
+    if (r.type !== 'xml') throw new Error('Unexpected reply');
+    return r.target && r.text !== undefined ? { target: r.target, text: r.text } : undefined;
   }
 
   private next(): number {

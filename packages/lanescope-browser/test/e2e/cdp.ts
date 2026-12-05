@@ -19,6 +19,7 @@ interface Reply {
 export class Browser {
   private id = 0;
   private readonly pending = new Map<number, (r: Reply) => void>();
+  private readonly listeners: Array<(event: Reply) => void> = [];
   private buffer = '';
 
   private constructor(
@@ -32,6 +33,7 @@ export class Browser {
         const m = JSON.parse(this.buffer.slice(0, at)) as Reply;
         this.buffer = this.buffer.slice(at + 1);
         if (m.id !== undefined) this.pending.get(m.id)?.(m);
+        else for (const l of this.listeners) l(m);
       }
     });
   }
@@ -60,6 +62,33 @@ export class Browser {
   async loadExtension(dir: string): Promise<string> {
     const { id } = await this.send<{ id: string }>('Extensions.loadUnpacked', { path: dir });
     return id;
+  }
+
+  /** Calls `listener` with every event (a message without an id). */
+  onEvent(listener: (event: { method?: string; params?: Record<string, unknown>; sessionId?: string }) => void): void {
+    this.listeners.push(listener);
+  }
+
+  /** A session of a target attached some other way (e.g. Target.setAutoAttach), as a Page. */
+  session(targetId: string, sessionId: string): Page {
+    return new Page(this, targetId, sessionId);
+  }
+
+  /** Attaches to a running target (a service worker) whose URL matches; for Runtime.evaluate. */
+  async attach(match: (target: { type: string; url: string }) => boolean, what: string, timeoutMs = 10_000): Promise<Page> {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const { targetInfos } = await this.send<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>('Target.getTargets');
+      const target = targetInfos.find(match);
+      if (target) {
+        const { sessionId } = await this.send<{ sessionId: string }>('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+        const page = new Page(this, target.targetId, sessionId);
+        await page.send('Runtime.enable');
+        return page;
+      }
+      if (Date.now() > until) throw new Error(`No target: ${what}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   /** Opens a tab and attaches to it. */
@@ -133,8 +162,8 @@ export class Page {
     await this.send('Input.insertText', { text });
   }
 
-  async press(key: 'Enter' | 'ArrowDown' | 'ArrowUp' | 'Escape'): Promise<void> {
-    const codes = { Enter: 13, ArrowDown: 40, ArrowUp: 38, Escape: 27 } as const;
+  async press(key: 'Enter' | 'ArrowDown' | 'ArrowUp' | 'ArrowLeft' | 'ArrowRight' | 'Escape'): Promise<void> {
+    const codes = { Enter: 13, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Escape: 27 } as const;
     const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key] };
     await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
     if (key === 'Enter') await this.send('Input.dispatchKeyEvent', { type: 'char', text: '\r', ...base });

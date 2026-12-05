@@ -39,7 +39,7 @@ import {
   type SearchResultObject,
   type SearchTarget,
 } from 'lanescope-core/search';
-import { rawMatchesSummary, rawTruncatedNote, type RawFileInfo, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
+import { rawMatchesSummary, rawTruncatedNote, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
 import type { TraceRow, TraceTarget } from '../src/trace/trace';
 import { clear, h } from './dom';
 import {
@@ -68,6 +68,8 @@ import {
   pillCategory,
   rawSearchTabTitle,
   searchTabTitle,
+  rawFileInfoText,
+  rawFileKind,
   splitRawPath,
   type SearchView,
   traceTabTitle,
@@ -451,7 +453,7 @@ export class SidePanel {
     const children = [
       h('span', { class: 'search-pill', 'data-category': n.field === 'path' ? 'field' : 'name' }, n.field === 'path' ? 'Path' : 'Name'),
       text,
-      h('span', { class: 'muted raw-name-info' }, ` ${rawInfoText(n, n.field === 'path')}`),
+      h('span', { class: 'muted raw-name-info' }, ` ${rawFileInfoText(n, n.field === 'path')}`),
     ];
     if (!n.openable) {
       return h('div', { class: 'search-row raw-row raw-binary', title: `${n.path} is not a text file` }, ...children, h('span', { class: 'muted' }, ' (binary)'));
@@ -464,7 +466,7 @@ export class SidePanel {
     const { dir, name } = splitRawPath(file.path);
     const count = `${file.hitCount} ${file.hitCount === 1 ? 'match' : 'matches'}`;
     const head = file.title !== undefined
-      ? [h('strong', {}, file.title), h('span', { class: 'search-object-kind' }, ` — ${file.kind ?? 'Object'}`)]
+      ? [h('strong', {}, file.title), h('span', { class: 'search-object-kind' }, ` — ${rawFileKind(file)}`)]
       : [h('span', { class: 'search-object-kind raw-dir' }, dir), h('strong', {}, name)];
     const details = h(
       'details',
@@ -477,7 +479,7 @@ export class SidePanel {
           h('span', { class: 'search-object-name' }, ...head),
           h('span', { class: 'count-badge', title: count }, String(file.hitCount)),
         ),
-        file.title !== undefined || file.toolkit !== undefined ? h('span', { class: 'search-called-by muted raw-path' }, rawInfoText(file, file.title === undefined)) : null,
+        file.title !== undefined || file.toolkit !== undefined ? h('span', { class: 'search-called-by muted raw-path' }, rawFileInfoText(file, file.title === undefined)) : null,
       ),
       h('ul', { class: 'search-list' }, ...file.lines.map((hit) => h('li', { class: 'search-hit' }, this.rawRow(file.path, hit, `${key}|${hit.line}`)))),
     );
@@ -1267,13 +1269,4 @@ function objectKey(o: SearchObject): string {
 function targetKey(t: SearchTarget): string {
   if (t.type === 'node' || t.type === 'flow') return `${t.type}:${t.id}`;
   return t.type === 'dataType' ? `dataType:${t.name}` : 'root';
-}
-
-/** "Toolkit: X · objects/1.y.xml": where a file is (the path left out when it is shown already). */
-function rawInfoText(f: RawFileInfo, pathShown: boolean): string {
-  const bits = [];
-  if (f.title !== undefined && pathShown) bits.push(`${f.title} — ${f.kind ?? 'Object'}`);
-  if (f.toolkit !== undefined) bits.push(`Toolkit: ${f.toolkit}`);
-  if (!pathShown) bits.push(f.path);
-  return bits.join(' · ');
 }

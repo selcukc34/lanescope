@@ -29,6 +29,7 @@
     "./twx": "./src/twx/twxImport.ts",
     "./twx/*": "./src/twx/*.ts",
     "./tree-data": "./src/views/treeData.ts",
+    "./search-text": "./src/views/searchText.ts",
     "./navigation": "./src/views/navigation.ts"
   },
   "scripts": {

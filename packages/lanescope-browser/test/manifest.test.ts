@@ -30,8 +30,10 @@ describe('manifest.json', () => {
     expect(JSON.stringify(manifest)).not.toMatch(/official|partner/i);
   });
 
-  it('asks for sidePanel, storage and tabs only, and for no host up front', () => {
-    expect(manifest.permissions).toEqual(['sidePanel', 'storage', 'tabs']);
+  it('asks for sidePanel, storage and activeTab only (not tabs), and for no host up front', () => {
+    expect(manifest.permissions).toEqual(['sidePanel', 'storage', 'activeTab']);
+    // "tabs" makes Chrome warn "Read your browsing history" at install.
+    expect(manifest.permissions).not.toContain('tabs');
     expect(manifest.host_permissions).toEqual([]);
     expect(manifest.optional_host_permissions).toEqual(['https://*/*']);
     expect(manifest.optional_permissions).toBeUndefined();

@@ -8,17 +8,18 @@
 import { describe, expect, it } from 'vitest';
 import type { FetchLike } from '../src/baw/client';
 import { SIGN_IN_MESSAGE } from '../src/baw/messages';
+import { HIDDEN_TAB_MESSAGE, type TabUrl } from '../src/designer/designerUrl';
 import { AMBIGUOUS_MESSAGE, Connection, NOT_FOUND_MESSAGE, WRONG_BRANCH_MESSAGE, type ConnectionState } from '../src/panel/connection';
 import type { Platform } from '../src/platform/platform';
 import type { ExportIdentity, LoadSummary } from '../src/protocol';
-import { designerUrl, OTHER_BRANCH_ID, processAppsResponse, SYN_APP_ID, SYN_BRANCH_ID, SYN_FEATURE_BRANCH_ID, UNKNOWN_BRANCH_ID } from './fakeBaw';
+import { assetsResponse, designerUrl, OTHER_BRANCH_ID, processAppsResponse, SYN_APP_ID, SYN_BRANCH_ID, SYN_FEATURE_BRANCH_ID, UNKNOWN_BRANCH_ID } from './fakeBaw';
 
 const BAW = 'https://baw.example.test';
 const ZIP = new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3, 4]);
 
 class FakePlatform implements Platform {
   readonly kind = 'extension' as const;
-  url: string | undefined = undefined;
+  url: TabUrl = undefined;
   granted = new Set<string>();
   answer = true;
   requested: string[] = [];
@@ -41,7 +42,7 @@ interface Setup {
   states: ConnectionState[];
   processed: number;
   /** What the fake server answers; change it between calls. */
-  server: { processApps: () => Response; export: (url: string, init: RequestInit) => Response | Promise<Response> };
+  server: { assets: (branchId: string) => Response; processApps: () => Response; export: (url: string, init: RequestInit) => Response | Promise<Response> };
   /** What package.xml of the next export says. */
   identity: ExportIdentity;
   processFails: boolean;
@@ -55,6 +56,10 @@ function setup(): Setup {
     states: [] as ConnectionState[],
     processed: 0,
     server: {
+      assets: (branchId) => {
+        const body = assetsResponse(branchId);
+        return body === undefined ? new Response('CWLLG3038E: synthetic: not found', { status: 404 }) : Response.json(body);
+      },
       processApps: () => Response.json(processAppsResponse()),
       export: () => new Response(ZIP, { headers: { 'content-length': String(ZIP.length) } }),
     },
@@ -64,6 +69,7 @@ function setup(): Setup {
   const fetchFn: FetchLike = async (url, init) => {
     s.requests.push(url.replace(BAW, ''));
     if (init.credentials !== 'include') throw new Error('every request must carry the browser session');
+    if (url.includes('/pd/v1/assets?')) return s.server.assets(new URL(url).searchParams.get('containerRef') ?? '');
     return url.endsWith('/processApps') ? s.server.processApps() : s.server.export(url, init);
   };
   s.connection = new Connection({
@@ -75,7 +81,7 @@ function setup(): Setup {
       const files = bytes.length;
       structuredClone(bytes.buffer, { transfer: [bytes.buffer as ArrayBuffer] });
       if (s.processFails) throw new Error('not a TWX');
-      return { files, toolkits: 0, chars: 10, identity: s.identity, ms: 5 };
+      return { files, toolkits: 0, chars: 10, identity: s.identity, ms: 5, rawMs: 3, model: { processes: 1, services: 0, dataTypes: 0, toolkits: 0, ms: 2 } };
     },
     maxBytes: 1000,
     now: () => new Date(2026, 0, 1, 9, 41),
@@ -87,6 +93,9 @@ function setup(): Setup {
   s.connection.onChange((state) => s.states.push(state));
   return s as Setup;
 }
+
+const assetsPath = (branch: string) => `/rest/bpm/wle/pd/v1/assets?containerRef=${encodeURIComponent(branch)}`;
+const exportPath = (branch: string) => `/bpm/repo/projects/${SYN_APP_ID}/export?branch=${encodeURIComponent(branch)}`;
 
 const onDesigner = (s: Setup, branch = SYN_BRANCH_ID, base = BAW) => {
   s.platform.url = designerUrl(base, branch);
@@ -110,10 +119,11 @@ describe('Connection', () => {
 
     await s.connection.allow();
     expect(s.platform.requested).toEqual([BAW]);
-    expect(s.requests).toEqual(['/rest/bpm/wle/v1/processApps', `/bpm/repo/projects/${SYN_APP_ID}/export?branch=${SYN_BRANCH_ID}`]);
+    expect(s.requests).toEqual([assetsPath(SYN_BRANCH_ID), exportPath(SYN_BRANCH_ID)]);
     const { source, activity } = s.connection.current;
     expect(activity).toEqual({ kind: 'idle' });
-    expect(source).toMatchObject({ kind: 'baw', app: { id: SYN_APP_ID, name: 'Synthetic App', shortName: 'SYN' }, branchName: 'Main', isDefault: true, bytes: ZIP.length, downloadMs: 100 });
+    expect(source).toMatchObject({ kind: 'baw', app: { id: SYN_APP_ID, name: 'Synthetic App', shortName: 'SYN' }, branchName: 'Main', bytes: ZIP.length, downloadMs: 100, resolvedBy: 'assets' });
+    expect(s.connection.current.quickList).toBeUndefined();
     // Resolving, then progress, then reading, then done.
     const kinds = s.states.map((st) => st.activity.kind);
     expect(kinds.slice(kinds.indexOf('resolving'))).toEqual(['resolving', 'downloading', 'downloading', 'downloading', 'reading', 'idle']);
@@ -163,8 +173,8 @@ describe('Connection', () => {
     s.identity = { projectId: SYN_APP_ID, branchId: SYN_FEATURE_BRANCH_ID };
     onDesigner(s, SYN_FEATURE_BRANCH_ID);
     await s.connection.refreshTab();
-    expect(s.requests.slice(4)).toEqual(['/rest/bpm/wle/v1/processApps', `/bpm/repo/projects/${SYN_APP_ID}/export?branch=${encodeURIComponent(SYN_FEATURE_BRANCH_ID)}`]);
-    expect(s.connection.current.source).toMatchObject({ branchName: 'Feature', isDefault: false });
+    expect(s.requests.slice(4)).toEqual([assetsPath(SYN_FEATURE_BRANCH_ID), exportPath(SYN_FEATURE_BRANCH_ID)]);
+    expect(s.connection.current.source).toMatchObject({ branchName: 'Feature', resolvedBy: 'assets' });
   });
 
   it('downloads nothing for a branch no app holds, or two apps name', async () => {
@@ -173,13 +183,62 @@ describe('Connection', () => {
     onDesigner(s, UNKNOWN_BRANCH_ID);
     await s.connection.refreshTab();
     expect(s.connection.current.activity).toEqual({ kind: 'error', message: NOT_FOUND_MESSAGE });
-    expect(s.requests).toEqual(['/rest/bpm/wle/v1/processApps']);
+    // assets knows no such branch (404): processApps is asked, and holds none either.
+    expect(s.requests).toEqual([assetsPath(UNKNOWN_BRANCH_ID), '/rest/bpm/wle/v1/processApps']);
 
+    s.server.assets = () => new Response('', { status: 404 });
     s.server.processApps = () => Response.json({ data: { processAppsList: [{ ID: '2066.a', defaultBranchID: OTHER_BRANCH_ID }, { ID: '2066.b', defaultBranchID: OTHER_BRANCH_ID }] } });
     onDesigner(s, OTHER_BRANCH_ID);
     await s.connection.refreshTab();
     expect(s.connection.current.activity).toEqual({ kind: 'error', message: AMBIGUOUS_MESSAGE });
     expect(s.requests.filter((r) => r.includes('/export'))).toEqual([]);
+  });
+
+  it('shows the objects assets lists while the export downloads', async () => {
+    const s = setup();
+    s.platform.granted.add(BAW);
+    onDesigner(s);
+    await s.connection.refreshTab();
+    const downloading = s.states.find((st) => st.activity.kind === 'downloading')!;
+    expect(downloading.quickList).toEqual({
+      app: 'Synthetic App',
+      count: 4,
+      groups: [
+        { label: 'Processes', names: ['Synthetic Order'] },
+        { label: 'Service Flows', names: ['Apply Discount', 'Notify Customer', 'Price Order'] },
+      ],
+    });
+    expect(s.states.find((st) => st.activity.kind === 'reading')?.quickList).toBeDefined();
+    expect(s.connection.current.quickList).toBeUndefined();
+  });
+
+  it.each([
+    ['an error', () => new Response('boom', { status: 500 })],
+    ['not JSON', () => new Response('<html>sign in</html>', { status: 200 })],
+    ['another shape', () => Response.json({ data: { items: [] } })],
+    ['another branch', () => Response.json(assetsResponse(SYN_FEATURE_BRANCH_ID))],
+  ])('finds the app with processApps when assets answers with %s', async (_what, answer) => {
+    const s = setup();
+    s.platform.granted.add(BAW);
+    s.server.assets = answer;
+    onDesigner(s);
+    await s.connection.refreshTab();
+    expect(s.requests).toEqual([assetsPath(SYN_BRANCH_ID), '/rest/bpm/wle/v1/processApps', exportPath(SYN_BRANCH_ID)]);
+    expect(s.connection.current.source).toMatchObject({ kind: 'baw', app: { id: SYN_APP_ID }, branchName: 'Main', isDefault: true, resolvedBy: 'processApps' });
+    expect(s.states.some((st) => st.quickList !== undefined)).toBe(false);
+  });
+
+  it('stops on Cancel while assets is asked, without asking processApps', async () => {
+    const s = setup();
+    s.platform.granted.add(BAW);
+    s.server.assets = () => {
+      s.connection.cancel();
+      throw new DOMException('aborted', 'AbortError');
+    };
+    onDesigner(s);
+    await s.connection.refreshTab();
+    expect(s.requests).toEqual([assetsPath(SYN_BRANCH_ID)]);
+    expect(s.connection.current.activity).toEqual({ kind: 'error', message: 'Download canceled. Press Refresh to download again.' });
   });
 
   it('drops an export whose package.xml names another app or branch', async () => {
@@ -201,6 +260,7 @@ describe('Connection', () => {
     onDesigner(s);
     await s.connection.refreshTab();
     const loaded = s.connection.current.source;
+    s.server.assets = () => new Response('', { status: 401 });
     s.server.processApps = () => new Response('', { status: 401 });
     await s.connection.refresh();
     expect(s.connection.current.activity).toMatchObject({ kind: 'error', message: SIGN_IN_MESSAGE });
@@ -262,6 +322,19 @@ describe('Connection', () => {
     await s.connection.refreshTab();
     expect(s.connection.current.activity).toEqual({ kind: 'error', message: 'The export could not be read.', details: ['not a TWX'] });
     expect(await s.connection.openFile('big.twx', new Uint8Array(2000)).then(() => s.connection.current.activity)).toMatchObject({ kind: 'error', message: expect.stringMatching(/larger than Lanescope reads/) });
+  });
+
+  it('asks for a click on the toolbar button when the browser hides the tab\'s URL', async () => {
+    const s = setup();
+    s.platform.url = { hidden: true };
+    await s.connection.refreshTab();
+    expect(s.connection.current).toMatchObject({ tab: { kind: 'other', message: HIDDEN_TAB_MESSAGE }, activity: { kind: 'idle' } });
+    expect(s.requests).toEqual([]);
+    // The click shows the panel the URL (activeTab): Designer on a BAW not allowed yet.
+    onDesigner(s);
+    await s.connection.refreshTab();
+    expect(s.connection.current.activity).toEqual({ kind: 'needs-permission', origin: BAW });
+    expect(s.requests).toEqual([]);
   });
 
   it('clears a permission prompt or an error when the tab leaves Designer', async () => {

@@ -15,9 +15,10 @@ Private: not published, version `0.0.0`. It is used inside this workspace only, 
 | `lanescope-core/model` | The shared model (`ProcessPackage`, `Process`, `FlowNode`, `CalleeDiagramSource`, ...). |
 | `lanescope-core/twx` | A `.twx` into the model: `readTwxBytes(bytes)`, `twxToProcessPackage(twxFile)`, `dependencyLabel`. The converter's modules are `lanescope-core/twx/<module>`. |
 | `lanescope-core/search`, `lanescope-core/search-index` | Keyword search: `buildSearchIndex(pkg, options)`, `search(index, query, options)` (whole file, callers, calling context). |
-| `lanescope-core/raw-text`, `lanescope-core/raw-search` | Raw XML search: `readRawArchive(bytes)` (every text file of the archive, named after the object it holds) and `searchRaw(corpus, query, options)` (match case, whole word, XML entities decoded, line numbers, snippets, a result limit). |
+| `lanescope-core/raw-text`, `lanescope-core/raw-search` | Raw XML search: `readRawArchive(bytes)` (every text file of the archive, named after the object it holds) and `searchRaw(corpus, query, options)` (match case, whole word, XML entities decoded, line numbers, snippets, a result limit). `cacheDecodedText: false` keeps less between searches (the browser extension uses it). |
 | `lanescope-core/call-graph` | Who calls whom, toolkit callees included: `buildCallGraph(pkg)`, `CallGraph` (callers and calls). |
 | `lanescope-core/tree-data` | The items of the Explorer trees: `ContentsTree`, `CallsTree` (Calls / Called by). |
+| `lanescope-core/search-text` | Small texts of search results shared by both UIs: a Raw XML file's title and location (`rawFileTitle`, `rawFileInfoText`, `splitRawPath`), `callerWhere`, `calledByText`, `pillCategory`, `objectIcon`, `groupIcon`. |
 | `lanescope-core/navigation`, `labels`, `sub-process`, `ids`, `node-size`, `doctype-messages` | Small helpers the above share. |
 
 ## Node-free

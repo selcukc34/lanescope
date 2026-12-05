@@ -1,22 +1,28 @@
-// The worker's state, apart from messaging (so it is tested in Node): the
-// corpus of the open .twx (lanescope-core's readRawArchive: every text file,
-// packed toolkits included, named after the object it holds) and the
-// searches over it. Text stays in memory only.
+// The worker's Raw XML part, apart from messaging (so it is tested in Node):
+// the corpus of the open .twx (lanescope-core's readRawArchive: every text
+// file, packed toolkits included, named after the object it holds) and the
+// searches over it. Text stays in memory only. The corpus keeps each file's
+// case-folded copy between searches but not its decoded copy (decoding again
+// is fast; the copy is about as large as the toolkits' text).
 
-import { readRawArchive } from 'lanescope-core/raw-text';
-import { RawCorpus, searchRaw, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
+import { RawCorpus, searchRaw, type RawFileInfo, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
+import { readRawArchive, TWX_RAW_LIMITS } from 'lanescope-core/raw-text';
 import { readPackageXml } from 'twx-kit/core';
 import type { ExportIdentity, LoadSummary } from '../protocol';
+import type { CorpusView } from './model';
 
-export class CorpusHolder {
+/** What the Raw XML part of a load says (the model's part is added by the worker). */
+export type CorpusSummary = Omit<LoadSummary, 'model' | 'ms' | 'rawMs'> & { ms: number };
+
+export class CorpusHolder implements CorpusView {
   private corpus: RawCorpus | undefined;
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
-  async load(bytes: Uint8Array): Promise<LoadSummary> {
+  async load(bytes: Uint8Array): Promise<CorpusSummary> {
     this.corpus = undefined;
     const started = this.now();
-    const corpus = await readRawArchive(bytes);
+    const corpus = await readRawArchive(bytes, TWX_RAW_LIMITS, {}, { cacheDecodedText: false });
     this.corpus = corpus;
     return {
       files: corpus.entries.length,
@@ -36,6 +42,25 @@ export class CorpusHolder {
 
   file(path: string): string | undefined {
     return this.corpus?.find(path)?.text;
+  }
+
+  text(path: string): string | undefined {
+    return this.file(path);
+  }
+
+  /** What each text file is (no text). */
+  files(): readonly RawFileInfo[] {
+    return this.corpus?.entries ?? [];
+  }
+
+  /** What a file is, for the XML view's head. */
+  info(path: string): RawFileInfo | undefined {
+    const e = this.corpus?.find(path);
+    return e ? { path: e.path, ...(e.title !== undefined ? { title: e.title } : {}), ...(e.kind !== undefined ? { kind: e.kind } : {}), ...(e.toolkit !== undefined ? { toolkit: e.toolkit } : {}) } : undefined;
+  }
+
+  clear(): void {
+    this.corpus = undefined;
   }
 }
 

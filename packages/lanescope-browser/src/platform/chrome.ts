@@ -1,7 +1,15 @@
 // The extension's side of Platform: the only module of the panel that calls
-// chrome.*. It reads tab URLs (the "tabs" permission) and never a page's
-// content; it asks for one origin at a time (optional host permissions).
+// chrome.*. It reads tab URLs and never a page's content; it asks for one
+// origin at a time (optional host permissions).
+//
+// Without the "tabs" permission the browser shows Lanescope a tab's URL
+// only for an origin it holds, or for the tab its toolbar button was clicked
+// on (activeTab, until that tab navigates). The service worker passes that
+// click on (./actionClick), so the panel knows the URL of a Designer tab on
+// a BAW not allowed yet and can ask for it.
 
+import type { TabUrl } from '../designer/designerUrl';
+import { isActionClicked } from './actionClick';
 import { originPattern, type Platform } from './platform';
 
 const SETTINGS_KEY = 'settings';
@@ -14,27 +22,49 @@ export function isExtension(): boolean {
 export function chromePlatform(): Platform {
   const ownPrefix = chrome.runtime.getURL('');
   const isOwn = (t: chrome.tabs.Tab) => t.url !== undefined && t.url.startsWith(ownPrefix);
+  /** URLs of tabs the toolbar button was clicked on, until they navigate or close. */
+  const clicked = new Map<number, string>();
+  const urlOf = (t: chrome.tabs.Tab): TabUrl => t.url ?? (t.id !== undefined ? clicked.get(t.id) : undefined) ?? { hidden: true };
+  const listeners: Array<() => void> = [];
+  const changed = () => {
+    for (const l of listeners) l();
+  };
+
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id !== chrome.runtime.id || !isActionClicked(message)) return;
+    if (message.url !== undefined) clicked.set(message.tabId, message.url);
+    changed();
+  });
+  chrome.tabs.onActivated.addListener(() => changed());
+  // A tab's URL (where Lanescope may see it), or its loading (a navigation, also where it may not).
+  chrome.tabs.onUpdated.addListener((id, change) => {
+    if (change.url !== undefined || change.status === 'loading') {
+      clicked.delete(id);
+      changed();
+    }
+  });
+  chrome.tabs.onRemoved.addListener((id) => {
+    clicked.delete(id);
+    changed();
+  });
+  chrome.windows.onFocusChanged.addListener(() => changed());
+  chrome.permissions.onAdded.addListener(() => changed());
+  chrome.permissions.onRemoved.addListener(() => changed());
+
   return {
     kind: 'extension',
     async targetUrl() {
       const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (active && !isOwn(active)) return active.url;
-      // panel.html open in a tab of its own: the web page used last before it.
-      const tabs = (await chrome.tabs.query({})).filter((t) => !isOwn(t) && t.url !== undefined && /^https?:/.test(t.url));
+      if (active && !isOwn(active)) return urlOf(active);
+      // panel.html open in a tab of its own: the tab used last before it.
+      const tabs = (await chrome.tabs.query({})).filter((t) => !isOwn(t) && (t.url === undefined || /^https?:/.test(t.url)));
       tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
-      return tabs[0]?.url;
+      return tabs[0] ? urlOf(tabs[0]) : undefined;
     },
     onTargetChange(listener) {
-      chrome.tabs.onActivated.addListener(() => listener());
-      // Any tab's URL: in a tab of its own, the panel follows a tab in the background.
+      // Any tab: in a tab of its own, the panel follows a tab in the background.
       // The same branch again is not downloaded again (Connection.refreshTab).
-      chrome.tabs.onUpdated.addListener((_id, change) => {
-        if (change.url !== undefined) listener();
-      });
-      chrome.tabs.onRemoved.addListener(() => listener());
-      chrome.windows.onFocusChanged.addListener(() => listener());
-      chrome.permissions.onAdded.addListener(() => listener());
-      chrome.permissions.onRemoved.addListener(() => listener());
+      listeners.push(listener);
     },
     hasOrigin(origin) {
       return chrome.permissions.contains({ origins: [originPattern(origin)] });

@@ -102,10 +102,22 @@ export interface RawCorpusStats {
   totalBytes: number;
 }
 
+/** What a RawCorpus keeps between queries. */
+export interface RawCorpusOptions {
+  /**
+   * Keep each file's text with its entities decoded (default true). False
+   * keeps only its case-folded copy and line starts, and decodes the file
+   * again when a search needs the text itself (a Match case search, the
+   * lines of a hit): less memory, as decoding is fast.
+   */
+  cacheDecodedText?: boolean;
+}
+
 /** The text files of the open file, with what searches keep about them. */
 export class RawCorpus {
   private readonly caches: EntryCache[];
   private readonly byPath: Map<string, number>;
+  private readonly cacheDecodedText: boolean;
   /** Every file, text or binary, in result order. */
   readonly names: readonly RawName[];
 
@@ -113,7 +125,9 @@ export class RawCorpus {
     readonly entries: readonly RawEntry[],
     names?: readonly RawName[],
     readonly stats: RawCorpusStats = { nestedZips: 0, skipped: 0, totalBytes: 0 },
+    options: RawCorpusOptions = {},
   ) {
+    this.cacheDecodedText = options.cacheDecodedText ?? true;
     this.caches = entries.map(() => ({}));
     this.byPath = new Map(entries.map((e, i) => [e.path, i]));
     this.names = names ?? entries.map((e) => ({ ...fileInfoOf(e), text: true }));
@@ -136,8 +150,12 @@ export class RawCorpus {
   /** Entry `i` with its entities decoded; undefined when it has none. */
   decoded(i: number): DecodedText | undefined {
     const cache = this.caches[i];
-    if (cache.decoded === undefined) cache.decoded = decodeEntities(this.entries[i].text) ?? null;
-    return cache.decoded ?? undefined;
+    if (cache.decoded === null) return undefined;
+    if (cache.decoded !== undefined) return cache.decoded;
+    const decoded = decodeEntities(this.entries[i].text);
+    // Without cacheDecodedText only "no entity" is kept; the decoded text is made again when needed.
+    if (decoded === undefined || this.cacheDecodedText) cache.decoded = decoded ?? null;
+    return decoded;
   }
 
   decodedFolded(i: number): string {

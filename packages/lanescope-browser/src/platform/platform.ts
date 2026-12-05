@@ -3,11 +3,17 @@
 // page (./page, e.g. panel.html opened in a normal tab while developing,
 // where only "Open a .twx file…" works).
 
+import type { TabUrl } from '../designer/designerUrl';
+
 export interface Platform {
   /** "extension": the side panel or panel.html in a tab of the extension; "page": anywhere else. */
   readonly kind: 'extension' | 'page';
-  /** URL of the tab the panel works with: the active tab (in a tab of its own: the tab used last before it). */
-  targetUrl(): Promise<string | undefined>;
+  /**
+   * URL of the tab the panel works with: the active tab (in a tab of its
+   * own: the tab used last before it); `{ hidden: true }` when the browser
+   * does not show Lanescope that tab's URL.
+   */
+  targetUrl(): Promise<TabUrl>;
   /** Calls `listener` when the active tab, its URL or the granted origins may have changed. */
   onTargetChange(listener: () => void): void;
   /** True when Lanescope may send requests to `origin` (with the browser session). */

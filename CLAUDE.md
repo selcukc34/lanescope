@@ -14,7 +14,7 @@ npm workspaces; one `package-lock.json` and the dev dependencies at the root, ru
 | --- | --- | --- | --- |
 | `packages/lanescope` | released (Open VSX `selcukc.lanescope`) | Read-only VS Code extension that renders IBM BAW processes as BPMN diagrams | [packages/lanescope/CLAUDE.md](packages/lanescope/CLAUDE.md) |
 | `packages/twx-kit` | used by Lanescope (not published yet) | UI-independent reader of `.twx` exports into a raw model, shared by Lanescope and tw-mock | [packages/twx-kit/docs/design.md](packages/twx-kit/docs/design.md) |
-| `packages/lanescope-browser` | private, not published | Chrome and Edge MV3 side panel next to BAW Process Designer: downloads the open branch with the browser session (no credentials, no content script, data stays in the browser) and searches it with lanescope-core | [packages/lanescope-browser/README.md](packages/lanescope-browser/README.md) |
+| `packages/lanescope-browser` | private, not published | Chrome and Edge MV3 side panel next to BAW Process Designer: downloads the open branch with the browser session (no credentials, no content script, data stays in the browser) and searches and browses it with lanescope-core (keyword and Raw XML search, Details, Explorer) | [packages/lanescope-browser/README.md](packages/lanescope-browser/README.md) |
 | `packages/lanescope-core` | used by Lanescope (private) | Lanescope's Node-free logic (model, TWX conversion, search, call graph, Explorer tree data), for Lanescope and the planned browser extension; imports only `twx-kit/core` | [packages/lanescope-core/README.md](packages/lanescope-core/README.md) |
 | `packages/tw-mock` | planned | | |
 

@@ -24,3 +24,4 @@ export * from './input/rawText';
 export * from './twx/twxImport';
 export * from './views/treeData';
 export * from './views/navigation';
+export * from './views/searchText';

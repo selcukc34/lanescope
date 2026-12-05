@@ -1,11 +1,20 @@
 // The part of the chrome.* extension API that Lanescope uses (Chrome and
 // Edge alike), declared here instead of a dependency on @types/chrome. Only
-// ./chrome.ts and ../background.ts use it.
+// ./chrome.ts and ../background.ts use it. No "tabs" permission: a tab's
+// url is there only where Lanescope may see it.
 
 declare namespace chrome {
   namespace runtime {
     const id: string | undefined;
     function getURL(path: string): string;
+    function sendMessage(message: unknown): Promise<unknown>;
+    interface MessageSender {
+      id?: string;
+    }
+    const onMessage: { addListener(cb: (message: unknown, sender: MessageSender) => void): void };
+  }
+  namespace action {
+    const onClicked: { addListener(cb: (tab: tabs.Tab) => void): void };
   }
   namespace tabs {
     interface Tab {
@@ -19,6 +28,7 @@ declare namespace chrome {
       url?: string;
       status?: string;
     }
+    /** `url` is set only for a tab Lanescope may see: an origin it holds, or the tab its toolbar button was clicked on (activeTab). */
     function query(query: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     const onActivated: { addListener(cb: (info: { tabId: number; windowId: number }) => void): void };
     const onUpdated: { addListener(cb: (tabId: number, change: TabChangeInfo, tab: Tab) => void): void };
@@ -45,5 +55,6 @@ declare namespace chrome {
   }
   namespace sidePanel {
     function setPanelBehavior(behavior: { openPanelOnActionClick: boolean }): Promise<void>;
+    function open(options: { windowId: number }): Promise<void>;
   }
 }
