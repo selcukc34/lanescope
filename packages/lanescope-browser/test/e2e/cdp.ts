@@ -101,11 +101,15 @@ export class Browser {
     return page;
   }
 
-  async close(): Promise<void> {
-    if (this.chrome.exitCode !== null) return;
-    const exited = new Promise((r) => this.chrome.once('exit', r));
+  /** Stops Chrome; true once its process has exited (false when it did not within `timeoutMs`). */
+  async close(timeoutMs = 10_000): Promise<boolean> {
+    if (this.chrome.exitCode !== null || this.chrome.signalCode !== null) return true;
+    const exited = new Promise<boolean>((r) => this.chrome.once('exit', () => r(true)));
     this.chrome.kill();
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = await Promise.race([exited, new Promise<boolean>((r) => (timer = setTimeout(() => r(false), timeoutMs)))]);
+    clearTimeout(timer);
+    return done;
   }
 }
 
