@@ -2,7 +2,7 @@
 // /WebPD, and every page that is not.
 
 import { describe, expect, it } from 'vitest';
-import { otherTabMessage, parseDesignerUrl, sameTarget } from '../src/designer/designerUrl';
+import { HIDDEN_TAB_MESSAGE, otherTabMessage, parseDesignerUrl, sameTarget } from '../src/designer/designerUrl';
 import { designerUrl, SYN_BRANCH_ID, UNKNOWN_BRANCH_ID } from './fakeBaw';
 
 describe('parseDesignerUrl', () => {
@@ -66,5 +66,13 @@ describe('sameTarget', () => {
     expect(sameTarget(t(a), t(c))).toBe(false);
     expect(sameTarget(t(a), t(d))).toBe(false);
     expect(sameTarget(t(a), undefined)).toBe(false);
+  });
+});
+
+describe('parseDesignerUrl: a URL the browser hides', () => {
+  it('is "hidden" (no "tabs" permission), and the panel asks for a click on the toolbar button', () => {
+    expect(parseDesignerUrl({ hidden: true })).toEqual({ kind: 'other', reason: 'hidden' });
+    expect(otherTabMessage('hidden')).toBe(HIDDEN_TAB_MESSAGE);
+    expect(parseDesignerUrl(undefined)).toEqual({ kind: 'other', reason: 'no-tab' });
   });
 });

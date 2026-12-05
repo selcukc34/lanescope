@@ -19,8 +19,15 @@ export interface DesignerTarget {
 
 export type DesignerUrl =
   | { kind: 'designer'; target: DesignerTarget }
-  /** Not a web page (chrome://, a file, no tab), not Process Designer, or Designer without a branch. */
-  | { kind: 'other'; reason: 'no-tab' | 'not-web' | 'not-designer' | 'no-branch' };
+  /**
+   * Not a web page (chrome://, a file, no tab), not Process Designer,
+   * Designer without a branch, or a tab whose URL the browser does not show
+   * Lanescope (a site not allowed yet, before the toolbar button is clicked there).
+   */
+  | { kind: 'other'; reason: 'no-tab' | 'not-web' | 'not-designer' | 'no-branch' | 'hidden' };
+
+/** What the platform gives of the tab the panel works with: its URL, or that the browser hides it. */
+export type TabUrl = string | { hidden: true } | undefined;
 
 const DESIGNER_PATH = '/WebPD/jsp/bootstrap.jsp';
 /** A branch id as Process Designer writes it: "2063." and an id (a UUID on a server). */
@@ -28,7 +35,8 @@ const BRANCH_ID = /^2063\.[0-9A-Za-z-]{1,64}$/;
 /** Segments a context root may have. */
 const CONTEXT_ROOT = /^(\/[0-9A-Za-z._~-]+)*$/;
 
-export function parseDesignerUrl(url: string | undefined): DesignerUrl {
+export function parseDesignerUrl(url: TabUrl): DesignerUrl {
+  if (typeof url === 'object') return { kind: 'other', reason: 'hidden' };
   if (url === undefined || url === '') return { kind: 'other', reason: 'no-tab' };
   let parsed: URL;
   try {
@@ -52,7 +60,10 @@ export function sameTarget(a: DesignerTarget | undefined, b: DesignerTarget | un
 
 /** What the panel says when the tab is not a branch in Process Designer. */
 export function otherTabMessage(reason: Extract<DesignerUrl, { kind: 'other' }>['reason']): string {
-  return reason === 'no-branch'
-    ? 'This Process Designer page names no branch. Open a process app in Process Designer to use Lanescope.'
-    : 'Open a process app in Process Designer to use Lanescope.';
+  if (reason === 'no-branch') return 'This Process Designer page names no branch. Open a process app in Process Designer to use Lanescope.';
+  if (reason === 'hidden') return HIDDEN_TAB_MESSAGE;
+  return 'Open a process app in Process Designer to use Lanescope.';
 }
+
+/** A tab Lanescope may not see yet: the toolbar button shows it the tab (activeTab), without the "tabs" permission. */
+export const HIDDEN_TAB_MESSAGE = 'Lanescope cannot see this tab yet. If it is Process Designer, click the Lanescope button in the toolbar: Lanescope then reads which branch is open there.';

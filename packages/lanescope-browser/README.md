@@ -1,27 +1,48 @@
 # Lanescope for Chrome and Edge
 
-A side panel next to IBM Business Automation Workflow (BAW) Process Designer. It downloads the branch open in Process Designer with your own browser session and searches it in the browser. Read-only; the data stays in your browser.
+A side panel next to IBM Business Automation Workflow (BAW) Process Designer. It downloads the branch open in Process Designer with your own browser session, and searches and browses it in the browser as Lanescope for VS Code does: keyword search of the model, Raw XML search, Details with Callers, and the Explorer trees. It draws no diagrams. Read-only; the data stays in your browser.
 
-Private: not published to the Chrome Web Store or Edge Add-ons. Version 0.1.0 has one feature, **Raw XML search**; keyword search, Callers and the Explorer tree are planned. Not affiliated with IBM.
+Private: not published to the Chrome Web Store or Edge Add-ons. Not affiliated with IBM.
 
 ## What it does
 
-1. Open a process app in Process Designer, then open Lanescope from the toolbar: the side panel opens.
-2. The panel reads the tab's URL (`…/WebPD/jsp/bootstrap.jsp?containerRef=2063.…`): the branch open in Designer. A context root before `/WebPD` is fine.
+1. Open a process app in Process Designer, then click Lanescope in the toolbar: the side panel opens.
+2. The panel reads the tab's URL (`…/WebPD/jsp/bootstrap.jsp?containerRef=2063.…`): the branch open in Designer. A context root before `/WebPD` is fine. Lanescope has no `tabs` permission: the browser shows it a tab's URL only after you click its toolbar button on that tab, or for a BAW you allowed already (see Permissions).
 3. The first time for a BAW server, the panel asks to send requests to it: **Allow Lanescope on https://…**.
-4. It finds the process app of the branch (`GET /rest/bpm/wle/v1/processApps`) and downloads the branch tip (`GET /bpm/repo/projects/{app}/export?branch={branch}`), with progress and Cancel. If no single app holds the branch, nothing is downloaded. If the export's `package.xml` names another app or branch, it is dropped.
-5. A Web Worker reads the `.twx` (lanescope-core and twx-kit) and answers the searches.
-6. **Raw XML search** searches the text of every file of the export, packed toolkits included, as Lanescope for VS Code does: plain text, **Match case**, **Whole word**, XML entities decoded (`a < b` finds `a &lt; b`), at most 2000 matches. Results are grouped by file, named after the object the file holds (name and kind), the app's files first, then each toolkit's; file names are matched too. A result opens the file in a read-only XML view at that line, with the match marked.
-7. **Refresh** downloads the branch tip again (after you save in Designer). Nothing refreshes on its own.
+4. It asks BAW which project the branch belongs to (`GET /rest/bpm/wle/pd/v1/assets?containerRef={branch}`, the call Process Designer makes itself) and lists the branch's objects by kind while the export downloads. When that call does not answer as expected, it finds the process app with `GET /rest/bpm/wle/v1/processApps` instead. Then it downloads the branch tip (`GET /bpm/repo/projects/{app}/export?branch={branch}`), with progress and Cancel. If no single app holds the branch, nothing is downloaded. If the export's `package.xml` names another app or branch, it is dropped.
+5. A Web Worker reads the `.twx` once (lanescope-core and twx-kit): the text of every file for Raw XML search, and the model (processes, services, business objects), its call graph and its search index for the rest. The panel gets result rows, tree items and details only.
+6. **Refresh** downloads the branch tip again (after you save in Designer). Nothing refreshes on its own.
 
-**Open a .twx file…** reads an export from disk the same way (for working offline, and for the tests).
+**Open a .twx file…** reads an export from disk the same way (for working offline, and for the tests). An export without a process diagram has Raw XML search only.
+
+## Search
+
+One search box with a scope, as in Lanescope:
+
+- **Keyword** searches the model as Lanescope's keyword search does: names, documentation, script code, conditions, input and output mappings, task settings (assignment, due date, …), the names of called services, inside service flows and sub-processes. **Include toolkits** searches the processes and services of the packed toolkits too (their index is made on the first such search). Results are grouped by object (what calls it, a **Callers** list), then by element, each match with the text around it marked. Scripts are always searched: Lanescope's `lanescope.showScripts` setting has no counterpart here, as nothing leaves the browser.
+- **Raw XML** searches the text of every file of the export, packed toolkits included: plain text, **Match case**, **Whole word**, XML entities decoded (`a < b` finds `a &lt; b`), at most 2000 matches. Results are grouped by file, named after the object the file holds, the app's files first, then each toolkit's; file names are matched too. A result opens the file in a read-only XML view at that line, with the match marked.
+
+Arrow keys move between results; Enter opens one.
+
+## Details
+
+A keyword result, a caller or an Explorer item opens **Details**, read-only: what the item is and its name, where it is (the process or service, the sub-processes around it, the toolkit), its texts (script, mappings, conditions, settings) with the query marked, and **Callers**: the activities and steps that call its process or service, each opening Details of its own. **Show XML** opens the file of the object in the XML view, at the line of the element. **Back** (or Escape) returns to where you came from, through every step.
+
+## Explorer
+
+The trees of Lanescope's Explorer, from lanescope-core:
+
+- **Contents**: the export, its processes (with their activities, events and gateways; the inside of a sub-process below it), its services (with their steps), its business objects and **Toolkits** (each packed toolkit's processes and services, read when opened).
+- **Calls**: who calls whom, from the processes nothing calls down; **Called by** turns it around, from every process and service (and every toolkit object the app calls) up to its callers. Cycles and the depth limit are marked as in Lanescope.
+
+Items open when you open them. A click or Enter opens Details; arrow keys move (Right and Left open and close). Nothing in the Explorer goes to Process Designer.
 
 ## Rules it keeps
 
 - **No credentials.** It never asks for, stores or logs a password or token. Every request is `fetch(url, { credentials: "include" })`: your BAW sign-in in this browser. On 401 or 403 it says "Sign in to BAW in this browser, then press Refresh."
-- **Designer is not touched.** No content script, no `scripting` permission: it reads the tab's URL, never the page.
-- **Data stays in the browser.** Requests go to the BAW origin of the Designer tab only. No analytics, no telemetry, no remote code. The `.twx` and its text are kept in memory only; `chrome.storage` holds two settings (Match case, Whole word).
-- **Fewest permissions.** See below. No host permission at install; one origin at a time, when you click Allow.
+- **Designer is not touched.** No content script, no `scripting` permission: it reads the tab's URL, never the page, and never moves Designer to an item.
+- **Data stays in the browser.** Requests go to the BAW origin of the Designer tab only. No analytics, no telemetry, no remote code. The `.twx`, its text and its model are kept in memory only; `chrome.storage` holds four settings (the search scope, Include toolkits, Match case, Whole word).
+- **Fewest permissions.** See below. No `tabs` permission, no host permission at install; one origin at a time, when you click Allow.
 - **Untrusted text stays text.** Names, paths and XML from an export or a server are put on the page as text only (no `innerHTML`; ESLint enforces it). The extension pages run under `script-src 'self'; object-src 'none'`.
 
 ## Permissions
@@ -29,11 +50,17 @@ Private: not published to the Chrome Web Store or Edge Add-ons. Version 0.1.0 ha
 | Permission | Why |
 | --- | --- |
 | `sidePanel` | The panel next to Process Designer. |
-| `storage` | Two settings (Match case, Whole word). |
-| `tabs` | The URL of the active tab, to know whether it is Process Designer and which branch is open, and to follow tab changes. Without it the URL of a tab is visible only for origins already granted, so the panel could not know which origin to ask for. Chrome shows this as "Read your browsing history"; the panel reads the URL of the active tab only, keeps nothing and sends nothing. |
+| `storage` | Four settings (search scope, Include toolkits, Match case, Whole word). |
+| `activeTab` | A click on Lanescope's toolbar button shows it the URL of that tab (until the tab navigates), to know whether it is Process Designer and which branch is open. Chrome shows no warning for it. |
 | `optional_host_permissions: https://*/*` | Asked for one origin at a time (`https://your-baw-host/*`) when you click **Allow Lanescope on …**, so requests to that BAW carry your session. Only HTTPS. You can remove it in the extension's details. |
 
-There is no `host_permissions` entry, no `<all_urls>`, no content script, no `web_accessible_resources`.
+There is no `tabs` permission (Chrome shows it at install as "Read your browsing history"), no `host_permissions` entry, no `<all_urls>`, no content script, no `web_accessible_resources`.
+
+Without `tabs`, the browser shows Lanescope a tab's URL only for an origin you allowed, or for the tab you clicked its toolbar button on. So:
+
+- **First time on a BAW:** click Lanescope's toolbar button on the Process Designer tab. The panel opens, reads the branch from that tab, and asks **Allow Lanescope on https://…**.
+- **Afterwards:** for an allowed BAW the panel follows the tabs on its own (switching tabs, another branch).
+- On a tab it cannot see, the panel says so and asks for the click; it never guesses.
 
 ## Install (unpacked)
 
@@ -52,23 +79,23 @@ Then pin Lanescope in the toolbar. `npm run package` writes `local/output/lanesc
 ## Limits
 
 - It follows the **process app and branch** open in Designer, not the process or service open inside it: Designer's URL does not change when you open one. Searches cover the whole app.
-- Process apps only: a toolkit open in Designer is not found (`processApps` does not list toolkits).
-- A branch is found when it is the app's default branch or a snapshot names it.
+- No diagrams: Details lists what Lanescope's side panel shows; Show XML shows the file as written.
+- The app of a branch comes from `assets` (Process Designer's own call). It is not documented by IBM and was tried only on BAW 8.6.6 (with a script, not yet with a browser session); when it fails, `processApps` is used, which lists process apps only (not toolkits), and finds a branch when it is the app's default branch or a snapshot names it.
 - Each download is the whole branch tip with its packed toolkits (often 10–25 MB); there is no cache.
-- The worker holds the text of every file in memory: for a 14 MB export about 46 million characters, and more once searches have built their case-folded copies.
+- The worker holds the text of every file and the model in memory: for a 13–14 MB export about 46 million characters of text, measured at about 80 MB of worker heap after opening and 160–170 MB once Raw XML searches have built their case-folded copies (Chrome 158, headless).
 
 ## Development
 
 | Path | What |
 | --- | --- |
-| `src/platform/` | The only code that calls `chrome.*` (`chrome.ts`); `page.ts` for `panel.html` opened as a plain page |
+| `src/platform/` | The only code that calls `chrome.*` (`chrome.ts`); the toolbar button and its message (`actionClick.ts`, used by `src/background.ts`); `page.ts` for `panel.html` opened as a plain page |
 | `src/designer/` | Reads the Designer URL |
-| `src/baw/` | The REST calls, the process app of a branch, the error messages |
-| `src/panel/` | The panel: connection flow (`connection.ts`, no DOM), search view, XML view, DOM helpers |
-| `src/worker/` | The Web Worker: reads the `.twx`, runs the searches |
+| `src/baw/` | The REST calls, the app of a branch (`assets.ts`, `processApps.ts`), the error messages |
+| `src/panel/` | The panel: connection flow (`connection.ts`, no DOM), Search (`searchView.ts`, `keywordResults.ts`, `rawResults.ts`), Details, Explorer (`explorerView.ts`, keys in `treeKeys.ts`), the XML view, the way back (`navigator.ts`), the quick list, DOM helpers |
+| `src/worker/` | The Web Worker: `session.ts` answers each request; `corpus.ts` (Raw XML) and `model.ts` (model, index, call graph, trees, Details) |
 | `src/protocol.ts` | Panel ↔ worker messages, checked on both sides |
 | `static/` | `manifest.json` (its version comes from `package.json`), `panel.html`, `panel.css`, icons |
 
 - `node esbuild.mjs` builds `dist/` (`--production`: minified, no source maps; `--watch`).
-- Tests: `npm test` at the root. Unit tests run with a fake platform and a fake `fetch` (synthetic answers, `test/fakeBaw.ts`). `test/e2e/` loads the extension into headless Chrome with a fake BAW over HTTPS; it is skipped without Chrome (`LANESCOPE_CHROME` names another binary, e.g. Edge).
+- Tests: `npm test` at the root. Unit tests run with a fake platform and a fake `fetch` (synthetic answers, `test/fakeBaw.ts`); the worker's answers run on twx-kit's synthetic export (`test/session.test.ts`). `test/e2e/` loads the extension into headless Chrome with a fake BAW over HTTPS (assets, processApps, export) and goes through the flows: download, both searches, Details, Callers, Show XML, Back, the Explorer, Include toolkits, the processApps fallback, and the toolbar-button flow without `tabs`. It is skipped without Chrome (`LANESCOPE_CHROME` names another binary, e.g. Edge).
 - `npm run check:browser-safe` at the root bundles `src/` for the browser and fails on anything that needs Node.

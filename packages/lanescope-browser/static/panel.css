@@ -77,7 +77,7 @@ button {
 button.primary,
 button.secondary,
 .search-form button[type='submit'],
-.xml-bar button {
+.view-bar button {
   border-radius: 6px;
   padding: 3px 10px;
   border: 1px solid var(--border);
@@ -183,6 +183,15 @@ button:disabled {
 .search-row {
   display: flex;
   gap: 6px;
+}
+
+.scope {
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  padding: 2px 4px;
 }
 
 .query {
@@ -358,13 +367,13 @@ mark {
   flex: 1;
 }
 
-.xml-bar {
+.view-bar {
   display: flex;
   gap: 6px;
   align-items: center;
 }
 
-.xml-bar .spacer {
+.view-bar .spacer {
   flex: 1;
 }
 
@@ -441,4 +450,337 @@ mark {
   position: absolute;
   visibility: hidden;
   white-space: pre;
+}
+
+/* --- Tabs --- */
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+
+.tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 3px 10px;
+}
+
+.tab[aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+/* --- Icons (text only: no images, nothing loaded) --- */
+
+.icon {
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+  color: var(--muted);
+  flex: none;
+}
+
+.icon::before {
+  content: '·';
+}
+
+.icon[data-icon='file']::before { content: '▤'; }
+.icon[data-icon='group']::before { content: '☰'; }
+.icon[data-icon='process']::before { content: '◆'; }
+.icon[data-icon='service']::before { content: '●'; }
+.icon[data-icon='humanService']::before { content: '◉'; }
+.icon[data-icon='task']::before,
+.icon[data-icon='userTask']::before,
+.icon[data-icon='scriptTask']::before,
+.icon[data-icon='serviceTask']::before { content: '▭'; }
+.icon[data-icon='callActivity']::before { content: '⊞'; }
+.icon[data-icon='subProcess']::before { content: '⊟'; }
+.icon[data-icon='event']::before { content: '○'; }
+.icon[data-icon='gateway']::before { content: '◇'; }
+.icon[data-icon='businessObject']::before,
+.icon[data-icon='dataType']::before { content: '▦'; }
+.icon[data-icon='field']::before { content: '▪'; }
+.icon[data-icon='flow']::before { content: '→'; }
+.icon[data-icon='notCalled']::before { content: '∅'; }
+.icon[data-icon='toolkit']::before { content: '⧉'; }
+.icon[data-icon='notFound']::before { content: '?'; }
+.icon[data-icon='cycle']::before { content: '↻'; }
+.icon[data-icon='more']::before { content: '…'; }
+
+.toolkit-badge {
+  font-weight: normal;
+  font-size: 11px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-left: 4px;
+  flex: none;
+}
+
+/* --- Keyword results --- */
+
+.group-body > .rows {
+  padding-left: 0.6em;
+}
+
+.element {
+  margin: 2px 0 4px;
+}
+
+.element-head {
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.element-name {
+  font-weight: 600;
+}
+
+.element-kind {
+  font-size: 11px;
+}
+
+.hits {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 1.4em;
+}
+
+.pill {
+  flex: none;
+  font-family: system-ui, sans-serif;
+  font-size: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 5px;
+  color: var(--muted);
+  align-self: center;
+}
+
+.pill[data-category='script'],
+.pill[data-category='condition'],
+.pill[data-category='mapping'] {
+  border-style: dashed;
+}
+
+.pill[data-category='name'] {
+  font-weight: 600;
+}
+
+button.link {
+  border: 0;
+  background: transparent;
+  padding: 1px 2px;
+  color: var(--accent);
+  text-align: left;
+}
+
+.callers-box {
+  margin: 2px 0 4px 0.6em;
+}
+
+.callers {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 1em;
+}
+
+.caller-row {
+  font-family: inherit;
+}
+
+/* --- Details --- */
+
+.details-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.details-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 0 12px;
+  outline: none;
+}
+
+.details-kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.details-name {
+  font-size: 15px;
+  margin: 2px 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.details-where,
+.details-toolkit,
+.details-called-by {
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.field .pill {
+  display: inline-block;
+  margin-bottom: 2px;
+}
+
+.field-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.field-text.code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+
+/* --- Explorer --- */
+
+.explorer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.segmented {
+  display: flex;
+  gap: 0;
+  margin-bottom: 6px;
+}
+
+.segment {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 2px 10px;
+}
+
+.segment:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.segment:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.segment + .segment {
+  border-left: 0;
+}
+
+.segment[aria-checked='true'] {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+
+.tree-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 12px;
+}
+
+.tree,
+.tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree [role='treeitem'] {
+  outline: none;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.tree-row.has-details {
+  cursor: pointer;
+}
+
+.tree-row:hover {
+  background: var(--hover);
+}
+
+[role='treeitem']:focus-visible > .tree-row {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+[role='treeitem'][aria-selected='true'] > .tree-row {
+  background: var(--target-bg);
+}
+
+.tree-row .twisty::before {
+  content: '';
+}
+
+[role='treeitem'][aria-expanded='false'] > .tree-row .twisty::before {
+  content: '▸';
+}
+
+[role='treeitem'][aria-expanded='true'] > .tree-row .twisty::before {
+  content: '▾';
+}
+
+.tree-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-description {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-empty {
+  padding-left: 3em;
+  font-size: 12px;
+}
+
+/* --- Quick list (while the export downloads) --- */
+
+.quick-list {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+
+.quick-names {
+  margin: 2px 0 4px;
+  padding-left: 1.6em;
+  font-size: 12px;
 }

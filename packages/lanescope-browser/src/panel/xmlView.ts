@@ -4,7 +4,7 @@
 // as text nodes; nothing is parsed or run.
 
 import { lineStartsOf, type RawFileInfo } from 'lanescope-core/raw-search';
-import { fileSubtitle, fileTitle } from '../format';
+import { rawFileInfoText, rawFileTitle } from 'lanescope-core/search-text';
 import { h, replace } from './dom';
 import { LINE_HEIGHT, lineText, MAX_SHOWN_LINE, scrollTopFor, shownLine, visibleRange } from './xmlLines';
 
@@ -33,7 +33,7 @@ export class XmlView {
   private drawn = { first: -1, last: -1 };
 
   constructor(onBack: () => void) {
-    const back = h('button', { type: 'button', class: 'back' }, '← Back to results');
+    const back = h('button', { type: 'button', class: 'back' }, '← Back');
     back.addEventListener('click', onBack);
     this.copyPath.addEventListener('click', () => void this.copy(this.copyPath, this.target?.info.path ?? ''));
     this.copyLine.addEventListener('click', () => {
@@ -45,7 +45,7 @@ export class XmlView {
     this.element = h(
       'section',
       { class: 'xml-view', hidden: true, 'aria-label': 'XML view' },
-      h('div', { class: 'xml-bar' }, back, h('span', { class: 'spacer' }), this.copyPath, this.copyLine),
+      h('div', { class: 'xml-bar view-bar' }, back, h('span', { class: 'spacer' }), this.copyPath, this.copyLine),
       h('div', { class: 'xml-head' }, this.title, this.subtitle, this.lineInfo),
       this.scroller,
     );
@@ -60,8 +60,8 @@ export class XmlView {
   show(target: XmlTarget): void {
     this.target = target;
     this.starts = lineStartsOf(target.text);
-    replace(this.title, fileTitle(target.info));
-    replace(this.subtitle, fileSubtitle(target.info));
+    replace(this.title, rawFileTitle(target.info));
+    replace(this.subtitle, rawFileInfoText(target.info, false));
     replace(this.lineInfo, target.line > 0 ? `Line ${target.line} of ${this.starts.length}` : `${this.starts.length} lines`);
     this.copyLine.hidden = target.line <= 0;
     const digits = String(this.starts.length).length;

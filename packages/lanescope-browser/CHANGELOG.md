@@ -8,3 +8,13 @@
 - Messages for a missing session (401 / 403), 404, 406, server and network errors, with the technical part under Details.
 - **Open a .twx file…** reads an export from disk the same way.
 - **Raw XML search** over every file of the export, packed toolkits included (Match case, Whole word, XML entities decoded, at most 2000 matches), grouped by file and named after the objects; a result opens a read-only XML view at its line.
+- **Keyword search** of the model, as in Lanescope (names, documentation, scripts, conditions, mappings, task settings, called services, inside service flows and sub-processes), with **Include toolkits**; one search box with a Keyword | Raw XML scope. Scripts are always searched.
+- **Details** of an item (no diagram): kind, name, where it is, its texts with the query marked, **Callers**, and **Show XML** (the object's file at the element's line); **Back** returns step by step.
+- **Explorer**: Contents and Calls / Called by from lanescope-core, opened on demand, with keyboard navigation and tree roles.
+- The worker reads the `.twx` once into the Raw XML text and the model (call graph, search index; the toolkits' index on first use).
+- The app of the branch comes from BAW's `assets` call (`processApps` when it does not answer), and the branch's objects are listed while the export downloads.
+
+### Changed
+
+- No `tabs` permission: the `activeTab` permission and the toolbar button show Lanescope the Designer tab's URL; Chrome no longer warns "Read your browsing history" at install.
+- The worker keeps no entity-decoded copy of each file between Raw XML searches (less memory; the text is decoded again when needed).

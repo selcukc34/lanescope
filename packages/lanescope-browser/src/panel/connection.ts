@@ -3,7 +3,9 @@
 //
 //   1. The active tab: Process Designer with a branch, or something else.
 //   2. Permission for that BAW origin (asked for on a click only).
-//   3. GET processApps: the one app that holds the branch (else stop).
+//   3. GET assets?containerRef=: the branch's project and its objects (shown
+//      as a quick list while the export downloads). When it does not answer
+//      as expected, GET processApps: the one app that holds the branch (else stop).
 //   4. GET export?branch=: the branch tip, with progress; Cancel aborts it.
 //   5. The worker reads it; package.xml must name the same app and branch.
 //
@@ -14,7 +16,8 @@
 // is there. Data opened from a file stays until the user loads from Process
 // Designer. Nothing refreshes on its own: Refresh downloads the branch tip again.
 
-import { BawError, downloadExport, getProcessApps, type FetchLike } from '../baw/client';
+import { parseAssets, type AssetGroup } from '../baw/assets';
+import { BawError, downloadExport, getAssets, getProcessApps, type FetchLike } from '../baw/client';
 import { errorMessage } from '../baw/messages';
 import { findBranch, parseProcessApps, ProcessAppsShapeError, type BawApp } from '../baw/processApps';
 import { otherTabMessage, parseDesignerUrl, sameTarget, type DesignerTarget } from '../designer/designerUrl';
@@ -45,21 +48,34 @@ export type Source =
       bytes: number;
       downloadMs: number;
       summary: LoadSummary;
+      /** How the app of the branch was found. */
+      resolvedBy: 'assets' | 'processApps';
     }
   | { kind: 'file'; name: string; at: Date; bytes: number; summary: LoadSummary };
+
+/** The branch's objects by kind (from assets), shown while its export downloads. */
+export interface QuickList {
+  app: string;
+  groups: AssetGroup[];
+  count: number;
+}
 
 export interface ConnectionState {
   tab: TabState;
   activity: Activity;
   /** What is loaded and searchable. */
   source?: Source;
+  /** The objects of the branch being downloaded, when assets listed them. */
+  quickList?: QuickList;
 }
+
+type Resolved = { app: BawApp; branchName?: string; isDefault: boolean; by: 'assets' | 'processApps'; quickList?: QuickList };
 
 export interface ConnectionDeps {
   platform: Platform;
   fetch: FetchLike;
-  /** Hands the bytes to the worker (which then holds them, replacing what it held). */
-  process(bytes: Uint8Array): Promise<LoadSummary>;
+  /** Hands the bytes to the worker (which then holds them, replacing what it held); `name` labels the file. */
+  process(bytes: Uint8Array, name: string): Promise<LoadSummary>;
   /** Largest export or file read. */
   maxBytes: number;
   now?: () => Date;
@@ -158,7 +174,7 @@ export class Connection {
     // Read before the worker takes the bytes (they are transferred, not copied).
     const size = bytes.length;
     try {
-      const summary = await this.deps.process(bytes);
+      const summary = await this.deps.process(bytes, name);
       if (gen !== this.generation) return;
       this.set({ activity: { kind: 'idle' }, source: { kind: 'file', name, at: this.now(), bytes: size, summary } });
     } catch (err) {
@@ -186,21 +202,14 @@ export class Connection {
     /** The worker was handed the bytes: what it held before is gone. */
     let replaced = false;
     try {
-      let apps: BawApp[];
-      try {
-        apps = parseProcessApps(await getProcessApps(this.deps.fetch, target.base, abort.signal));
-      } catch (err) {
-        if (err instanceof ProcessAppsShapeError) throw new BawError('bad-response', err.message, { request: 'GET /rest/bpm/wle/v1/processApps', body: err.message });
-        throw err;
-      }
+      const match = await this.resolve(target, abort.signal);
       if (!current()) return;
-      const match = findBranch(apps, target.containerRef);
       if (match.kind !== 'found') {
         this.set({ activity: { kind: 'error', message: match.kind === 'not-found' ? NOT_FOUND_MESSAGE : AMBIGUOUS_MESSAGE } });
         return;
       }
       const { app } = match;
-      this.set({ activity: { kind: 'downloading', target, app, received: 0 } });
+      this.set({ activity: { kind: 'downloading', target, app, received: 0 }, ...(match.quickList ? { quickList: match.quickList } : {}) });
       const download = await downloadExport(this.deps.fetch, target.base, app.id, target.containerRef, {
         signal: abort.signal,
         maxBytes: this.deps.maxBytes,
@@ -214,7 +223,7 @@ export class Connection {
       replaced = true;
       // Read before the worker takes the bytes (they are transferred, not copied).
       const size = download.bytes.length;
-      const summary = await this.deps.process(download.bytes);
+      const summary = await this.deps.process(download.bytes, app.name);
       if (!current()) return;
       const id = summary.identity;
       if ((id.branchId !== undefined && id.branchId !== target.containerRef) || (id.projectId !== undefined && id.projectId !== app.id)) {
@@ -234,7 +243,9 @@ export class Connection {
           bytes: size,
           downloadMs: download.ms,
           summary,
+          resolvedBy: match.by,
         },
+        quickList: undefined,
       });
     } catch (err) {
       if (!current()) return;
@@ -246,12 +257,46 @@ export class Connection {
       this.set({ activity: { kind: 'error', message, ...(details ? { details } : {}) } });
     } finally {
       if (this.abort === abort) this.abort = undefined;
+      if (current() && this.state.quickList) this.set({ quickList: undefined });
     }
+  }
+
+  /**
+   * The app of the branch: from assets (Process Designer's own call, which
+   * names the branch's project), else from processApps. Assets failing in
+   * any way but a cancel falls back to processApps; a session error then
+   * comes from processApps.
+   */
+  private async resolve(target: DesignerTarget, signal: AbortSignal): Promise<({ kind: 'found' } & Resolved) | { kind: 'not-found' } | { kind: 'ambiguous' }> {
+    try {
+      const assets = parseAssets(await getAssets(this.deps.fetch, target.base, target.containerRef, signal), target.containerRef);
+      return {
+        kind: 'found',
+        app: assets.app,
+        ...(assets.branchName ? { branchName: assets.branchName } : {}),
+        isDefault: false,
+        by: 'assets',
+        quickList: { app: assets.app.name, groups: assets.groups, count: assets.count },
+      };
+    } catch (err) {
+      if (signal.aborted || (err instanceof BawError && err.kind === 'aborted')) throw err;
+    }
+    let apps: BawApp[];
+    try {
+      apps = parseProcessApps(await getProcessApps(this.deps.fetch, target.base, signal));
+    } catch (err) {
+      if (err instanceof ProcessAppsShapeError) throw new BawError('bad-response', err.message, { request: 'GET /rest/bpm/wle/v1/processApps', body: err.message });
+      throw err;
+    }
+    const match = findBranch(apps, target.containerRef);
+    if (match.kind !== 'found') return { kind: match.kind };
+    return { kind: 'found', app: match.app, ...(match.branchName ? { branchName: match.branchName } : {}), isDefault: match.isDefault, by: 'processApps' };
   }
 
   private set(patch: Partial<ConnectionState>): void {
     const next = { ...this.state, ...patch };
     if ('source' in patch && patch.source === undefined) delete next.source;
+    if ('quickList' in patch && patch.quickList === undefined) delete next.quickList;
     this.state = next;
     for (const l of this.listeners) l(this.state);
   }

@@ -56,3 +56,40 @@ export function processAppsResponse(): unknown {
 export function designerUrl(base: string, branchId: string): string {
   return `${base}/WebPD/jsp/bootstrap.jsp?containerRef=${encodeURIComponent(branchId)}&locale=en&WorkflowCenter=${encodeURIComponent('/WorkflowCenter/#/')}`;
 }
+
+/**
+ * An assets answer (GET /rest/bpm/wle/pd/v1/assets?containerRef=) for a
+ * branch of the synthetic apps, in the shape BAW 8.6.6 writes (a few kinds,
+ * empty ones too, and fields Lanescope ignores); undefined for a branch no
+ * app holds (the fake servers answer 404 then).
+ */
+export function assetsResponse(branchId: string): unknown {
+  const app =
+    branchId === SYN_BRANCH_ID || branchId === SYN_FEATURE_BRANCH_ID
+      ? { projectId: SYN_APP_ID, projectName: 'Synthetic App', projectShortName: 'SYN', branchName: branchId === SYN_BRANCH_ID ? 'Main' : 'Feature' }
+      : branchId === OTHER_BRANCH_ID
+        ? { projectId: OTHER_APP_ID, projectName: 'Other App', projectShortName: 'OTH', branchName: 'Main' }
+        : undefined;
+  if (!app) return undefined;
+  const item = (poType: string, poId: string, name: string) => ({ poId, poVersionId: `${poId}.v`, name, poType, poSubType: [], modifiedOn: '2026-01-01T00:00:00Z', modifiedBy: 'tester', isShadow: false, isGhost: false, tags: [] });
+  return {
+    status: '200',
+    data: {
+      ...app,
+      branchId,
+      projectType: 'PA',
+      isTip: true,
+      tipRef: '2064.00000000-0000-4000-8000-00000000d001',
+      snapshotSeqNum: 3,
+      permission: 'WRITE',
+      BPD: { displayName: 'Processes', poType: '25', poSubType: [], items: [item('25', '25.00000000-0000-4000-8000-000000000001', 'Synthetic Order')] },
+      SERVICEFLOW: {
+        displayName: 'Service Flows',
+        poType: '1',
+        poSubType: ['12'],
+        items: [item('1', '1.00000000-0000-4000-8000-000000000002', 'Price Order'), item('1', '1.00000000-0000-4000-8000-000000000003', 'Apply Discount'), item('1', '1.00000000-0000-4000-8000-000000000010', 'Notify Customer')],
+      },
+      UCA: { displayName: 'Undercover Agents', poType: '4', poSubType: [], items: [] },
+    },
+  };
+}

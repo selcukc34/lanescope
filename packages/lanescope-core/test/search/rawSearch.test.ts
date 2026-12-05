@@ -160,6 +160,17 @@ describe('searchRaw: XML entities', () => {
     const hit = searchRaw(corpus({ 'a.xml': text }), 'Ab & c', ANY).files[0].lines[0];
     expect(text.slice(hit.column, hit.column + hit.length)).toBe('Ab &amp; c');
   });
+
+  it('finds the same without keeping the decoded text (cacheDecodedText: false)', () => {
+    const files = { 'a.xml': '<c>tw.local.weight &lt;= 10 &amp;&amp; Order</c>\n<d attr="say &quot;hi&quot;"/>', 'b.xml': 'plain order\nORDER' };
+    const entries = Object.entries(files).map(([path, text]) => ({ path, text }));
+    const kept = new RawCorpus(entries);
+    const lean = new RawCorpus(entries, undefined, undefined, { cacheDecodedText: false });
+    for (const [query, options] of [['weight <= 10', ANY], ['"hi"', ANY], ['Order', { matchCase: true, wholeWord: false }], ['order', { matchCase: false, wholeWord: true }], ['&amp;', ANY]] as const) {
+      // Twice: the second search runs on what the first one kept.
+      for (let i = 0; i < 2; i++) expect(searchRaw(lean, query, options)).toEqual(searchRaw(kept, query, options));
+    }
+  });
 });
 
 describe('searchRaw: finding where a variable is used', () => {
