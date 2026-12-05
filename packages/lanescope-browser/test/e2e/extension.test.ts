@@ -102,9 +102,15 @@ describe.skipIf(!CHROME || !HAS_OPENSSL)('lanescope-browser in headless Chrome',
   }, 90_000);
 
   afterAll(async () => {
-    await browser?.close();
+    // Chrome writes to its profile until its process has ended: wait for that, then remove the folder.
+    const exited = (await browser?.close()) ?? true;
     await baw?.close();
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (err) {
+      // A temporary folder left behind does not fail the test.
+      console.warn(`lanescope-browser e2e: could not remove ${dir}${exited ? '' : ' (Chrome had not exited)'}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   });
 
   it('downloads the branch open in Process Designer with the session cookie only', async () => {
@@ -210,37 +216,48 @@ describe.skipIf(!CHROME || !HAS_OPENSSL)('lanescope-browser in headless Chrome',
 
   it('browses the Explorer: Contents, Calls and Called by, by mouse and keys, without a request', async () => {
     const before = baw.requests.length;
+    // Every step waits for the state it needs (the tree loads its items in the worker, one level at a time).
+    const labelsJs = "[...document.querySelectorAll('.tree [role=treeitem]')].filter((e) => e.offsetParent !== null).map((e) => e.querySelector(':scope > .tree-row .tree-label').textContent + (e.querySelector(':scope > .tree-row .tree-description')?.textContent ? ' ' + e.querySelector(':scope > .tree-row .tree-description').textContent : ''))";
+    const labels = () => panel.eval<string[]>(labelsJs);
+    /** The visible items, once they are `expected` (they arrive item by item). */
+    const waitLabels = (expected: (labels: string[]) => boolean, what: string) =>
+      panel.waitFor<string[]>(`(() => { const l = ${labelsJs}; return (${expected.toString()})(l) ? l : null; })()`, what);
+    const item = (tree: string, label: string) => `[...document.querySelectorAll(${JSON.stringify(`.tree[aria-label="${tree}"] [role=treeitem]`)})].find((e) => e.querySelector(':scope > .tree-row .tree-label').textContent === ${JSON.stringify(label)})`;
+    /** An item that is open, and whose children are in the tree. */
+    const opened = (tree: string, label: string) => `(() => { const li = ${item(tree, label)}; return !!li && li.getAttribute('aria-expanded') === 'true' && !li.hasAttribute('aria-busy') && li.querySelectorAll(':scope > [role=group] > [role=treeitem]').length > 0; })()`;
+    const focused = (tree: string, label: string) => `document.activeElement === ${item(tree, label)}`;
+
     await panel.click('.tabs button', 'Explorer');
-    await panel.waitFor("[...document.querySelectorAll('.tree-label')].some((e) => e.textContent === 'Synthetic Order')", 'Contents');
-    const labels = () => panel.eval<string[]>("[...document.querySelectorAll('.tree [role=treeitem]')].filter((e) => e.offsetParent !== null).map((e) => e.querySelector(':scope > .tree-row .tree-label').textContent + (e.querySelector(':scope > .tree-row .tree-description')?.textContent ? ' ' + e.querySelector(':scope > .tree-row .tree-description').textContent : ''))");
-    expect((await labels()).slice(0, 5)).toEqual(['Synthetic App', 'Processes 1', 'Synthetic Order', 'Services 3', 'Toolkits 2']);
+    // Contents: the root and the Processes group open by themselves.
+    await panel.waitFor(opened('Contents', 'Processes'), 'Contents with its processes');
+    expect((await waitLabels((l) => l.length >= 5, 'the first items')).slice(0, 5)).toEqual(['Synthetic App', 'Processes 1', 'Synthetic Order', 'Services 3', 'Toolkits 2']);
     expect(await panel.eval<string>("document.querySelector('.tree').getAttribute('role')")).toBe('tree');
-    // Keys: to "Synthetic Order", Right opens it.
-    await panel.eval("(() => { const li = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.querySelector('.tree-label').textContent === 'Synthetic Order'); li.focus(); return true; })()");
+    // Keys: on "Synthetic Order", Right opens it; Down twice to "Review Order".
+    await panel.eval(`(${item('Contents', 'Synthetic Order')}).focus(), true`);
+    await panel.waitFor(focused('Contents', 'Synthetic Order'), 'the focus on Synthetic Order');
     await panel.press('ArrowRight');
-    await panel.waitFor("[...document.querySelectorAll('.tree-label')].some((e) => e.textContent === 'Review Order')", 'the activities');
+    await panel.waitFor(opened('Contents', 'Synthetic Order'), 'its activities');
     await panel.press('ArrowDown');
+    await panel.waitFor(focused('Contents', 'Start'), 'the focus on Start');
     await panel.press('ArrowDown');
-    await panel.waitFor("document.activeElement.querySelector?.('.tree-label')?.textContent === 'Review Order'", 'the focus on Review Order');
+    await panel.waitFor(focused('Contents', 'Review Order'), 'the focus on Review Order');
     await panel.press('Enter');
     await panel.waitFor("document.querySelector('.details-name')?.textContent === 'Review Order' && " + visible('.details-view'), 'Details from the tree');
     await panel.press('Escape');
-    await panel.waitFor(visible('.tree') + " && document.activeElement.getAttribute('role') === 'treeitem'", 'the tree, focus on the item');
-    expect(await panel.eval<string>("document.activeElement.querySelector('.tree-label').textContent")).toBe('Review Order');
-    // Calls: from the process down.
+    await panel.waitFor(visible('.tree') + ' && ' + focused('Contents', 'Review Order'), 'the tree, focus back on the item');
+    // Calls: from the process down. The tree takes the focus once its roots are there.
     await panel.click('.segmented button', 'Calls');
-    // The tree takes the focus once its roots are there.
-    await panel.waitFor("document.activeElement?.closest('.tree[aria-label=Calls]') && document.activeElement.getAttribute('role') === 'treeitem'", 'Calls, focused');
-    expect((await labels())).toEqual(['Synthetic Order', 'Not called 1']);
+    await panel.waitFor(focused('Calls', 'Synthetic Order'), 'Calls, focus on its first root');
+    expect(await labels()).toEqual(['Synthetic Order', 'Not called 1']);
     await panel.press('ArrowRight');
-    await panel.waitFor("[...document.querySelectorAll('.tree[aria-label=Calls] .tree-label')].some((e) => e.textContent === 'Price Order')", 'what the process calls');
+    await panel.waitFor(opened('Calls', 'Synthetic Order'), 'what the process calls');
     expect(await labels()).toContain('Price Order via Review Order');
     // Called by: a toolkit object the app calls, and who calls it.
     await panel.click('.segmented button', 'Called by');
-    await panel.waitFor("document.querySelectorAll('.tree[aria-label=\"Called by\"] [role=treeitem]').length > 0", 'Called by');
+    await panel.waitFor(focused('Called by', 'Synthetic Order'), 'Called by, focus on its first root');
     expect(await labels()).toContain('Send Notice (toolkit SYNKIT)');
-    await panel.eval("(() => { const li = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.querySelector('.tree-label').textContent === 'Send Notice'); li.querySelector('.twisty').click(); return true; })()");
-    await panel.waitFor("[...document.querySelectorAll('.tree[aria-label=\"Called by\"] .tree-label')].some((e) => e.textContent === 'Notify Customer')", 'its callers');
+    await panel.eval(`(${item('Called by', 'Send Notice')}).querySelector('.twisty').click(), true`);
+    await panel.waitFor(opened('Called by', 'Send Notice'), 'its callers');
     expect(await labels()).toContain('Notify Customer via Send');
     // Nothing of it went to BAW (or to Designer).
     expect(baw.requests.slice(before)).toEqual([]);
