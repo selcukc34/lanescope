@@ -39,13 +39,17 @@ const NODE_GLOBALS = ['Buffer', 'process', 'global', 'require', '__dirname', '__
  * browser code that only tests for the global or brings its own polyfill:
  * jszip resolves to its browser build (dist/jszip.min.js: `typeof Buffer`
  * support checks, a setImmediate polyfill on the global object), and
- * fast-xml-parser tests `typeof Buffer !== "undefined"` before using it.
- * The smoke test (packages/lanescope-core/test/browser) runs the bundle
- * without these globals.
+ * fast-xml-parser tests `typeof Buffer !== "undefined"` before using it, and
+ * elkjs's browserify build (elk.bundled.js, lanescope-core/diagram-elk)
+ * names `global` only in `typeof global` tests and `require` only as
+ * browserify's own module function. The smoke test
+ * (packages/lanescope-core/test/browser) runs the bundle without these
+ * globals.
  */
 export const THIRD_PARTY_NODE_GLOBALS = {
   jszip: ['Buffer', 'process', 'global', 'require', 'setImmediate'],
   'fast-xml-parser': ['Buffer'],
+  elkjs: ['global', 'require'],
 };
 
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('_')));

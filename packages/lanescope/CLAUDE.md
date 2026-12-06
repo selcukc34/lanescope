@@ -16,9 +16,9 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 
 | Path | Responsibility |
 | --- | --- |
-| `lanescope-core` (package) | The Node-free logic, shared with the planned browser extension: the shared model, the TWX conversion (twx-kit's raw model into the model), keyword search, Raw XML search over bytes (`lanescope-core/raw-text`, `lanescope-core/raw-search`), the call graph and the Explorer tree data. See [../lanescope-core/README.md](../lanescope-core/README.md) |
+| `lanescope-core` (package) | The Node-free logic, shared with the browser extension and the twx-diff report: the shared model, the TWX conversion (twx-kit's raw model into the model), the diagram XML and its layout (`lanescope-core/diagram`: toDiagramXml, layout, orthogonal router, flow label placement), keyword search, Raw XML search over bytes (`lanescope-core/raw-text`, `lanescope-core/raw-search`), the call graph and the Explorer tree data. See [../lanescope-core/README.md](../lanescope-core/README.md) |
 | `src/input/` | Bob file and zip readers (zip reading and the DOCTYPE guard are in twx-kit), the texts of the opened file read from disk for the Raw XML search (`rawFile.ts`) |
-| `src/bpmn/` | BPMN reading and layout |
+| `src/bpmn/` | Bob BPMN reading (`bpmnReader.ts`), ELK in a worker thread (`elkRunner.ts`), and `diagram.ts`: `lanescope-core/diagram` with that worker as its ELK runner (what Lanescope lays out and draws through) |
 | `src/xsd/` | XSD handling |
 | `src/twx/` | Reads a `.twx` from disk (`twxFile.ts`: twx-kit opens it, `lanescope-core/twx` converts it) |
 | `src/validate/` | Validation |

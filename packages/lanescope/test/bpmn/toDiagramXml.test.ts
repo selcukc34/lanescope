@@ -13,8 +13,8 @@ import {
   TASK_SIZE,
   isGeneratedFlowLabel,
   layoutProcess,
-} from '../../src/bpmn/layout';
-import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
+} from '../../src/bpmn/diagram';
+import { toDiagramXml } from '../../src/bpmn/diagram';
 import type { Bounds, FlowNode, Process } from 'lanescope-core/model';
 
 const FIXTURE = BOB_ZIP;

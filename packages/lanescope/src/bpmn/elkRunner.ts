@@ -14,20 +14,9 @@ import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { ElkNode } from 'elkjs/lib/elk-api';
+import { ELK_TIMEOUT_MS, ElkLayoutError } from 'lanescope-core/diagram';
 
-/** Longest one ELK pass may take; a 5,000-node diagram takes a few seconds. */
-export const ELK_TIMEOUT_MS = 20_000;
-
-/** Why a layout did not finish. */
-export class ElkLayoutError extends Error {
-  constructor(
-    message: string,
-    readonly reason: 'timeout' | 'stack' | 'failed',
-  ) {
-    super(message);
-    this.name = 'ElkLayoutError';
-  }
-}
+export { ELK_TIMEOUT_MS, ElkLayoutError };
 
 // Plain CommonJS run by the worker (eval), so it needs no build step of its own.
 const WORKER_SOURCE = `

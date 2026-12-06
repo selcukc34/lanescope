@@ -12,7 +12,7 @@ import {
   layoutProcess,
   POOL_HEADER,
   type ProcessLayout,
-} from '../../src/bpmn/layout';
+} from '../../src/bpmn/diagram';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import type { Bounds, Process, ProcessPackage } from 'lanescope-core/model';
 import { readTwxPackage } from '../../src/twx/twxFile';

@@ -4,8 +4,8 @@
 // target.
 
 import { describe, expect, it } from 'vitest';
-import { layoutProcess } from '../../src/bpmn/layout';
-import { freePort, routeBetweenPorts, segmentCrosses } from '../../src/bpmn/orthogonalRouter';
+import { layoutProcess } from '../../src/bpmn/diagram';
+import { freePort, routeBetweenPorts, segmentCrosses } from 'lanescope-core/diagram';
 import type { Bounds, PortLocation, Process } from 'lanescope-core/model';
 import { portLocation } from 'lanescope-core/twx/bpdReader';
 import { readTwxPackage } from '../../src/twx/twxFile';

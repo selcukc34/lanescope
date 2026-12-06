@@ -2,7 +2,7 @@
   "name": "lanescope-core",
   "version": "0.0.0",
   "private": true,
-  "description": "The Node-free logic of Lanescope (model, TWX conversion, search, call graph, Explorer tree data), shared by the VS Code extension and the browser extension. Not published.",
+  "description": "The Node-free logic of Lanescope (model, TWX conversion, diagram XML and layout, search, call graph, Explorer tree data), shared by the VS Code extension and the browser extension. Not published.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -30,13 +30,17 @@
     "./twx/*": "./src/twx/*.ts",
     "./tree-data": "./src/views/treeData.ts",
     "./search-text": "./src/views/searchText.ts",
-    "./navigation": "./src/views/navigation.ts"
+    "./navigation": "./src/views/navigation.ts",
+    "./diagram": "./src/diagram/index.ts",
+    "./diagram-elk": "./src/diagram/elkInThread.ts"
   },
   "scripts": {
     "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.src.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "bpmn-moddle": "^10.3.1",
+    "elkjs": "^0.12.2",
     "twx-kit": "0.0.0"
   }
 }

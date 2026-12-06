@@ -90,7 +90,7 @@
 
 import * as path from 'node:path';
 import { diffProcess, matchProcess } from '../diff/diff';
-import { toDiagramXml } from '../bpmn/toDiagramXml';
+import { toDiagramXml } from '../bpmn/diagram';
 import { BPMN_EXPORT_COMMENT } from './exportFiles';
 import type { DiffMark } from '../diff/diff';
 import type { Process, ProcessPackage } from 'lanescope-core/model';

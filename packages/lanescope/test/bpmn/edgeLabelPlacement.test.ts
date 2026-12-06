@@ -1,13 +1,13 @@
-// Flow label placement (src/bpmn/edgeLabelPlacement): clear spots on the
+// Flow label placement (lanescope-core/diagram, edgeLabelPlacement): clear spots on the
 // longest segment, the least-hit spot when none is clear, and determinism;
-// the overlap count (src/bpmn/labelOverlaps); and the layout of a short flow
+// the overlap count (lanescope-core/diagram, labelOverlaps); and the layout of a short flow
 // between two activities, where the label used to cover the next activity's name.
 
 import { describe, expect, it } from 'vitest';
-import { labelCandidates, labelScore, placeFlowLabel, type LabelObstacles } from '../../src/bpmn/edgeLabelPlacement';
-import { boundsOverlap, countLabelOverlaps } from '../../src/bpmn/labelOverlaps';
-import { layoutProcess, type Point } from '../../src/bpmn/layout';
-import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
+import { labelCandidates, labelScore, placeFlowLabel, type LabelObstacles } from 'lanescope-core/diagram';
+import { boundsOverlap, countLabelOverlaps } from 'lanescope-core/diagram';
+import { layoutProcess, type Point } from '../../src/bpmn/diagram';
+import { toDiagramXml } from '../../src/bpmn/diagram';
 import type { Bounds, Flow, FlowNode, Process } from 'lanescope-core/model';
 import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx, type LocalTwx } from '../localFixtures';

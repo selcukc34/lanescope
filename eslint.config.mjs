@@ -62,10 +62,11 @@ export default tseslint.config(
     },
   },
   {
-    // lanescope-core runs in a browser too (the planned browser extension): no vscode, no Node API
-    // (builtins, node:*, Buffer, process), no Lanescope or diagram code, and twx-kit only through
-    // its Node-free entry twx-kit/core. Its tests run in Node and may read files.
-    // scripts/check-browser-safe.mjs checks the bundle as well.
+    // lanescope-core runs in a browser too (lanescope-browser, the twx-diff report): no vscode, no
+    // Node API (builtins, node:*, Buffer, process), no Lanescope or viewer code, and twx-kit only
+    // through its Node-free entry twx-kit/core. The diagram XML and layout (src/diagram) use
+    // bpmn-moddle and elkjs; drawing (bpmn-js) stays with the UIs. Its tests run in Node and may
+    // read files. scripts/check-browser-safe.mjs checks the bundle as well.
     files: ['packages/lanescope-core/src/**'],
     rules: {
       'no-restricted-imports': [
@@ -74,16 +75,16 @@ export default tseslint.config(
           paths: [
             { name: 'vscode', message: 'lanescope-core is UI-independent.' },
             { name: 'lanescope', message: 'lanescope-core must not depend on Lanescope; Lanescope depends on lanescope-core.' },
-            { name: 'bpmn-js', message: 'lanescope-core has no diagram or layout code.' },
-            { name: 'bpmn-moddle', message: 'lanescope-core has no diagram or layout code.' },
-            { name: 'elkjs', message: 'lanescope-core has no diagram or layout code.' },
+            { name: 'bpmn-js', message: 'lanescope-core writes diagram XML; drawing it (bpmn-js) is up to the UIs.' },
+            { name: 'elkjs', message: "Import ELK's types from 'elkjs/lib/elk-api' and run it through an ElkRunner (src/diagram/elk.ts)." },
             { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
             ...NODE_BUILTINS.map((name) => ({ name, message: 'lanescope-core is Node-free (it runs in a browser).' })),
           ],
           patterns: [
             { group: ['node:*'], message: 'lanescope-core is Node-free (it runs in a browser).' },
             { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
-            { group: ['bpmn-js/*', 'elkjs/*', 'lanescope/*'], message: 'lanescope-core has no diagram, layout or Lanescope code.' },
+            { group: ['bpmn-js/*', 'lanescope/*'], message: 'lanescope-core has no viewer or Lanescope code.' },
+            { group: ['elkjs/*', '!elkjs/lib', 'elkjs/lib/*', '!elkjs/lib/elk-api', '!elkjs/lib/elk.bundled.js'], message: "Only ELK's types (elkjs/lib/elk-api) and, in src/diagram/elkInThread.ts, its bundled build." },
           ],
         },
       ],

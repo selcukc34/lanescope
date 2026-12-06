@@ -2,7 +2,7 @@
 // everywhere, with or without the real exports under local/fixtures/.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { layoutProcess } from '../../src/bpmn/layout';
+import { layoutProcess } from '../../src/bpmn/diagram';
 import type { CalleeStep, Process, ProcessPackage } from 'lanescope-core/model';
 import { readServiceDiagram } from 'lanescope-core/twx/serviceReader';
 import { TwxConversion } from 'lanescope-core/twx/context';
