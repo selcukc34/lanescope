@@ -24,10 +24,14 @@ import {
   layoutText,
   listedObjects,
   locationText,
+  mappingTitle,
+  placeMappings,
   placeScripts,
   regeneratedText,
   snapshotText,
   summaryRows,
+  toolkitText,
+  wholeMappingsNote,
   wholeScriptsNote,
 } from './common';
 
@@ -115,12 +119,20 @@ function scriptMarkdown(s: ScriptChange, includeCode: boolean, labels: Map<strin
   return [`- ${what} (+${s.linesAdded} −${s.linesRemoved} lines): ${md(locationText(s.location, s.objectId, labels))}`, ...scriptCode(s, includeCode)];
 }
 
-function mappingMarkdown(m: MappingChange, includeCode: boolean, labels: Map<string, string>): string {
-  const where = md(locationText(m.location, m.objectId, labels));
-  const what = `${m.direction === 'input' ? 'Input' : 'Output'} mapping ${m.status}: ${md(m.parameter)}`;
-  if (!includeCode) return `- ${what} at ${where}`;
+/** ": `before` → `after`" with includeCode, else nothing. */
+function mappingValues(m: MappingChange, includeCode: boolean): string {
+  if (!includeCode) return '';
   const value = (v: string | undefined) => (v === undefined ? '(none)' : inlineCode(v));
-  return `- ${what} at ${where}: ${value(m.before)} → ${value(m.after)}`;
+  return `: ${value(m.before)} → ${value(m.after)}`;
+}
+
+function mappingMarkdown(m: MappingChange, includeCode: boolean, labels: Map<string, string>): string {
+  return `- ${md(mappingTitle(m))} at ${md(locationText(m.location, m.objectId, labels))}${mappingValues(m, includeCode)}`;
+}
+
+/** The expressions of the mappings an element holds, as nested items; none without includeCode. */
+function heldMappings(mappings: MappingChange[], includeCode: boolean): string[] {
+  return includeCode ? mappings.map((m) => `  - ${md(mappingTitle(m))}${mappingValues(m, includeCode)}`) : [];
 }
 
 /** A called object: a link to its section when it has one, else its name (and toolkit). */
@@ -133,11 +145,20 @@ function calledName(app: AppDiff, calls: CalledRef, sections: Set<string>, label
 /** Changes that name the called object; shown with a link to it instead of a second "calls" link. */
 const CALL_FIELDS = new Set(['Called', 'External service']);
 
-/** One line for an element: its changes (scripts it holds among them), or added or removed with its scripts' line counts. */
-function elementMarkdown(app: AppDiff, e: ElementChange, scripts: ScriptChange[], sections: Set<string>, labels: Map<string, string>, includeCode: boolean): string[] {
+/** One line for an element: its changes (the scripts and mappings it holds among them), or added or removed with notes on its scripts and mappings. */
+function elementMarkdown(
+  app: AppDiff,
+  e: ElementChange,
+  held: { scripts: ScriptChange[]; mappings: MappingChange[] },
+  sections: Set<string>,
+  labels: Map<string, string>,
+  includeCode: boolean,
+): string[] {
+  const { scripts, mappings } = held;
   const calls = e.calls ? ` → calls ${calledName(app, e.calls, sections, labels)}` : '';
+  const below = [...heldMappings(mappings, includeCode), ...scripts.flatMap((s) => scriptCode(s, includeCode))];
   if (e.status !== 'changed') {
-    return [`- ${md(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(scripts)}`)}${calls}`, ...scripts.flatMap((s) => scriptCode(s, includeCode))];
+    return [`- ${md(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(scripts)}${wholeMappingsNote(mappings)}`)}${calls}`, ...below];
   }
   const parts = e.previousName !== undefined ? [md(`Renamed from "${e.previousName}"`)] : [];
   let linked = false;
@@ -149,7 +170,7 @@ function elementMarkdown(app: AppDiff, e: ElementChange, scripts: ScriptChange[]
       parts.push(md(fieldText(c)));
     }
   }
-  return [`- ${md(elementTitle(e))}: ${parts.join('; ')}${linked ? '' : calls}`, ...scripts.flatMap((s) => scriptCode(s, includeCode))];
+  return [`- ${md(elementTitle(e))}: ${parts.join('; ')}${linked ? '' : calls}`, ...below];
 }
 
 function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, labels: Map<string, string>, includeCode: boolean): string {
@@ -171,9 +192,12 @@ function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, label
   for (const c of o.changes) lines.push(`- ${md(fieldText(c))}`);
   for (const i of o.items) lines.push(`- ${md(itemText(i))}`);
   const scripts = placeScripts(o);
-  for (const e of o.elements) lines.push(...elementMarkdown(app, e, scripts.byElement.get(e) ?? [], sections, labels, includeCode));
+  const mappings = placeMappings(o);
+  for (const e of o.elements) {
+    lines.push(...elementMarkdown(app, e, { scripts: scripts.byElement.get(e) ?? [], mappings: mappings.byElement.get(e) ?? [] }, sections, labels, includeCode));
+  }
   for (const sc of scripts.own) lines.push(...scriptMarkdown(sc, includeCode, labels));
-  for (const m of o.mappings) lines.push(mappingMarkdown(m, includeCode, labels));
+  for (const m of mappings.own) lines.push(mappingMarkdown(m, includeCode, labels));
   const layout = layoutText(o);
   if (layout !== undefined) lines.push(`- ${md(layout)}`);
   if (o.callers.length > 0) {
@@ -210,10 +234,8 @@ function appHeader(app: AppDiff): string {
   if (app.toolkits.length > 0) {
     lines.push('', '**Toolkits**', '');
     for (const t of app.toolkits) {
-      const name = md(`${t.name}${t.shortName && t.shortName !== t.name ? ` (${t.shortName})` : ''}`);
-      const snap = t.status === 'changed' ? `${md(t.baseSnapshot ?? '')} → ${md(t.headSnapshot ?? '')}` : md(t.headSnapshot ?? t.baseSnapshot ?? '');
       const contents = t.contents ? `; ${t.contents.objects.filter((x) => x.status !== 'unchanged').length} object(s) changed inside` : '';
-      lines.push(`- ${t.status === 'added' ? 'Added' : t.status === 'removed' ? 'Removed' : 'Snapshot changed'}: ${name} ${snap}${t.direct ? '' : ' (packed only)'}${contents}`);
+      lines.push(`- ${t.status === 'added' ? 'Added' : t.status === 'removed' ? 'Removed' : 'Snapshot changed'}: ${md(toolkitText(t))}${t.direct ? '' : ' (packed only)'}${contents}`);
     }
   }
   if (app.issues.length > 0) {

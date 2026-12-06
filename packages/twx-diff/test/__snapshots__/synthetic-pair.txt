@@ -13,18 +13,17 @@ Synthetic App (SYN): 1.0 [changed]
   Other objects           0        0        2
   Toolkits                0        0        1
   Toolkits:
-  ~ Synthetic Kit 1.0 → 1.1
+  ~ Synthetic Kit (SYNKIT): 1.0 → 1.1
   Objects:
   ~ Process "Synthetic Order" (changed)
       Service task "Review Order": Called: "Price Order" → "Route Shipment"
-      Added Service task "Score" (calls "Score Order")
+      Added Service task "Score" (input mappings: amount) (calls "Score Order")
       Exclusive gateway "Approved?": Default flow: "no" → (none)
       End event "Completed": Renamed from "Done"
       Removed End event "Rejected"
       Added Flow "Review Order → Score"
       Added Flow "Score → Approved?"
       Removed Flow "no"
-      Input mapping added: amount at Synthetic Order › Score
       Layout only (moved or resized): Start
   ~ Client-side human service "Unnamed client-side human service 00000000" (changed)
       Coach "Review": Renamed from "Coach"
@@ -38,7 +37,6 @@ Synthetic App (SYN): 1.0 [changed]
       Called by: Route Shipment › Call Price
   ~ Service flow "Route Shipment" (changed)
       Nested service "Call Price": Input mappings: changed: amount
-      Input mapping changed: amount at Route Shipment › Call Price
       Called by: Nightly Check; On Carrier Update; Synthetic Order › Review Order; Track Shipment › Rate Parcels
   + Service flow "Score Order" (added)
       Inputs: amount: Decimal

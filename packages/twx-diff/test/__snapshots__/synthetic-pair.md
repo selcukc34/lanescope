@@ -23,7 +23,7 @@ Objects: 1 added, 1 removed, 7 changed, 11 unchanged; layout only: 1 object(s), 
 
 **Toolkits**
 
-- Snapshot changed: Synthetic Kit (SYNKIT) 1\.0 → 1\.1
+- Snapshot changed: Synthetic Kit (SYNKIT): 1.0 → 1.1
 
 <sub>6 reading issue(s), see the full report.</sub>
 
@@ -32,14 +32,13 @@ Objects: 1 added, 1 removed, 7 changed, 11 unchanged; layout only: 1 object(s), 
 <summary><b>Process</b> Synthetic Order — changed</summary>
 
 - Service task "Review Order": Called: "Price Order" → [Route Shipment](#twx-diff-37d09dd2d2b3)
-- Added Service task "Score" → calls [Score Order](#twx-diff-c0526568c285)
+- Added Service task "Score" (input mappings: amount) → calls [Score Order](#twx-diff-c0526568c285)
 - Exclusive gateway "Approved?": Default flow: "no" → (none)
 - End event "Completed": Renamed from "Done"
 - Removed End event "Rejected"
 - Added Flow "Review Order → Score"
 - Added Flow "Score → Approved?"
 - Removed Flow "no"
-- Input mapping added: amount at Synthetic Order › Score
 - Layout only (moved or resized): Start
 
 </details>
@@ -77,7 +76,6 @@ Objects: 1 added, 1 removed, 7 changed, 11 unchanged; layout only: 1 object(s), 
 <summary><b>Service flow</b> Route Shipment — changed</summary>
 
 - Nested service "Call Price": Input mappings: changed: amount → calls [Price Order](#twx-diff-31d09460d4b3)
-- Input mapping changed: amount at Route Shipment › Call Price
 - Called by: Nightly Check; On Carrier Update; [Synthetic Order › Review Order](#twx-diff-fe29cdd5dd7d); Track Shipment › Rate Parcels
 
 </details>

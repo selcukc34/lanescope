@@ -3,7 +3,7 @@
 
 import type { TwxObjectKind } from 'twx-kit/core';
 import { isGeneratedObject, linesNote } from '../labels';
-import type { AppDiff, DiffCounts, ElementChange, FieldChange, ItemChange, Location, ObjectDiff, ScriptChange, Tally } from '../types';
+import type { AppDiff, DiffCounts, ElementChange, FieldChange, ItemChange, Location, MappingChange, ObjectDiff, ScriptChange, Tally, ToolkitChange } from '../types';
 
 const KIND_LABELS: Readonly<Record<TwxObjectKind, string>> = {
   bpd: 'Process',
@@ -154,21 +154,52 @@ export function locationText(location: Location, objectId: string | undefined, l
   return (label !== undefined && location.length > 0 ? [label, ...location.slice(1)] : location).join(' › ');
 }
 
+export interface Placed<T> {
+  byElement: Map<ElementChange, T[]>;
+  own: T[];
+}
+
 /**
- * Where each script change is shown: in the line of the listed element that
- * holds it (a changed element names it among its changes; an added or
- * removed one gets its line counts), else on a line of its own (scripts of
- * an added or removed object, or of a holder that is not listed).
+ * Where each script or mapping change is shown: in the line of the listed
+ * element that holds it (a changed element names it among its changes; an
+ * added or removed one gets a note), else on a line of its own (those of an
+ * added or removed object, or of a holder that is not listed).
  */
-export function placeScripts(o: ObjectDiff): { byElement: Map<ElementChange, ScriptChange[]>; own: ScriptChange[] } {
-  const byElement = new Map<ElementChange, ScriptChange[]>();
-  const own: ScriptChange[] = [];
-  for (const s of o.scripts) {
+function place<T extends { holderId?: string; status: string }>(o: ObjectDiff, list: T[]): Placed<T> {
+  const byElement = new Map<ElementChange, T[]>();
+  const own: T[] = [];
+  for (const s of list) {
     const e = s.holderId === undefined ? undefined : o.elements.find((x) => x.id === s.holderId && (x.status === 'changed' || x.status === s.status));
     if (e) byElement.set(e, [...(byElement.get(e) ?? []), s]);
     else own.push(s);
   }
   return { byElement, own };
+}
+
+export const placeScripts = (o: ObjectDiff): Placed<ScriptChange> => place(o, o.scripts);
+export const placeMappings = (o: ObjectDiff): Placed<MappingChange> => place(o, o.mappings);
+
+/** " (input mappings: amount)" for the mappings of an added or removed element. */
+export function wholeMappingsNote(mappings: MappingChange[]): string {
+  const names = (direction: MappingChange['direction']) => [...new Set(mappings.filter((m) => m.direction === direction).map((m) => m.parameter))];
+  const parts = [
+    ...(names('input').length > 0 ? [`input mappings: ${names('input').join(', ')}`] : []),
+    ...(names('output').length > 0 ? [`output mappings: ${names('output').join(', ')}`] : []),
+  ];
+  return parts.length > 0 ? ` (${parts.join('; ')})` : '';
+}
+
+/** "Input mapping changed: amount" (the expressions are added by the renderer, with includeCode). */
+export function mappingTitle(m: MappingChange): string {
+  return `${m.direction === 'input' ? 'Input' : 'Output'} mapping ${m.status}: ${m.parameter}`;
+}
+
+/** "HC6TK (snapshot HC6TK 1)" for an added or removed toolkit, "HC6TK: 1.2 → 1.3" for a changed one. */
+export function toolkitText(t: ToolkitChange): string {
+  const name = `${t.name}${t.shortName && t.shortName !== t.name ? ` (${t.shortName})` : ''}`;
+  if (t.status === 'changed') return `${name}: ${t.baseSnapshot ?? '?'} → ${t.headSnapshot ?? '?'}`;
+  const snapshot = t.headSnapshot ?? t.baseSnapshot;
+  return snapshot !== undefined ? `${name} (snapshot ${snapshot})` : name;
 }
 
 /** " (script: +3 −0 lines)" for the scripts of an added or removed element. */

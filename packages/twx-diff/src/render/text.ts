@@ -2,7 +2,7 @@
 // Control and bidirectional formatting characters of names and texts are
 // replaced, so an export cannot send escape sequences to the terminal.
 
-import type { AppDiff, ObjectDiff, ScriptChange, TwxDiffResult } from '../types';
+import type { AppDiff, MappingChange, ObjectDiff, ScriptChange, TwxDiffResult } from '../types';
 import {
   elementChangesText,
   elementTitle,
@@ -13,10 +13,14 @@ import {
   layoutText,
   listedObjects,
   locationText,
+  mappingTitle,
+  placeMappings,
   placeScripts,
   snapshotText,
   summaryRows,
+  toolkitText,
   totalCounts,
+  wholeMappingsNote,
   wholeScriptsNote,
 } from './common';
 
@@ -67,17 +71,18 @@ function objectLines(o: ObjectDiff, includeCode: boolean, labels: Map<string, st
   for (const c of o.changes) line(fieldText(c));
   for (const i of o.items) line(itemText(i));
   const scripts = placeScripts(o);
+  const mappings = placeMappings(o);
+  const values = (m: MappingChange) => (includeCode ? `: ${m.before ?? '(none)'} → ${m.after ?? '(none)'}` : '');
   for (const e of o.elements) {
     const held = scripts.byElement.get(e) ?? [];
+    const heldMappings = mappings.byElement.get(e) ?? [];
     if (e.status === 'changed') line(`${elementTitle(e)}: ${elementChangesText(e)}`);
-    else line(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(held)}${e.calls ? ` (calls "${labels.get(e.calls.id) ?? e.calls.name}")` : ''}`);
+    else line(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(held)}${wholeMappingsNote(heldMappings)}${e.calls ? ` (calls "${labels.get(e.calls.id) ?? e.calls.name}")` : ''}`);
+    if (includeCode) for (const m of heldMappings) line(`  ${mappingTitle(m)}${values(m)}`);
     for (const sc of held) out.push(...hunkLines(sc, includeCode, '      '));
   }
   for (const sc of scripts.own) out.push(...scriptLines(sc, includeCode, '      ', labels));
-  for (const m of o.mappings) {
-    const values = includeCode ? `: ${m.before ?? '(none)'} → ${m.after ?? '(none)'}` : '';
-    line(`${m.direction === 'input' ? 'Input' : 'Output'} mapping ${m.status}: ${m.parameter} at ${locationText(m.location, m.objectId, labels)}${values}`);
-  }
+  for (const m of mappings.own) line(`${mappingTitle(m)} at ${locationText(m.location, m.objectId, labels)}${values(m)}`);
   const layout = layoutText(o);
   if (layout !== undefined) line(layout);
   if (o.callers.length > 0) line(`Called by: ${o.callers.map((c) => locationText(c.location, c.objectId, labels)).join('; ')}`);
@@ -98,8 +103,7 @@ function appLines(app: AppDiff, includeCode: boolean): string[] {
   if (app.toolkits.length > 0) {
     out.push('  Toolkits:');
     for (const t of app.toolkits) {
-      const snap = t.status === 'changed' ? `${t.baseSnapshot} → ${t.headSnapshot}` : (t.headSnapshot ?? t.baseSnapshot ?? '');
-      out.push(`  ${t.status === 'added' ? '+' : t.status === 'removed' ? '-' : '~'} ${safeLine(t.name)} ${safeLine(snap)}${t.direct ? '' : ' (packed only)'}`);
+      out.push(`  ${t.status === 'added' ? '+' : t.status === 'removed' ? '-' : '~'} ${safeLine(toolkitText(t))}${t.direct ? '' : ' (packed only)'}`);
       if (t.contents) {
         const labels = generatedLabels(t.contents.objects);
         for (const o of t.contents.objects.filter((x) => x.status !== 'unchanged')) out.push(...objectLines(o, includeCode, labels).map((l) => `    ${l}`));

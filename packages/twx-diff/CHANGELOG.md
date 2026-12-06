@@ -13,5 +13,5 @@
 - Scripts (script tasks, pre/post assignments, conditions, loop and message scripts) with a line diff (Myers, unified hunks) and both texts; mappings by parameter name.
 - Added and removed objects with a summary of what they hold; callers of every changed object.
 - Toolkit dependencies (added, removed, snapshot changed) and, with `includeToolkitContents`, the objects of toolkits whose snapshot changed.
-- `renderText` and `renderMarkdown` (summary table with a line on how it counts, collapsible sections, links between activities and the objects they call, each script on one line only, layout-only elements named, escaping, `includeCode`, `maxLength`).
+- `renderText` and `renderMarkdown` (summary table with a line on how it counts, collapsible sections, links between activities and the objects they call, each script and mapping on one line only, toolkit lines with their snapshots, layout-only elements named, escaping, `includeCode`, `maxLength`).
 - `twx-diff/node` (`diffPaths`, `openExport`) and the `twx-diff` command line (`--format text|markdown|json`, `--include-toolkits`, `--include-code`; exit code 0, 1 or 2).
