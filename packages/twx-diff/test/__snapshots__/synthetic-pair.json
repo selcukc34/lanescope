@@ -1,0 +1,785 @@
+{
+  "schemaVersion": 1,
+  "hasChanges": true,
+  "apps": [
+    {
+      "key": "2066.syn",
+      "name": "Synthetic App",
+      "shortName": "SYN",
+      "isToolkit": false,
+      "status": "changed",
+      "base": {
+        "fileName": "App - 1.0.twx",
+        "projectId": "2066.syn",
+        "branch": "Main",
+        "snapshot": "1.0",
+        "buildVersion": "8.6.6",
+        "fixPack": "0",
+        "objectCount": 14,
+        "objectsByKind": {
+          "bpd": 2,
+          "service": 6,
+          "businessObject": 1,
+          "epv": 1,
+          "environmentVariables": 1,
+          "uca": 2,
+          "participant": 1
+        },
+        "packedToolkits": 2
+      },
+      "head": {
+        "fileName": "App - 1.1.twx",
+        "projectId": "2066.syn",
+        "branch": "Main",
+        "snapshot": "1.0",
+        "buildVersion": "8.6.6",
+        "fixPack": "0",
+        "objectCount": 14,
+        "objectsByKind": {
+          "bpd": 2,
+          "service": 6,
+          "businessObject": 1,
+          "epv": 1,
+          "environmentVariables": 1,
+          "uca": 2,
+          "participant": 1
+        },
+        "packedToolkits": 2
+      },
+      "counts": {
+        "processes": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "services": {
+          "added": 1,
+          "removed": 1,
+          "changed": 2
+        },
+        "activities": {
+          "added": 1,
+          "removed": 1,
+          "changed": 5
+        },
+        "flows": {
+          "added": 2,
+          "removed": 1,
+          "changed": 0
+        },
+        "scripts": {
+          "added": 1,
+          "removed": 0,
+          "changed": 1
+        },
+        "mappings": {
+          "added": 1,
+          "removed": 0,
+          "changed": 1
+        },
+        "variables": {
+          "added": 0,
+          "removed": 0,
+          "changed": 0
+        },
+        "businessObjects": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "otherObjects": {
+          "added": 0,
+          "removed": 0,
+          "changed": 2
+        },
+        "toolkits": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "objects": {
+          "added": 1,
+          "removed": 1,
+          "renamed": 0,
+          "changed": 6,
+          "unchanged": 7,
+          "versionIdOnly": 1,
+          "skippedByVersionId": 5,
+          "layoutOnly": 1,
+          "layoutOnlyElements": 2
+        }
+      },
+      "matching": {
+        "objects": {
+          "byId": 13,
+          "byName": 0
+        },
+        "elements": {
+          "byId": 30,
+          "byName": 1,
+          "byNeighbors": 0
+        }
+      },
+      "toolkits": [
+        {
+          "key": "2066.synkit",
+          "name": "Synthetic Kit",
+          "shortName": "SYNKIT",
+          "status": "changed",
+          "direct": true,
+          "baseSnapshot": "1.0",
+          "headSnapshot": "1.1"
+        }
+      ],
+      "objects": [
+        {
+          "kind": "bpd",
+          "status": "changed",
+          "id": "25.00000000-0000-4000-8000-000000000001",
+          "name": "Synthetic Order",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [
+            {
+              "element": "node",
+              "status": "changed",
+              "id": "node:review",
+              "name": "Review Order",
+              "type": "Service task",
+              "enclosing": [],
+              "calls": {
+                "id": "1.00000000-0000-4000-8000-000000000004",
+                "name": "Route Shipment",
+                "scope": "app"
+              },
+              "matchedBy": "id",
+              "changes": [
+                {
+                  "field": "Called",
+                  "before": "Price Order",
+                  "after": "Route Shipment"
+                }
+              ]
+            },
+            {
+              "element": "node",
+              "status": "added",
+              "id": "node:score",
+              "name": "Score",
+              "type": "Service task",
+              "enclosing": [],
+              "calls": {
+                "id": "1.00000000-0000-4000-8000-0000000000e1",
+                "name": "Score Order",
+                "scope": "app"
+              },
+              "changes": []
+            },
+            {
+              "element": "node",
+              "status": "changed",
+              "id": "node:approval",
+              "name": "Approved?",
+              "type": "Exclusive gateway",
+              "enclosing": [],
+              "baseId": "node:gateway",
+              "matchedBy": "name",
+              "changes": [
+                {
+                  "field": "Default flow",
+                  "before": "no"
+                }
+              ]
+            },
+            {
+              "element": "node",
+              "status": "changed",
+              "id": "node:done",
+              "name": "Completed",
+              "type": "End event",
+              "enclosing": [],
+              "previousName": "Done",
+              "matchedBy": "id",
+              "changes": []
+            },
+            {
+              "element": "node",
+              "status": "removed",
+              "id": "node:rejected",
+              "name": "Rejected",
+              "type": "End event",
+              "enclosing": [],
+              "changes": []
+            },
+            {
+              "element": "flow",
+              "status": "added",
+              "id": "flow:score-in",
+              "name": "Review Order → Score",
+              "type": "Flow",
+              "enclosing": [],
+              "changes": []
+            },
+            {
+              "element": "flow",
+              "status": "added",
+              "id": "flow:score-out",
+              "name": "Score → Approved?",
+              "type": "Flow",
+              "enclosing": [],
+              "changes": []
+            },
+            {
+              "element": "flow",
+              "status": "removed",
+              "id": "flow:rejected",
+              "name": "no",
+              "type": "Flow",
+              "enclosing": [],
+              "changes": []
+            }
+          ],
+          "scripts": [],
+          "mappings": [
+            {
+              "location": [
+                "Synthetic Order",
+                "Score"
+              ],
+              "objectId": "25.00000000-0000-4000-8000-000000000001",
+              "holderId": "node:score",
+              "direction": "input",
+              "parameter": "amount",
+              "status": "added",
+              "after": "tw.local.total"
+            }
+          ],
+          "layoutOnlyElements": 1,
+          "callers": [],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "bpd",
+          "status": "unchanged",
+          "id": "25.00000000-0000-4000-8000-000000000009",
+          "name": "Track Shipment",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 1,
+          "callers": [],
+          "layoutOnly": true,
+          "versionIdChanged": true
+        },
+        {
+          "kind": "service",
+          "serviceType": "serviceFlow",
+          "status": "unchanged",
+          "id": "1.00000000-0000-4000-8000-000000000003",
+          "name": "Apply Discount",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "service",
+          "status": "unchanged",
+          "id": "1.00000000-0000-4000-8000-000000000006",
+          "name": "Carrier API",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": []
+        },
+        {
+          "kind": "service",
+          "status": "unchanged",
+          "id": "1.00000000-0000-4000-8000-000000000005",
+          "name": "Edit Shipment",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": []
+        },
+        {
+          "kind": "service",
+          "serviceType": "serviceFlow",
+          "status": "removed",
+          "id": "1.00000000-0000-4000-8000-000000000010",
+          "name": "Notify Customer",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [],
+          "summary": {
+            "activities": 2,
+            "activityNames": [
+              "Send",
+              "Lost"
+            ],
+            "flows": 3,
+            "scripts": 0,
+            "scriptLines": 0,
+            "mappings": 0,
+            "calls": [
+              "1.00000000-0000-4000-8000-0000000000af",
+              "Send Notice"
+            ]
+          }
+        },
+        {
+          "kind": "service",
+          "serviceType": "serviceFlow",
+          "status": "changed",
+          "id": "1.00000000-0000-4000-8000-000000000002",
+          "name": "Price Order",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [
+            {
+              "element": "node",
+              "status": "changed",
+              "id": "svc:script",
+              "name": "Compute Total",
+              "type": "Script task",
+              "enclosing": [],
+              "matchedBy": "id",
+              "changes": [
+                {
+                  "field": "Script",
+                  "note": "changed (+2 −1 lines)"
+                }
+              ]
+            }
+          ],
+          "scripts": [
+            {
+              "location": [
+                "Price Order",
+                "Compute Total",
+                "script"
+              ],
+              "objectId": "1.00000000-0000-4000-8000-000000000002",
+              "holderId": "svc:script",
+              "scriptKind": "server",
+              "status": "changed",
+              "language": "text/x-javascript",
+              "linesAdded": 2,
+              "linesRemoved": 1,
+              "before": "tw.local.total = tw.local.amount * 1.2;",
+              "after": "var rate = 1.25;\ntw.local.total = tw.local.amount * rate;",
+              "hunks": [
+                {
+                  "baseStart": 1,
+                  "baseLines": 1,
+                  "headStart": 1,
+                  "headLines": 2,
+                  "lines": [
+                    {
+                      "op": "removed",
+                      "text": "tw.local.total = tw.local.amount * 1.2;"
+                    },
+                    {
+                      "op": "added",
+                      "text": "var rate = 1.25;"
+                    },
+                    {
+                      "op": "added",
+                      "text": "tw.local.total = tw.local.amount * rate;"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [
+            {
+              "objectId": "1.00000000-0000-4000-8000-000000000004",
+              "objectName": "Route Shipment",
+              "objectKind": "service",
+              "elementId": "route:call",
+              "elementName": "Call Price",
+              "location": [
+                "Route Shipment",
+                "Call Price"
+              ],
+              "via": "call"
+            }
+          ],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "service",
+          "serviceType": "serviceFlow",
+          "status": "changed",
+          "id": "1.00000000-0000-4000-8000-000000000004",
+          "name": "Route Shipment",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [
+            {
+              "element": "node",
+              "status": "changed",
+              "id": "route:call",
+              "name": "Call Price",
+              "type": "Nested service",
+              "enclosing": [],
+              "calls": {
+                "id": "1.00000000-0000-4000-8000-000000000002",
+                "name": "Price Order",
+                "scope": "app"
+              },
+              "matchedBy": "id",
+              "changes": [
+                {
+                  "field": "Input mappings",
+                  "note": "changed: amount"
+                }
+              ]
+            }
+          ],
+          "scripts": [],
+          "mappings": [
+            {
+              "location": [
+                "Route Shipment",
+                "Call Price"
+              ],
+              "objectId": "1.00000000-0000-4000-8000-000000000004",
+              "holderId": "route:call",
+              "direction": "input",
+              "parameter": "amount",
+              "status": "changed",
+              "before": "\"\"10\"\"",
+              "after": "\"\"20\"\""
+            }
+          ],
+          "layoutOnlyElements": 0,
+          "callers": [
+            {
+              "objectId": "4.00000000-0000-4000-8000-00000000000e",
+              "objectName": "Nightly Check",
+              "objectKind": "uca",
+              "location": [
+                "Nightly Check"
+              ],
+              "via": "uca"
+            },
+            {
+              "objectId": "4.00000000-0000-4000-8000-00000000000d",
+              "objectName": "On Carrier Update",
+              "objectKind": "uca",
+              "location": [
+                "On Carrier Update"
+              ],
+              "via": "uca"
+            },
+            {
+              "objectId": "25.00000000-0000-4000-8000-000000000001",
+              "objectName": "Synthetic Order",
+              "objectKind": "bpd",
+              "elementId": "node:review",
+              "elementName": "Review Order",
+              "location": [
+                "Synthetic Order",
+                "Review Order"
+              ],
+              "via": "call"
+            },
+            {
+              "objectId": "25.00000000-0000-4000-8000-000000000009",
+              "objectName": "Track Shipment",
+              "objectKind": "bpd",
+              "elementId": "track:rate",
+              "elementName": "Rate Parcels",
+              "location": [
+                "Track Shipment",
+                "Rate Parcels"
+              ],
+              "via": "call"
+            }
+          ],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "service",
+          "serviceType": "serviceFlow",
+          "status": "added",
+          "id": "1.00000000-0000-4000-8000-0000000000e1",
+          "name": "Score Order",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [
+            {
+              "location": [
+                "Score Order",
+                "Compute Score",
+                "script"
+              ],
+              "objectId": "1.00000000-0000-4000-8000-0000000000e1",
+              "holderId": "score:compute",
+              "scriptKind": "server",
+              "status": "added",
+              "language": "text/x-javascript",
+              "linesAdded": 4,
+              "linesRemoved": 0,
+              "after": "var score = tw.local.amount / 10;\nif (score > 5) {\n\tscore = 5;\n}",
+              "hunks": [
+                {
+                  "baseStart": 1,
+                  "baseLines": 0,
+                  "headStart": 1,
+                  "headLines": 4,
+                  "lines": [
+                    {
+                      "op": "added",
+                      "text": "var score = tw.local.amount / 10;"
+                    },
+                    {
+                      "op": "added",
+                      "text": "if (score > 5) {"
+                    },
+                    {
+                      "op": "added",
+                      "text": "\tscore = 5;"
+                    },
+                    {
+                      "op": "added",
+                      "text": "}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [
+            {
+              "objectId": "25.00000000-0000-4000-8000-000000000001",
+              "objectName": "Synthetic Order",
+              "objectKind": "bpd",
+              "elementId": "node:score",
+              "elementName": "Score",
+              "location": [
+                "Synthetic Order",
+                "Score"
+              ],
+              "via": "call"
+            }
+          ],
+          "summary": {
+            "inputs": [
+              "amount: Decimal"
+            ],
+            "activities": 1,
+            "activityNames": [
+              "Compute Score"
+            ],
+            "flows": 2,
+            "scripts": 1,
+            "scriptLines": 4,
+            "mappings": 0
+          }
+        },
+        {
+          "kind": "businessObject",
+          "status": "changed",
+          "id": "12.00000000-0000-4000-8000-00000000000a",
+          "name": "Parcel",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [
+            {
+              "group": "field",
+              "status": "added",
+              "name": "insured",
+              "detail": "Boolean",
+              "changes": []
+            }
+          ],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "epv",
+          "status": "changed",
+          "id": "21.00000000-0000-4000-8000-00000000000b",
+          "name": "Shipping Settings",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [
+            {
+              "group": "epvVariable",
+              "status": "changed",
+              "name": "maxParcels",
+              "changes": [
+                {
+                  "field": "Default",
+                  "before": "10",
+                  "after": "12"
+                }
+              ]
+            }
+          ],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "environmentVariables",
+          "status": "changed",
+          "id": "62.00000000-0000-4000-8000-00000000000c",
+          "name": "Environment Variables",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [
+            {
+              "group": "environmentVariable",
+              "status": "changed",
+              "name": "CARRIER_URL",
+              "changes": [
+                {
+                  "field": "Value (2093.3)",
+                  "before": "https://example.com",
+                  "after": "https://www.example.com"
+                }
+              ]
+            },
+            {
+              "group": "environmentVariable",
+              "status": "changed",
+              "name": "RETRIES",
+              "changes": [
+                {
+                  "field": "Default",
+                  "before": "3",
+                  "after": "5"
+                }
+              ]
+            }
+          ],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": [],
+          "versionIdChanged": true
+        },
+        {
+          "kind": "uca",
+          "status": "unchanged",
+          "id": "4.00000000-0000-4000-8000-00000000000e",
+          "name": "Nightly Check",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": []
+        },
+        {
+          "kind": "uca",
+          "status": "unchanged",
+          "id": "4.00000000-0000-4000-8000-00000000000d",
+          "name": "On Carrier Update",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": []
+        },
+        {
+          "kind": "participant",
+          "status": "unchanged",
+          "id": "24.00000000-0000-4000-8000-00000000000f",
+          "name": "Clerks",
+          "matchedBy": "id",
+          "changes": [],
+          "items": [],
+          "elements": [],
+          "scripts": [],
+          "mappings": [],
+          "layoutOnlyElements": 0,
+          "callers": []
+        }
+      ],
+      "issues": [
+        {
+          "side": "base",
+          "code": "model-mismatch",
+          "message": "The classic parameter 2055.amount has no BPMN2 counterpart.",
+          "objectId": "1.00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "side": "base",
+          "code": "model-mismatch",
+          "message": "The classic parameter 2055.total has no BPMN2 counterpart.",
+          "objectId": "1.00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "side": "base",
+          "code": "unknown-child",
+          "message": "<scriptTask> has a child <futureSetting> the reader does not know; it is not read.",
+          "objectId": "1.00000000-0000-4000-8000-000000000004"
+        },
+        {
+          "side": "head",
+          "code": "model-mismatch",
+          "message": "The classic parameter 2055.amount has no BPMN2 counterpart.",
+          "objectId": "1.00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "side": "head",
+          "code": "model-mismatch",
+          "message": "The classic parameter 2055.total has no BPMN2 counterpart.",
+          "objectId": "1.00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "side": "head",
+          "code": "unknown-child",
+          "message": "<scriptTask> has a child <futureSetting> the reader does not know; it is not read.",
+          "objectId": "1.00000000-0000-4000-8000-000000000004"
+        }
+      ]
+    }
+  ]
+}

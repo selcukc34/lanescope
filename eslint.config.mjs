@@ -97,6 +97,56 @@ export default tseslint.config(
     },
   },
   {
+    // The whole of twx-diff (its Node part and tests too): no Lanescope code. The block below narrows
+    // src/ further.
+    files: ['packages/twx-diff/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'lanescope', message: 'twx-diff depends on twx-kit only.' },
+            { name: 'lanescope-core', message: 'twx-diff depends on twx-kit only (it is to be published; lanescope-core is private).' },
+          ],
+          patterns: [{ group: ['lanescope/*', 'lanescope-core/*'], message: 'twx-diff depends on twx-kit only.' }],
+        },
+      ],
+    },
+  },
+  {
+    // twx-diff's root entry runs in a browser too (the browser extension): no vscode, no Node API,
+    // no Lanescope code, and twx-kit only through twx-kit/core. It depends on twx-kit only (it is to
+    // be published; lanescope-core is private). Its Node part is src/node.ts, src/cli.ts and src/bin.ts.
+    files: ['packages/twx-diff/src/**'],
+    ignores: ['packages/twx-diff/src/node.ts', 'packages/twx-diff/src/cli.ts', 'packages/twx-diff/src/bin.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'vscode', message: 'twx-diff is UI-independent.' },
+            { name: 'lanescope', message: 'twx-diff depends on twx-kit only.' },
+            { name: 'lanescope-core', message: 'twx-diff depends on twx-kit only (it is to be published; lanescope-core is private).' },
+            { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            ...NODE_BUILTINS.map((name) => ({ name, message: "twx-diff's root entry is Node-free (it runs in a browser); Node code goes to src/node.ts." })),
+          ],
+          patterns: [
+            { group: ['node:*'], message: "twx-diff's root entry is Node-free (it runs in a browser); Node code goes to src/node.ts." },
+            { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { group: ['lanescope/*', 'lanescope-core/*'], message: 'twx-diff depends on twx-kit only.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['Buffer', 'process', 'global', 'require', '__dirname', '__filename', 'setImmediate', 'clearImmediate'].map((name) => ({
+          name,
+          message: "twx-diff's root entry is Node-free (it runs in a browser): use Uint8Array, TextDecoder and standard JavaScript.",
+        })),
+      ],
+    },
+  },
+  {
     // lanescope-browser runs in Chrome and Edge: the same Node-free rules as lanescope-core, and
     // untrusted text (XML, names from an export or a server) only ever goes into text nodes.
     files: ['packages/lanescope-browser/src/**'],

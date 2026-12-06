@@ -21,6 +21,7 @@ An npm workspace: each package is in `packages/`, and the commands below run eve
 | [`packages/lanescope`](packages/lanescope) | The Lanescope extension (Open VSX `selcukc.lanescope`) |
 | [`packages/lanescope-browser`](packages/lanescope-browser) | Lanescope for Chrome and Edge: a side panel next to BAW Process Designer that downloads the open branch with the browser session and searches it (private, not published) |
 | [`packages/lanescope-core`](packages/lanescope-core) | Lanescope's Node-free logic (model, search, call graph, Explorer tree data), shared with a planned browser extension (private) |
+| [`packages/twx-diff`](packages/twx-diff) | Compares two TWX exports of one app (objects, activities, flows, scripts, mappings, toolkits) as JSON, text or markdown, with a command line (`twx-diff`); not published yet |
 
 More packages for working with TWX exports are planned.
 
