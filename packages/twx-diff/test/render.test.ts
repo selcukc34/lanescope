@@ -179,7 +179,7 @@ function withObjects(objects: Array<Partial<ObjectDiff> & Pick<ObjectDiff, 'id' 
   return { schemaVersion: 1, hasChanges: true, apps: [app] };
 }
 
-const GENERATED_ID = '1.a15c6811-24c3-4cef-b946-a7d657cd92eb';
+const GENERATED_ID = '1.0f1e2d3c-0000-4000-8000-00000000c0de';
 
 describe('names and lines', () => {
   it('names the elements of a layout-only change, the first five', () => {
@@ -218,7 +218,7 @@ describe('names and lines', () => {
     expect(md).toContain('<summary><b>Client-side human service</b> Generated UI of &quot;Review&quot; (Loan Process) — changed</summary>');
     expect(md).toMatch(/Called by: \[Generated UI of "Review" \(Loan Process\) › Load\]\(#twx-diff-[0-9a-f]+\)/);
     expect(md).toContain('<summary><b>Client-side human service</b> Unnamed client-side human service b2c3d4e5 — changed</summary>');
-    expect(md).not.toContain('a15c6811');
+    expect(md).not.toContain('0f1e2d3c');
     const text = renderText(r);
     expect(text).toContain('~ Client-side human service "Generated UI of "Review" (Loan Process)" (changed)');
     expect(text).toContain('Called by: Generated UI of "Review" (Loan Process) › Load');
