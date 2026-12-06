@@ -12,8 +12,24 @@
 // order) and a closing line counts them.
 
 import { digest } from '../normalize';
-import type { AppDiff, ElementChange, MappingChange, ObjectDiff, ScriptChange, TwxDiffResult } from '../types';
-import { cut, elementChangesText, elementTitle, fieldText, itemText, kindLabel, listedObjects, snapshotText, summaryRows } from './common';
+import type { AppDiff, CalledRef, ElementChange, MappingChange, ObjectDiff, ScriptChange, TwxDiffResult } from '../types';
+import {
+  COUNTS_NOTE,
+  cut,
+  elementTitle,
+  fieldText,
+  generatedLabels,
+  itemText,
+  kindLabel,
+  layoutText,
+  listedObjects,
+  locationText,
+  placeScripts,
+  regeneratedText,
+  snapshotText,
+  summaryRows,
+  wholeScriptsNote,
+} from './common';
 
 export interface MarkdownOptions {
   /** Show script hunks (and the text of added scripts) and mapping expressions. Default false. */
@@ -83,38 +99,62 @@ const anchorOf = (app: AppDiff, id: string) => `twx-diff-${digest(`${app.key}\u0
 
 const STATUS_WORDS: Readonly<Record<ObjectDiff['status'], string>> = { added: 'added', removed: 'removed', changed: 'changed', renamed: 'renamed', unchanged: 'unchanged' };
 
-function scriptMarkdown(s: ScriptChange, includeCode: boolean): string[] {
-  const what = s.status === 'changed' ? 'Script changed' : s.status === 'added' ? 'Script added' : 'Script removed';
-  const out = [`- ${what} (+${s.linesAdded} −${s.linesRemoved} lines): ${md(s.location.join(' › '))}`];
-  if (includeCode) {
-    const lines: string[] = [];
-    for (const h of s.hunks) {
-      lines.push(`@@ -${h.baseStart},${h.baseLines} +${h.headStart},${h.headLines} @@`);
-      for (const l of h.lines) lines.push(`${l.op === 'added' ? '+' : l.op === 'removed' ? '-' : ' '}${l.text}`);
-    }
-    if (lines.length > 0) out.push('', codeBlock('diff', lines), '');
+/** The hunks of a script as a diff block (with blank lines around it); none without includeCode. */
+function scriptCode(s: ScriptChange, includeCode: boolean): string[] {
+  if (!includeCode) return [];
+  const lines: string[] = [];
+  for (const h of s.hunks) {
+    lines.push(`@@ -${h.baseStart},${h.baseLines} +${h.headStart},${h.headLines} @@`);
+    for (const l of h.lines) lines.push(`${l.op === 'added' ? '+' : l.op === 'removed' ? '-' : ' '}${l.text}`);
   }
-  return out;
+  return lines.length > 0 ? ['', codeBlock('diff', lines), ''] : [];
 }
 
-function mappingMarkdown(m: MappingChange, includeCode: boolean): string {
-  const where = md(m.location.join(' › '));
+function scriptMarkdown(s: ScriptChange, includeCode: boolean, labels: Map<string, string>): string[] {
+  const what = s.status === 'changed' ? 'Script changed' : s.status === 'added' ? 'Script added' : 'Script removed';
+  return [`- ${what} (+${s.linesAdded} −${s.linesRemoved} lines): ${md(locationText(s.location, s.objectId, labels))}`, ...scriptCode(s, includeCode)];
+}
+
+function mappingMarkdown(m: MappingChange, includeCode: boolean, labels: Map<string, string>): string {
+  const where = md(locationText(m.location, m.objectId, labels));
   const what = `${m.direction === 'input' ? 'Input' : 'Output'} mapping ${m.status}: ${md(m.parameter)}`;
   if (!includeCode) return `- ${what} at ${where}`;
   const value = (v: string | undefined) => (v === undefined ? '(none)' : inlineCode(v));
   return `- ${what} at ${where}: ${value(m.before)} → ${value(m.after)}`;
 }
 
-/** A link to the section of a called object, when it has one. */
-function calledLink(app: AppDiff, e: ElementChange, sections: Set<string>): string {
-  if (!e.calls) return '';
-  const name = md(e.calls.name);
-  return sections.has(e.calls.id) && e.calls.scope === 'app' ? ` → calls [${name}](#${anchorOf(app, e.calls.id)})` : ` → calls ${name}${e.calls.scope !== 'app' ? ` (${md(e.calls.scope)})` : ''}`;
+/** A called object: a link to its section when it has one, else its name (and toolkit). */
+function calledName(app: AppDiff, calls: CalledRef, sections: Set<string>, labels: Map<string, string>): string {
+  if (calls.scope !== 'app') return `${md(calls.name)} (${md(calls.scope)})`;
+  const name = md(labels.get(calls.id) ?? calls.name);
+  return sections.has(calls.id) ? `[${name}](#${anchorOf(app, calls.id)})` : name;
 }
 
-function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, includeCode: boolean): string {
+/** Changes that name the called object; shown with a link to it instead of a second "calls" link. */
+const CALL_FIELDS = new Set(['Called', 'External service']);
+
+/** One line for an element: its changes (scripts it holds among them), or added or removed with its scripts' line counts. */
+function elementMarkdown(app: AppDiff, e: ElementChange, scripts: ScriptChange[], sections: Set<string>, labels: Map<string, string>, includeCode: boolean): string[] {
+  const calls = e.calls ? ` → calls ${calledName(app, e.calls, sections, labels)}` : '';
+  if (e.status !== 'changed') {
+    return [`- ${md(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(scripts)}`)}${calls}`, ...scripts.flatMap((s) => scriptCode(s, includeCode))];
+  }
+  const parts = e.previousName !== undefined ? [md(`Renamed from "${e.previousName}"`)] : [];
+  let linked = false;
+  for (const c of e.changes) {
+    if (e.calls && CALL_FIELDS.has(c.field) && c.after !== undefined) {
+      parts.push(`${md(c.field)}: ${c.before !== undefined ? md(`"${cut(c.before)}"`) : '(none)'} → ${calledName(app, e.calls, sections, labels)}`);
+      linked = true;
+    } else {
+      parts.push(md(fieldText(c)));
+    }
+  }
+  return [`- ${md(elementTitle(e))}: ${parts.join('; ')}${linked ? '' : calls}`, ...scripts.flatMap((s) => scriptCode(s, includeCode))];
+}
+
+function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, labels: Map<string, string>, includeCode: boolean): string {
   const lines: string[] = [];
-  const title = `<b>${html(kindLabel(o))}</b> ${html(o.name)} — ${STATUS_WORDS[o.status]}`;
+  const title = `<b>${html(kindLabel(o))}</b> ${html(labels.get(o.id) ?? o.name)} — ${STATUS_WORDS[o.status]}`;
   lines.push(`<a id="${anchorOf(app, o.id)}"></a>`, '<details>', `<summary>${title}</summary>`, '');
   if (o.previousName !== undefined) lines.push(`- Renamed from ${md(`"${o.previousName}"`)}`);
   const s = o.summary;
@@ -130,16 +170,15 @@ function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, inclu
   }
   for (const c of o.changes) lines.push(`- ${md(fieldText(c))}`);
   for (const i of o.items) lines.push(`- ${md(itemText(i))}`);
-  for (const e of o.elements) {
-    const text = e.status === 'changed' ? `${elementTitle(e)}: ${elementChangesText(e)}` : `${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}`;
-    lines.push(`- ${md(text)}${calledLink(app, e, sections)}`);
-  }
-  for (const sc of o.scripts) lines.push(...scriptMarkdown(sc, includeCode));
-  for (const m of o.mappings) lines.push(mappingMarkdown(m, includeCode));
-  if (o.layoutOnlyElements > 0) lines.push(`- ${o.layoutOnlyElements} element(s) moved or resized (layout only)`);
+  const scripts = placeScripts(o);
+  for (const e of o.elements) lines.push(...elementMarkdown(app, e, scripts.byElement.get(e) ?? [], sections, labels, includeCode));
+  for (const sc of scripts.own) lines.push(...scriptMarkdown(sc, includeCode, labels));
+  for (const m of o.mappings) lines.push(mappingMarkdown(m, includeCode, labels));
+  const layout = layoutText(o);
+  if (layout !== undefined) lines.push(`- ${md(layout)}`);
   if (o.callers.length > 0) {
     const callers = o.callers.map((c) => {
-      const text = md(c.location.join(' › '));
+      const text = md(locationText(c.location, c.objectId, labels));
       return sections.has(c.objectId) && c.objectId !== o.id ? `[${text}](#${anchorOf(app, c.objectId)})` : text;
     });
     lines.push(`- Called by: ${callers.join('; ')}`);
@@ -159,11 +198,13 @@ function appHeader(app: AppDiff): string {
   lines.push('');
   lines.push('| | Added | Removed | Changed |', '| --- | ---: | ---: | ---: |');
   for (const [label, t] of summaryRows(app.counts)) lines.push(`| ${label} | ${t.added} | ${t.removed} | ${t.changed} |`);
+  lines.push('', `<sub>${COUNTS_NOTE}</sub>`);
   const o = app.counts.objects;
   lines.push('');
   lines.push(
     `Objects: ${o.added} added, ${o.removed} removed, ${o.changed + o.renamed} changed, ${o.unchanged} unchanged` +
       (o.layoutOnly + o.layoutOnlyElements > 0 ? `; layout only: ${o.layoutOnly} object(s), ${o.layoutOnlyElements} element(s)` : '') +
+      regeneratedText(app) +
       '.',
   );
   if (app.toolkits.length > 0) {
@@ -191,7 +232,8 @@ export function renderMarkdown(result: TwxDiffResult, options: MarkdownOptions =
     blocks.push({ text: appHeader(app), object: false });
     const listed = listedObjects(app);
     const sections = new Set(listed.map((o) => o.id));
-    for (const o of listed) blocks.push({ text: objectSection(app, o, sections, includeCode), object: true });
+    const labels = generatedLabels(app.objects);
+    for (const o of listed) blocks.push({ text: objectSection(app, o, sections, labels, includeCode), object: true });
     for (const t of app.toolkits) {
       if (!t.contents) continue;
       const inner = t.contents.objects.filter((x) => x.status !== 'unchanged');
@@ -199,7 +241,8 @@ export function renderMarkdown(result: TwxDiffResult, options: MarkdownOptions =
       blocks.push({ text: `#### ${md(`Inside toolkit ${t.name}`)}`, object: false });
       const innerApp = { ...app, key: `${app.key}\u0000${t.key}` };
       const innerSections = new Set(inner.map((o) => o.id));
-      for (const o of inner) blocks.push({ text: objectSection(innerApp, o, innerSections, includeCode), object: true });
+      const innerLabels = generatedLabels(t.contents.objects);
+      for (const o of inner) blocks.push({ text: objectSection(innerApp, o, innerSections, innerLabels, includeCode), object: true });
     }
   }
   if (!result.hasChanges && result.apps.length > 0) blocks.push({ text: 'No changes.', object: false });

@@ -3,7 +3,22 @@
 // replaced, so an export cannot send escape sequences to the terminal.
 
 import type { AppDiff, ObjectDiff, ScriptChange, TwxDiffResult } from '../types';
-import { elementChangesText, elementTitle, fieldText, itemText, kindLabel, listedObjects, snapshotText, summaryRows, totalCounts } from './common';
+import {
+  elementChangesText,
+  elementTitle,
+  fieldText,
+  generatedLabels,
+  itemText,
+  kindLabel,
+  layoutText,
+  listedObjects,
+  locationText,
+  placeScripts,
+  snapshotText,
+  summaryRows,
+  totalCounts,
+  wholeScriptsNote,
+} from './common';
 
 export interface TextOptions {
   /** Show the hunks of changed scripts and the text of added ones, and mapping expressions. Default false. */
@@ -18,10 +33,10 @@ export function safeLine(s: string): string {
 
 const MARK: Readonly<Record<ObjectDiff['status'], string>> = { added: '+', removed: '-', changed: '~', renamed: '~', unchanged: ' ' };
 
-function scriptLines(s: ScriptChange, includeCode: boolean, indent: string): string[] {
-  const head = `${indent}${s.status === 'changed' ? 'Script changed' : s.status === 'added' ? 'Script added' : 'Script removed'} (+${s.linesAdded} −${s.linesRemoved} lines): ${safeLine(s.location.join(' › '))}`;
-  if (!includeCode) return [head];
-  const out = [head];
+/** The hunks of a script, indented; none without includeCode. */
+function hunkLines(s: ScriptChange, includeCode: boolean, indent: string): string[] {
+  const out: string[] = [];
+  if (!includeCode) return out;
   for (const h of s.hunks) {
     out.push(`${indent}  @@ -${h.baseStart},${h.baseLines} +${h.headStart},${h.headLines} @@`);
     for (const l of h.lines) out.push(`${indent}  ${l.op === 'added' ? '+' : l.op === 'removed' ? '-' : ' '}${safeLine(l.text)}`);
@@ -29,8 +44,13 @@ function scriptLines(s: ScriptChange, includeCode: boolean, indent: string): str
   return out;
 }
 
-function objectLines(o: ObjectDiff, includeCode: boolean): string[] {
-  const out = [`  ${MARK[o.status]} ${kindLabel(o)} "${safeLine(o.name)}" (${o.status})`];
+function scriptLines(s: ScriptChange, includeCode: boolean, indent: string, labels: Map<string, string>): string[] {
+  const head = `${indent}${s.status === 'changed' ? 'Script changed' : s.status === 'added' ? 'Script added' : 'Script removed'} (+${s.linesAdded} −${s.linesRemoved} lines): ${safeLine(locationText(s.location, s.objectId, labels))}`;
+  return [head, ...hunkLines(s, includeCode, indent)];
+}
+
+function objectLines(o: ObjectDiff, includeCode: boolean, labels: Map<string, string>): string[] {
+  const out = [`  ${MARK[o.status]} ${kindLabel(o)} "${safeLine(labels.get(o.id) ?? o.name)}" (${o.status})`];
   const line = (s: string) => out.push(`      ${safeLine(s)}`);
   if (o.previousName !== undefined) line(`Renamed from "${o.previousName}"`);
   const s = o.summary;
@@ -46,17 +66,21 @@ function objectLines(o: ObjectDiff, includeCode: boolean): string[] {
   }
   for (const c of o.changes) line(fieldText(c));
   for (const i of o.items) line(itemText(i));
+  const scripts = placeScripts(o);
   for (const e of o.elements) {
+    const held = scripts.byElement.get(e) ?? [];
     if (e.status === 'changed') line(`${elementTitle(e)}: ${elementChangesText(e)}`);
-    else line(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${e.calls ? ` (calls "${e.calls.name}")` : ''}`);
+    else line(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(held)}${e.calls ? ` (calls "${labels.get(e.calls.id) ?? e.calls.name}")` : ''}`);
+    for (const sc of held) out.push(...hunkLines(sc, includeCode, '      '));
   }
-  for (const sc of o.scripts) out.push(...scriptLines(sc, includeCode, '      '));
+  for (const sc of scripts.own) out.push(...scriptLines(sc, includeCode, '      ', labels));
   for (const m of o.mappings) {
     const values = includeCode ? `: ${m.before ?? '(none)'} → ${m.after ?? '(none)'}` : '';
-    line(`${m.direction === 'input' ? 'Input' : 'Output'} mapping ${m.status}: ${m.parameter} at ${m.location.join(' › ')}${values}`);
+    line(`${m.direction === 'input' ? 'Input' : 'Output'} mapping ${m.status}: ${m.parameter} at ${locationText(m.location, m.objectId, labels)}${values}`);
   }
-  if (o.layoutOnlyElements > 0) line(`${o.layoutOnlyElements} element(s) moved or resized (layout only)`);
-  if (o.callers.length > 0) line(`Called by: ${o.callers.map((c) => c.location.join(' › ')).join('; ')}`);
+  const layout = layoutText(o);
+  if (layout !== undefined) line(layout);
+  if (o.callers.length > 0) line(`Called by: ${o.callers.map((c) => locationText(c.location, c.objectId, labels)).join('; ')}`);
   return out;
 }
 
@@ -77,16 +101,21 @@ function appLines(app: AppDiff, includeCode: boolean): string[] {
       const snap = t.status === 'changed' ? `${t.baseSnapshot} → ${t.headSnapshot}` : (t.headSnapshot ?? t.baseSnapshot ?? '');
       out.push(`  ${t.status === 'added' ? '+' : t.status === 'removed' ? '-' : '~'} ${safeLine(t.name)} ${safeLine(snap)}${t.direct ? '' : ' (packed only)'}`);
       if (t.contents) {
-        for (const o of t.contents.objects.filter((x) => x.status !== 'unchanged')) out.push(...objectLines(o, includeCode).map((l) => `    ${l}`));
+        const labels = generatedLabels(t.contents.objects);
+        for (const o of t.contents.objects.filter((x) => x.status !== 'unchanged')) out.push(...objectLines(o, includeCode, labels).map((l) => `    ${l}`));
       }
     }
   }
   const listed = listedObjects(app);
   if (listed.length > 0) out.push('  Objects:');
-  for (const o of listed) out.push(...objectLines(o, includeCode));
+  const labels = generatedLabels(app.objects);
+  for (const o of listed) out.push(...objectLines(o, includeCode, labels));
   const o = app.counts.objects;
-  if (o.versionIdOnly + o.skippedByVersionId + o.layoutOnly > 0) {
-    out.push(`  Unchanged: ${o.skippedByVersionId} with the same versionId, ${o.versionIdOnly} with only a new versionId, ${o.layoutOnly} with layout changes only`);
+  if (o.versionIdOnly + o.skippedByVersionId + o.layoutOnly + o.regenerated > 0) {
+    out.push(
+      `  Unchanged: ${o.skippedByVersionId} with the same versionId, ${o.versionIdOnly} with only a new versionId, ${o.layoutOnly} with layout changes only` +
+        (o.regenerated > 0 ? `, ${o.regenerated} regenerated by BAW with no visible change` : ''),
+    );
   }
   for (const i of app.issues) out.push(`  Issue (${i.side}): ${safeLine(i.message)}`);
   return out;

@@ -33,7 +33,7 @@ import { diffText, normalizeLineEnds } from './lineDiff';
 import { capitalize, family, flagChange, linesNote, loopText, nodeType, scriptKindLabel, stableJson, textChange, timerText, type Family } from './labels';
 import { flowScripts, nodeMappings, nodeScripts, type MappingSlot, type ScriptSlot } from './slots';
 import { displayName, enclosingNames, plainDocumentation, type Side } from './side';
-import type { CalledRef, ElementChange, FieldChange, Location, MappingChange, ScriptChange } from './types';
+import type { CalledRef, ElementChange, FieldChange, LayoutElement, Location, MappingChange, ScriptChange } from './types';
 
 type FlowModel = TwxProcess | TwxService;
 
@@ -41,7 +41,8 @@ export interface ElementsDiff {
   elements: ElementChange[];
   scripts: ScriptChange[];
   mappings: MappingChange[];
-  layoutOnlyElements: number;
+  /** Elements whose only differences are layout. */
+  layoutElements: LayoutElement[];
   /** Object-level layout (pool width, a service's start point) differs. */
   objectLayout: boolean;
   matches: { byId: number; byName: number; byNeighbors: number };
@@ -513,7 +514,7 @@ export function diffElements(pair: PairContext, base: FlowModel, head: FlowModel
   const flows = matchFlows(base.flows, head.flows, matched.nodes);
   const ctx: Ctx = { pair, base: b, head: h, nodes: matched.nodes, flows, lanes, inService: head.kind === 'service' };
 
-  const out: ElementsDiff = { elements: [], scripts: [], mappings: [], layoutOnlyElements: 0, objectLayout: false, matches: matched.counts };
+  const out: ElementsDiff = { elements: [], scripts: [], mappings: [], layoutElements: [], objectLayout: false, matches: matched.counts };
   const code = { scripts: out.scripts, mappings: out.mappings };
   const nodeLocation = (n: TwxNode, v: View): Location => [v.objectName, ...enclosingNames(n, v.nodes), displayName(n.name)];
   const flowLocation = (f: TwxFlow, v: View): Location => [v.objectName, ...flowEnclosing(f, v), flowName(f, v)];
@@ -537,7 +538,7 @@ export function diffElements(pair: PairContext, base: FlowModel, head: FlowModel
     compareCode(holder(bn, b), holder(hn, h), nodeLocation(hn, h), headObjectId, hn.id, code, changes);
     const renamed = bn.name.trim() !== hn.name.trim();
     if (changes.length === 0 && !renamed) {
-      if (layout) out.layoutOnlyElements++;
+      if (layout) out.layoutElements.push({ element: 'node', id: hn.id, name: common.name });
       continue;
     }
     out.elements.push({
@@ -573,7 +574,7 @@ export function diffElements(pair: PairContext, base: FlowModel, head: FlowModel
     compareCode(flowHolder(bf), flowHolder(hf), flowLocation(hf, h), headObjectId, hf.id, code, changes);
     const renamed = bf.name.trim() !== hf.name.trim();
     if (changes.length === 0 && !renamed) {
-      if (layout) out.layoutOnlyElements++;
+      if (layout) out.layoutElements.push({ element: 'flow', id: hf.id, name: common.name });
       continue;
     }
     out.elements.push({
@@ -605,7 +606,7 @@ export function diffElements(pair: PairContext, base: FlowModel, head: FlowModel
     if (bl.name.trim() !== hl.name.trim()) {
       out.elements.push({ element: 'lane', status: 'changed', ...common, ...(bl.id !== hl.id ? { baseId: bl.id } : {}), previousName: displayName(bl.name), changes: [] });
     } else if ((bl.height ?? null) !== (hl.height ?? null)) {
-      out.layoutOnlyElements++;
+      out.layoutElements.push({ element: 'lane', id: hl.id, name: common.name });
     }
   }
   for (const bl of b.lanes.values()) {

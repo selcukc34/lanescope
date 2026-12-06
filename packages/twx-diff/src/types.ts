@@ -102,6 +102,8 @@ export interface ObjectCounts {
   skippedByVersionId: number;
   /** Unchanged objects whose only differences are positions, sizes or ports. */
   layoutOnly: number;
+  /** Unchanged objects BAW generates (named after their id) whose XML differs only by ids BAW generated again: no visible change. */
+  regenerated: number;
   /** Elements (nodes, flows, lanes) of changed or unchanged objects whose only differences are layout. */
   layoutOnlyElements: number;
 }
@@ -164,14 +166,27 @@ export interface ObjectDiff {
   mappings: MappingChange[];
   /** Elements whose only differences are layout (not listed in `elements`). */
   layoutOnlyElements: number;
+  /** Those elements, in model order (nodes, flows, lanes). */
+  layoutElements: LayoutElement[];
   /** True for an unchanged object whose only differences are layout. */
   layoutOnly?: boolean;
+  /** True for an unchanged object BAW generates whose XML differs only by ids BAW generated again (see ObjectCounts.regenerated). */
+  regenerated?: boolean;
   /** Added and removed objects: what they hold. */
   summary?: ObjectSummary;
   /** Who calls this object (head; base for a removed object). Set for added, removed, renamed and changed objects. */
   callers: CallerRef[];
   /** Objects compared by content only: a digest of the normalised XML of each side. */
   digest?: { base?: string; head?: string };
+}
+
+/** An element whose only differences are layout: moved or resized. */
+export interface LayoutElement {
+  element: ElementType;
+  /** Id in the head. */
+  id: string;
+  /** Name as shown (see ElementChange.name). */
+  name: string;
 }
 
 /** A changed value. `note` alone when the values are not shown (e.g. "changed (+3 −1 lines)"). */

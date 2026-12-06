@@ -1,7 +1,7 @@
 // Names and labels the result uses: node types, script kinds, values on one
 // line, and the helpers that turn two values into a FieldChange.
 
-import type { TwxEventDefinition, TwxLoop, TwxNode, TwxScriptKind } from 'twx-kit/core';
+import { isGeneratedServiceName, type TwxEventDefinition, type TwxLoop, type TwxNode, type TwxObjectKind, type TwxScriptKind } from 'twx-kit/core';
 import type { FieldChange } from './types';
 
 /** Kind families of the node matching: a change of kind within a family is a change, across families a different node. */
@@ -135,6 +135,16 @@ export function flagChange(out: FieldChange[], field: string, before: boolean | 
 export const yesNo = (v: boolean) => (v ? 'yes' : 'no');
 
 /** "+3 −1 lines". */
+/**
+ * True for an object BAW generates and names after its id (the client-side
+ * human service of an inline user task, the service of a UCA), or one with
+ * no name at all.
+ */
+export function isGeneratedObject(kind: TwxObjectKind, id: string, name: string | undefined): boolean {
+  if (name === undefined || name.trim() === '' || name.trim() === id) return true;
+  return kind === 'service' && isGeneratedServiceName(id, name);
+}
+
 export function linesNote(added: number, removed: number): string {
   return `+${added} −${removed} lines`;
 }

@@ -23,7 +23,7 @@ import type {
 } from 'twx-kit/core';
 import { PairContext } from './context';
 import { diffElements, wholeMappings, wholeScripts } from './flowDiff';
-import { flagChange, isActivity, stableJson, textChange, typeText } from './labels';
+import { flagChange, isActivity, isGeneratedObject, stableJson, textChange, typeText } from './labels';
 import { digest, normalizeObjectXml, unorderedContent } from './normalize';
 import { compareText, displayName, enclosingNames, plainDocumentation, type Side } from './side';
 import { flowScripts, lineCount, nodeMappings, nodeScripts } from './slots';
@@ -79,7 +79,7 @@ export function emptyCounts(): DiffCounts {
     businessObjects: emptyTally(),
     otherObjects: emptyTally(),
     toolkits: emptyTally(),
-    objects: { added: 0, removed: 0, renamed: 0, changed: 0, unchanged: 0, versionIdOnly: 0, skippedByVersionId: 0, layoutOnly: 0, layoutOnlyElements: 0 },
+    objects: { added: 0, removed: 0, renamed: 0, changed: 0, unchanged: 0, versionIdOnly: 0, skippedByVersionId: 0, layoutOnly: 0, regenerated: 0, layoutOnlyElements: 0 },
   };
 }
 
@@ -140,7 +140,7 @@ export async function diffObjects(base: Side | undefined, head: Side | undefined
     }
     const diff = await comparePair(pair, b, h);
     if (versionIdChanged) diff.versionIdChanged = true;
-    if (diff.status === 'unchanged' && !diff.layoutOnly && versionIdChanged) counts.objects.versionIdOnly++;
+    if (diff.status === 'unchanged' && !diff.layoutOnly && !diff.regenerated && versionIdChanged) counts.objects.versionIdOnly++;
     matching.elements.byId += diff.elementMatches?.byId ?? 0;
     matching.elements.byName += diff.elementMatches?.byName ?? 0;
     matching.elements.byNeighbors += diff.elementMatches?.byNeighbors ?? 0;
@@ -179,6 +179,7 @@ function unchanged(h: TwxObjectEntry, b: TwxObjectEntry): ObjectDiff {
     scripts: [],
     mappings: [],
     layoutOnlyElements: 0,
+    layoutElements: [],
     callers: [],
   };
 }
@@ -187,6 +188,7 @@ function count(counts: DiffCounts, o: ObjectDiff): void {
   const c = counts.objects;
   c[o.status]++;
   if (o.layoutOnly) c.layoutOnly++;
+  if (o.regenerated) c.regenerated++;
   c.layoutOnlyElements += o.layoutOnlyElements;
   const status = o.status === 'renamed' ? 'changed' : o.status;
   if (status !== 'unchanged') {
@@ -258,6 +260,7 @@ async function comparePair(pair: PairContext, b: TwxObjectEntry, h: TwxObjectEnt
     scripts: [],
     mappings: [],
     layoutOnlyElements: 0,
+    layoutElements: [],
     callers: [],
   };
   const baseName = b.name ?? bm?.name ?? b.id;
@@ -271,9 +274,10 @@ async function comparePair(pair: PairContext, b: TwxObjectEntry, h: TwxObjectEnt
     out.elements = elements.elements;
     out.scripts = elements.scripts;
     out.mappings = elements.mappings;
-    out.layoutOnlyElements = elements.layoutOnlyElements;
+    out.layoutElements = elements.layoutElements;
+    out.layoutOnlyElements = elements.layoutElements.length;
     out.elementMatches = elements.matches;
-    layout = elements.objectLayout || elements.layoutOnlyElements > 0;
+    layout = elements.objectLayout || elements.layoutElements.length > 0;
   } else if (bm?.kind === 'businessObject' && hm?.kind === 'businessObject') {
     compareBusinessObjects(pair, bm, hm, out.changes, out.items);
   } else if (bm?.kind === 'epv' && hm?.kind === 'epv') {
@@ -301,6 +305,8 @@ async function comparePair(pair: PairContext, b: TwxObjectEntry, h: TwxObjectEnt
     if (!detailed) out.digest = { ...(bn !== undefined ? { base: digest(bn) } : {}), ...(hn !== undefined ? { head: digest(hn) } : {}) };
     if (bn !== hn) {
       if (bn === undefined || hn === undefined) out.changes.push({ field: 'Content', note: 'could not be read on one side' });
+      // BAW generates the ids inside such an object again on every save; its elements were paired by name and type and nothing visible changed.
+      else if (detailed && isGeneratedObject(h.kind, h.id, out.name)) out.regenerated = true;
       else out.changes.push({ field: detailed ? 'Other content' : 'Content', note: detailed ? 'changed (not compared in detail)' : 'changed' });
     }
   }
@@ -499,6 +505,7 @@ async function listWhole(side: Side, e: TwxObjectEntry, status: 'added' | 'remov
     scripts: [],
     mappings: [],
     layoutOnlyElements: 0,
+    layoutElements: [],
     callers: [],
   };
   const summary: ObjectSummary = {};

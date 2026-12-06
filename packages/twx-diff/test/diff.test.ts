@@ -10,8 +10,10 @@ import {
   DISCOUNT_SERVICE_ID,
   ENV_SET_ID,
   NOTIFY_SERVICE_ID,
+  ORPHAN_TASK_SERVICE_ID,
   PARCEL_BO_ID,
   PRICE_SERVICE_ID,
+  RETURN_TASK_SERVICE_ID,
   ROUTE_SERVICE_ID,
   SCORE_SERVICE_ID,
   SHIPPING_EPV_ID,
@@ -92,7 +94,9 @@ describe('the synthetic pair', () => {
     const gateway = bpd.elements.find((e) => e.name === 'Approved?');
     expect(gateway).toMatchObject({ id: 'node:approval', baseId: 'node:gateway', matchedBy: 'name', changes: [{ field: 'Default flow', before: 'no' }] });
     expect(bpd.layoutOnlyElements).toBe(1);
-    expect(app.matching.elements).toEqual({ byId: 30, byName: 1, byNeighbors: 0 });
+    expect(bpd.layoutElements).toEqual([{ element: 'node', id: 'node:start', name: 'Start' }]);
+    // byName: "Approved?" and the three elements of the regenerated UI.
+    expect(app.matching.elements).toEqual({ byId: 33, byName: 4, byNeighbors: 0 });
   });
 
   it('a changed script, with its hunks', () => {
@@ -147,7 +151,21 @@ describe('the synthetic pair', () => {
   it('only the versionId changed: read, unchanged, counted, not reported', () => {
     expect(object(DISCOUNT_SERVICE_ID)).toMatchObject({ status: 'unchanged', versionIdChanged: true });
     expect(object(DISCOUNT_SERVICE_ID).layoutOnly).toBeUndefined();
-    expect(app.counts.objects).toMatchObject({ versionIdOnly: 1, skippedByVersionId: 5, unchanged: 7, added: 1, removed: 1, changed: 6 });
+    expect(app.counts.objects).toMatchObject({ versionIdOnly: 1, skippedByVersionId: 8, unchanged: 11, added: 1, removed: 1, changed: 7 });
+  });
+
+  it('a generated object whose ids BAW generated again: unchanged, counted as regenerated', () => {
+    const ui = object(RETURN_TASK_SERVICE_ID);
+    expect(ui).toMatchObject({ status: 'unchanged', regenerated: true, versionIdChanged: true, changes: [], elements: [] });
+    expect(app.counts.objects).toMatchObject({ regenerated: 1, layoutOnly: 1 });
+  });
+
+  it('a generated object with a real change: changed, compared element by element', () => {
+    const orphan = object(ORPHAN_TASK_SERVICE_ID);
+    expect(orphan.status).toBe('changed');
+    expect(orphan.regenerated).toBeUndefined();
+    expect(orphan.name).toBe(ORPHAN_TASK_SERVICE_ID);
+    expect(orphan.elements.map((e) => `${e.status} ${e.name} (was ${e.previousName})`)).toEqual(['changed Review (was Coach)']);
   });
 
   it('a toolkit snapshot changed', () => {
@@ -159,15 +177,15 @@ describe('the synthetic pair', () => {
     const c = app.counts;
     expect([c.processes, c.services, c.activities, c.flows, c.scripts, c.mappings, c.businessObjects, c.otherObjects]).toEqual([
       { added: 0, removed: 0, changed: 1 },
-      { added: 1, removed: 1, changed: 2 },
-      { added: 1, removed: 1, changed: 5 },
+      { added: 1, removed: 1, changed: 3 },
+      { added: 1, removed: 1, changed: 6 },
       { added: 2, removed: 1, changed: 0 },
       { added: 1, removed: 0, changed: 1 },
       { added: 1, removed: 0, changed: 1 },
       { added: 0, removed: 0, changed: 1 },
       { added: 0, removed: 0, changed: 2 },
     ]);
-    expect(app.matching.objects).toEqual({ byId: 13, byName: 0 });
+    expect(app.matching.objects).toEqual({ byId: 18, byName: 0 });
   });
 
   it('is stable: the whole result', async () => {

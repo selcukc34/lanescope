@@ -46,7 +46,7 @@ Inside this repository: `npm run build -w twx-diff`, then `node packages/twx-dif
 
 ## Result
 
-`TwxDiffResult` (`src/types.ts`): per app, the export headers (file name, branch, snapshot, BAW version), counts per category, the number of pairs each matching pass made, toolkit changes, and every object with its status (`added`, `removed`, `renamed`, `changed`, `unchanged`), its changed values, items (inputs, outputs, variables, fields, ...), elements (nodes, flows, lanes), scripts (location, line counts, both texts, hunks), mappings, what an added or removed object holds, and who calls it. Layout-only changes (positions, sizes, ports) are counted, not listed. The result holds file names only, never a path.
+`TwxDiffResult` (`src/types.ts`): per app, the export headers (file name, branch, snapshot, BAW version), counts per category, the number of pairs each matching pass made, toolkit changes, and every object with its status (`added`, `removed`, `renamed`, `changed`, `unchanged`), its changed values, items (inputs, outputs, variables, fields, ...), elements (nodes, flows, lanes), scripts (location, line counts, both texts, hunks), mappings, what an added or removed object holds, and who calls it. Layout-only changes (positions, sizes, ports) are counted and named, not listed as changes. Objects BAW generates (named after their id) whose element ids it generated again, with nothing else changed, are counted as regenerated, not reported. The result holds file names only, never a path.
 
 ## Limits
 
