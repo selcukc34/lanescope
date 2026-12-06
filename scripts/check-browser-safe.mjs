@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Browser-safe check: lanescope-core, lanescope-browser and twx-kit's
-// Node-free entry (twx-kit/core) must run in a browser without Node. Bundles
-// every source file of packages/lanescope-core/src and
-// packages/lanescope-browser/src, and packages/twx-kit/src/core.ts, with
-// esbuild (platform "browser", no shims, nothing written) and fails when
+// Browser-safe check: lanescope-core, lanescope-browser, twx-kit's Node-free
+// entry (twx-kit/core) and twx-diff's root entry must run in a browser
+// without Node. Bundles every source file of packages/lanescope-core/src and
+// packages/lanescope-browser/src, packages/twx-kit/src/core.ts and
+// packages/twx-diff/src/index.ts (with what it imports; twx-diff's Node part,
+// src/node.ts and the CLI, is not reachable from it), with esbuild (platform
+// "browser", no shims, nothing written) and fails when
 //
 //   - anything resolves to vscode, a node:* module or a Node builtin
 //     (fs, path, os, crypto, buffer, ...), named with the file that imports it;
@@ -78,7 +80,7 @@ function nodeGlobalsOf(file) {
   return NODE_GLOBALS.filter((g) => code.includes(`__NODE_GLOBAL_${g}__`));
 }
 
-/** Problems of the bundle of root's lanescope-core (and twx-kit/core), and the size of lanescope-core's root entry. */
+/** Problems of the bundle of root's lanescope-core, lanescope-browser, twx-kit/core and twx-diff, and the size of lanescope-core's root entry. */
 export async function checkBrowserSafe(rootDir) {
   // esbuild reports real paths (on macOS the temp folder is under a symlink).
   const root = existsSync(rootDir) ? realpathSync(rootDir) : rootDir;
@@ -86,6 +88,7 @@ export async function checkBrowserSafe(rootDir) {
     ...tsFiles(path.join(root, 'packages', 'lanescope-core', 'src')),
     ...tsFiles(path.join(root, 'packages', 'lanescope-browser', 'src')),
     path.join(root, 'packages', 'twx-kit', 'src', 'core.ts'),
+    path.join(root, 'packages', 'twx-diff', 'src', 'index.ts'),
   ].filter((f) => existsSync(f));
   const problems = [];
   if (entryPoints.length === 0) return { entryPoints, inputs: 0, problems, size: undefined };
@@ -162,7 +165,7 @@ async function main(argv) {
   const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   const { entryPoints, inputs, problems, size } = await checkBrowserSafe(root);
   if (problems.length > 0) {
-    console.error(`check-browser-safe: ${problems.length} problem(s); lanescope-core must run in a browser without Node:`);
+    console.error(`check-browser-safe: ${problems.length} problem(s); this code must run in a browser without Node:`);
     for (const p of problems) console.error(`  ${p}`);
     return 1;
   }

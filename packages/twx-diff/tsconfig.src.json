@@ -1,0 +1,13 @@
+{
+  // The root entry is Node-free: checked without Node's types (no Buffer,
+  // process, node:*). src/node.ts, src/cli.ts and src/bin.ts are the Node
+  // part (twx-diff/node and the bin). The bundle check is
+  // scripts/check-browser-safe.mjs at the repository root.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/node.ts", "src/cli.ts", "src/bin.ts"]
+}

@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The tests and src/node.ts, src/cli.ts, src/bin.ts use Node; the rest of src/ is checked without Node's types in tsconfig.src.json.
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}
