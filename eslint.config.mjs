@@ -148,6 +148,58 @@ export default tseslint.config(
     },
   },
   {
+    // twx-diff-report: its root entry and its page (src/ui) run in a browser (the report is opened from a
+    // file; the browser extension will show it too): Node-free like lanescope-core, twx-kit only through
+    // twx-kit/core, and text from an export only ever goes into text nodes. Its Node part (src/node.ts,
+    // the CLI) reads and writes files.
+    files: ['packages/twx-diff-report/src/**'],
+    ignores: ['packages/twx-diff-report/src/node.ts', 'packages/twx-diff-report/src/cli.ts', 'packages/twx-diff-report/src/bin.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'vscode', message: 'twx-diff-report is UI-independent of VS Code.' },
+            { name: 'lanescope', message: 'twx-diff-report uses lanescope-core, not Lanescope.' },
+            { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { name: 'twx-diff/node', message: "twx-diff's Node part is for src/node.ts only." },
+            ...NODE_BUILTINS.map((name) => ({ name, message: "twx-diff-report's root entry and page are Node-free; Node code goes to src/node.ts." })),
+          ],
+          patterns: [
+            { group: ['node:*'], message: "twx-diff-report's root entry and page are Node-free; Node code goes to src/node.ts." },
+            { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { group: ['lanescope/*'], message: 'twx-diff-report uses lanescope-core, not Lanescope.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['Buffer', 'process', 'global', 'require', '__dirname', '__filename', 'setImmediate', 'clearImmediate'].map((name) => ({
+          name,
+          message: "twx-diff-report's root entry and page are Node-free: use Uint8Array, TextDecoder and standard JavaScript.",
+        })),
+      ],
+      'no-eval': 'error',
+      'no-implied-eval': 'error',
+      'no-new-func': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]",
+          message: 'Text from an export goes into text nodes only (textContent, ./ui/dom h()).',
+        },
+        {
+          selector: "CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln|createContextualFragment)$/]",
+          message: 'Text from an export goes into text nodes only (textContent, ./ui/dom h()).',
+        },
+        {
+          selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^on/]",
+          message: 'No inline event handlers; use addEventListener.',
+        },
+      ],
+    },
+  },
+  {
     // lanescope-browser runs in Chrome and Edge: the same Node-free rules as lanescope-core, and
     // untrusted text (XML, names from an export or a server) only ever goes into text nodes.
     files: ['packages/lanescope-browser/src/**'],

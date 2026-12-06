@@ -4,6 +4,7 @@ The Node-free logic of Lanescope, shared by the tools in this repository that sh
 
 - **Lanescope**, the read-only VS Code extension (`packages/lanescope`), which bundles it into `dist/extension.js` (and its types into the webview).
 - **lanescope-browser** (`packages/lanescope-browser`), the Chrome and Edge side panel next to Process Designer, which bundles it into its panel and worker.
+- **twx-diff-report** (`packages/twx-diff-report`), the HTML report of a comparison of two exports, which converts the changed processes and services and draws them with `lanescope-core/diagram`.
 
 Private: not published, version `0.0.0`. It is used inside this workspace only, by package name (`lanescope-core` or `lanescope-core/<subpath>`).
 
