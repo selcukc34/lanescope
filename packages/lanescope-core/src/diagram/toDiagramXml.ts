@@ -3,9 +3,13 @@
 // lanes are drawn inside a pool. In memory only: nothing is written to disk,
 // and the source file is never touched.
 
+// bpmn-moddle ships no typings for its entry: ./bpmn-moddle.d.ts declares it, for every program
+// that compiles this file (Lanescope, twx-diff-report), not only lanescope-core's own.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="./bpmn-moddle.d.ts" />
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
-import type { Bounds, FlowNode, FlowNodeKind, Process } from 'lanescope-core/model';
-import { icpDescriptor } from './bpmnReader';
+import type { Bounds, FlowNode, FlowNodeKind, Process } from '../model/model';
+import { icpDescriptor } from './icp';
 import { layoutProcess, type LayoutOptions, type ProcessLayout } from './layout';
 
 export interface DiagramXmlOptions extends LayoutOptions {
@@ -55,7 +59,7 @@ const HAS_DEFAULT = ['bpmn:Activity', 'bpmn:ExclusiveGateway', 'bpmn:InclusiveGa
  * Likewise, lanes hidden by LayoutOptions.hideEmptyLanes are left out.
  *
  * The defaults are meant for display. The export of the laid-out BPMN
- * (src/views/viewerSession.ts, exportDiagramOptions) passes
+ * (Lanescope's src/views/viewerSession.ts, exportDiagramOptions) passes
  * `hideEmptyLanes: false`, so that no lane is lost, and the toolbar's
  * choice for `hideGeneratedFlowLabels`.
  */

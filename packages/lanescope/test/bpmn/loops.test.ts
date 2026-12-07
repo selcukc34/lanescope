@@ -7,7 +7,7 @@
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 import { describe, expect, it } from 'vitest';
 import { readBpmn } from '../../src/bpmn/bpmnReader';
-import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
+import { toDiagramXml } from '../../src/bpmn/diagram';
 import type { FlowNode, Process } from 'lanescope-core/model';
 import { subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
 import { readBpmnPackage } from '../../src/input/bpmnInput';

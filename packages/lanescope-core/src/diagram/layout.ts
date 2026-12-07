@@ -12,9 +12,9 @@
 // and flows are routed with a simple orthogonal router instead.
 
 import type { ElkEdgeSection, ElkExtendedEdge, ElkNode, ElkPort, LayoutOptions as ElkOptions } from 'elkjs/lib/elk-api';
-import type { Bounds, Flow, FlowNode, PortLocation, Process } from 'lanescope-core/model';
-import { EVENT_SIZE, GATEWAY_SIZE, isEvent, isGateway, nodeSize, TASK_SIZE } from 'lanescope-core/node-size';
-import { ELK_TIMEOUT_MS, ElkLayoutError, runElkLayout } from './elkRunner';
+import type { Bounds, Flow, FlowNode, PortLocation, Process } from '../model/model';
+import { EVENT_SIZE, GATEWAY_SIZE, isEvent, isGateway, nodeSize, TASK_SIZE } from '../model/nodeSize';
+import { ELK_TIMEOUT_MS, ElkLayoutError, type ElkRunner } from './elk';
 import { labelScore, placeFlowLabel } from './edgeLabelPlacement';
 import { createRouteBudget, freePort, routeBetweenPorts, type RouteBudget } from './orthogonalRouter';
 
@@ -36,6 +36,13 @@ export interface LayoutOptions {
   hideEmptyLanes?: boolean;
   /** Longest one ELK pass may take, in milliseconds. Default: ELK_TIMEOUT_MS. */
   elkTimeoutMs?: number;
+  /**
+   * Runs ELK, for a diagram whose nodes do not all have bounds (Bob output,
+   * some services). Lanescope passes its worker thread; lanescope-core/diagram-elk
+   * has one that runs in the calling thread. Without it such a diagram cannot be
+   * laid out (an Error); a diagram with bounds never needs it.
+   */
+  runElk?: ElkRunner;
 }
 
 export interface LaneLayout {
@@ -332,7 +339,8 @@ export async function layoutProcess(process: Process, options: LayoutOptions = {
         `Only ${withBounds} of ${nodes.length} nodes have diagram bounds; the whole diagram was laid out again.`,
       );
     }
-    result = await layoutWithElk(bands, graph, warnings, options.elkTimeoutMs ?? ELK_TIMEOUT_MS);
+    if (!options.runElk) throw new Error(`"${graph.poolName}" needs an automatic layout, and no ELK runner was given (LayoutOptions.runElk).`);
+    result = await layoutWithElk(bands, graph, warnings, options.elkTimeoutMs ?? ELK_TIMEOUT_MS, options.runElk);
   }
   return { ...result, flowLabels, hiddenNodeIds, hiddenFlowIds, warnings };
 }
@@ -370,11 +378,11 @@ function buildBands(process: Process, nodes: FlowNode[], hideEmpty: boolean, war
 // ---------------------------------------------------------------------------
 // ELK layout
 
-async function layoutWithElk(bands: Band[], graph: Graph, warnings: string[], timeoutMs: number): Promise<Geometry> {
+async function layoutWithElk(bands: Band[], graph: Graph, warnings: string[], timeoutMs: number, elk: ElkRunner): Promise<Geometry> {
   const { nodes, flows, nodeById, sizes } = graph;
 
   // Pass 1: free layout for horizontal and in-layer order.
-  const free = await runElk(elkGraph(graph, FREE_OPTIONS), graph, timeoutMs);
+  const free = await runElk(elk, elkGraph(graph, FREE_OPTIONS), graph, timeoutMs);
   const freePos = new Map((free.children ?? []).map((c) => [c.id, { x: c.x ?? 0, y: c.y ?? 0 }]));
 
   // Horizontal extent a node takes in its row, including its external label.
@@ -471,7 +479,7 @@ async function layoutWithElk(bands: Band[], graph: Graph, warnings: string[], ti
   });
 
   // Pass 2: route flows and place their labels with the planned positions.
-  const fixed = await runElk(elkGraph(graph, INTERACTIVE_OPTIONS, planned), graph, timeoutMs);
+  const fixed = await runElk(elk, elkGraph(graph, INTERACTIVE_OPTIONS, planned), graph, timeoutMs);
   let shapes = new Map<string, Bounds>();
   let edges = new Map<string, Point[]>();
   let edgeLabels = new Map<string, Bounds>();
@@ -532,14 +540,14 @@ function fitBands(
 }
 
 /**
- * Runs one ELK pass in the layout worker (./elkRunner), which stops it after
- * `timeoutMs`. ELK's running time has no bound: a large, densely cyclic graph
+ * Runs one ELK pass with the runner given (Lanescope's layout worker stops it
+ * after `timeoutMs`). ELK's running time has no bound: a large, densely cyclic graph
  * can keep it busy for minutes or overflow its stack. Either is reported as a
  * readable DiagramTooLargeError.
  */
-async function runElk(input: ElkNode, graph: Graph, timeoutMs: number): Promise<ElkNode> {
+async function runElk(elk: ElkRunner, input: ElkNode, graph: Graph, timeoutMs: number): Promise<ElkNode> {
   try {
-    return await runElkLayout(input, timeoutMs);
+    return await elk(input, timeoutMs);
   } catch (err) {
     const size = `(${graph.nodes.length} nodes, ${graph.flows.length} flows)`;
     if (err instanceof ElkLayoutError && err.reason === 'timeout') {

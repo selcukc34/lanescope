@@ -62,10 +62,11 @@ export default tseslint.config(
     },
   },
   {
-    // lanescope-core runs in a browser too (the planned browser extension): no vscode, no Node API
-    // (builtins, node:*, Buffer, process), no Lanescope or diagram code, and twx-kit only through
-    // its Node-free entry twx-kit/core. Its tests run in Node and may read files.
-    // scripts/check-browser-safe.mjs checks the bundle as well.
+    // lanescope-core runs in a browser too (lanescope-browser, the twx-diff report): no vscode, no
+    // Node API (builtins, node:*, Buffer, process), no Lanescope or viewer code, and twx-kit only
+    // through its Node-free entry twx-kit/core. The diagram XML and layout (src/diagram) use
+    // bpmn-moddle and elkjs; drawing (bpmn-js) stays with the UIs. Its tests run in Node and may
+    // read files. scripts/check-browser-safe.mjs checks the bundle as well.
     files: ['packages/lanescope-core/src/**'],
     rules: {
       'no-restricted-imports': [
@@ -74,16 +75,16 @@ export default tseslint.config(
           paths: [
             { name: 'vscode', message: 'lanescope-core is UI-independent.' },
             { name: 'lanescope', message: 'lanescope-core must not depend on Lanescope; Lanescope depends on lanescope-core.' },
-            { name: 'bpmn-js', message: 'lanescope-core has no diagram or layout code.' },
-            { name: 'bpmn-moddle', message: 'lanescope-core has no diagram or layout code.' },
-            { name: 'elkjs', message: 'lanescope-core has no diagram or layout code.' },
+            { name: 'bpmn-js', message: 'lanescope-core writes diagram XML; drawing it (bpmn-js) is up to the UIs.' },
+            { name: 'elkjs', message: "Import ELK's types from 'elkjs/lib/elk-api' and run it through an ElkRunner (src/diagram/elk.ts)." },
             { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
             ...NODE_BUILTINS.map((name) => ({ name, message: 'lanescope-core is Node-free (it runs in a browser).' })),
           ],
           patterns: [
             { group: ['node:*'], message: 'lanescope-core is Node-free (it runs in a browser).' },
             { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
-            { group: ['bpmn-js/*', 'elkjs/*', 'lanescope/*'], message: 'lanescope-core has no diagram, layout or Lanescope code.' },
+            { group: ['bpmn-js/*', 'lanescope/*'], message: 'lanescope-core has no viewer or Lanescope code.' },
+            { group: ['elkjs/*', '!elkjs/lib', 'elkjs/lib/*', '!elkjs/lib/elk-api', '!elkjs/lib/elk.bundled.js'], message: "Only ELK's types (elkjs/lib/elk-api) and, in src/diagram/elkInThread.ts, its bundled build." },
           ],
         },
       ],
@@ -143,6 +144,58 @@ export default tseslint.config(
           name,
           message: "twx-diff's root entry is Node-free (it runs in a browser): use Uint8Array, TextDecoder and standard JavaScript.",
         })),
+      ],
+    },
+  },
+  {
+    // twx-diff-report: its root entry and its page (src/ui) run in a browser (the report is opened from a
+    // file; the browser extension will show it too): Node-free like lanescope-core, twx-kit only through
+    // twx-kit/core, and text from an export only ever goes into text nodes. Its Node part (src/node.ts,
+    // the CLI) reads and writes files.
+    files: ['packages/twx-diff-report/src/**'],
+    ignores: ['packages/twx-diff-report/src/node.ts', 'packages/twx-diff-report/src/cli.ts', 'packages/twx-diff-report/src/bin.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'vscode', message: 'twx-diff-report is UI-independent of VS Code.' },
+            { name: 'lanescope', message: 'twx-diff-report uses lanescope-core, not Lanescope.' },
+            { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { name: 'twx-diff/node', message: "twx-diff's Node part is for src/node.ts only." },
+            ...NODE_BUILTINS.map((name) => ({ name, message: "twx-diff-report's root entry and page are Node-free; Node code goes to src/node.ts." })),
+          ],
+          patterns: [
+            { group: ['node:*'], message: "twx-diff-report's root entry and page are Node-free; Node code goes to src/node.ts." },
+            { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
+            { group: ['lanescope/*'], message: 'twx-diff-report uses lanescope-core, not Lanescope.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['Buffer', 'process', 'global', 'require', '__dirname', '__filename', 'setImmediate', 'clearImmediate'].map((name) => ({
+          name,
+          message: "twx-diff-report's root entry and page are Node-free: use Uint8Array, TextDecoder and standard JavaScript.",
+        })),
+      ],
+      'no-eval': 'error',
+      'no-implied-eval': 'error',
+      'no-new-func': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]",
+          message: 'Text from an export goes into text nodes only (textContent, ./ui/dom h()).',
+        },
+        {
+          selector: "CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln|createContextualFragment)$/]",
+          message: 'Text from an export goes into text nodes only (textContent, ./ui/dom h()).',
+        },
+        {
+          selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^on/]",
+          message: 'No inline event handlers; use addEventListener.',
+        },
       ],
     },
   },

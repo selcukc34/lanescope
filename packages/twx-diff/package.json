@@ -15,7 +15,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./testing": "./test/syntheticPair.ts"
   },
   "bin": {
     "twx-diff": "./dist/twx-diff.cjs"

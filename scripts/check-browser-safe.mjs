@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Browser-safe check: lanescope-core, lanescope-browser, twx-kit's Node-free
-// entry (twx-kit/core) and twx-diff's root entry must run in a browser
-// without Node. Bundles every source file of packages/lanescope-core/src and
-// packages/lanescope-browser/src, packages/twx-kit/src/core.ts and
-// packages/twx-diff/src/index.ts (with what it imports; twx-diff's Node part,
-// src/node.ts and the CLI, is not reachable from it), with esbuild (platform
+// entry (twx-kit/core), twx-diff's root entry and twx-diff-report's root
+// entry and page must run in a browser without Node. Bundles every source
+// file of packages/lanescope-core/src and packages/lanescope-browser/src,
+// packages/twx-kit/src/core.ts, packages/twx-diff/src/index.ts,
+// packages/twx-diff-report/src/index.ts and its page
+// (src/ui/standalone.ts) (with what they import; the Node parts, src/node.ts
+// and the CLIs, are not reachable from them), with esbuild (platform
 // "browser", no shims, nothing written) and fails when
 //
 //   - anything resolves to vscode, a node:* module or a Node builtin
@@ -39,13 +41,17 @@ const NODE_GLOBALS = ['Buffer', 'process', 'global', 'require', '__dirname', '__
  * browser code that only tests for the global or brings its own polyfill:
  * jszip resolves to its browser build (dist/jszip.min.js: `typeof Buffer`
  * support checks, a setImmediate polyfill on the global object), and
- * fast-xml-parser tests `typeof Buffer !== "undefined"` before using it.
- * The smoke test (packages/lanescope-core/test/browser) runs the bundle
- * without these globals.
+ * fast-xml-parser tests `typeof Buffer !== "undefined"` before using it, and
+ * elkjs's browserify build (elk.bundled.js, lanescope-core/diagram-elk)
+ * names `global` only in `typeof global` tests and `require` only as
+ * browserify's own module function. The smoke test
+ * (packages/lanescope-core/test/browser) runs the bundle without these
+ * globals.
  */
 export const THIRD_PARTY_NODE_GLOBALS = {
   jszip: ['Buffer', 'process', 'global', 'require', 'setImmediate'],
   'fast-xml-parser': ['Buffer'],
+  elkjs: ['global', 'require'],
 };
 
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('_')));
@@ -80,7 +86,7 @@ function nodeGlobalsOf(file) {
   return NODE_GLOBALS.filter((g) => code.includes(`__NODE_GLOBAL_${g}__`));
 }
 
-/** Problems of the bundle of root's lanescope-core, lanescope-browser, twx-kit/core and twx-diff, and the size of lanescope-core's root entry. */
+/** Problems of the bundle of root's lanescope-core, lanescope-browser, twx-kit/core, twx-diff and twx-diff-report, and the size of lanescope-core's root entry. */
 export async function checkBrowserSafe(rootDir) {
   // esbuild reports real paths (on macOS the temp folder is under a symlink).
   const root = existsSync(rootDir) ? realpathSync(rootDir) : rootDir;
@@ -89,6 +95,8 @@ export async function checkBrowserSafe(rootDir) {
     ...tsFiles(path.join(root, 'packages', 'lanescope-browser', 'src')),
     path.join(root, 'packages', 'twx-kit', 'src', 'core.ts'),
     path.join(root, 'packages', 'twx-diff', 'src', 'index.ts'),
+    path.join(root, 'packages', 'twx-diff-report', 'src', 'index.ts'),
+    path.join(root, 'packages', 'twx-diff-report', 'src', 'ui', 'standalone.ts'),
   ].filter((f) => existsSync(f));
   const problems = [];
   if (entryPoints.length === 0) return { entryPoints, inputs: 0, problems, size: undefined };
@@ -128,6 +136,8 @@ export async function checkBrowserSafe(rootDir) {
 
   const inputs = Object.keys(result.metafile.inputs).filter((i) => !i.startsWith('(disabled)'));
   for (const input of inputs) {
+    // Stylesheets the report page imports are bundled too; only scripts can name Node's globals.
+    if (!/\.[cm]?[jt]sx?$/.test(input)) continue;
     const found = nodeGlobalsOf(path.resolve(root, input));
     if (found.length === 0) continue;
     if (input.includes('node_modules/')) {

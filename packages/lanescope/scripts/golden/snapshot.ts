@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
+import { toDiagramXml } from '../../src/bpmn/diagram';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import type { Process, ProcessPackage } from 'lanescope-core/model';
 import { subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';

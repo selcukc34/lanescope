@@ -10,9 +10,10 @@ Private, version `0.0.0`, not published yet (the name is meant for npm). The res
 
 | Import | What |
 | --- | --- |
-| `twx-diff` | Node-free (runs in a browser): `diffTwx(baseBytes, headBytes, options)`, `diffApps(base, head, options)` (two opened exports), `diffExportSets(base[], head[], options)` (paired by app), `appKey`, `pairExports`, `renderText`, `renderMarkdown`, `TwxDiffError`, the result types. |
+| `twx-diff` | Node-free (runs in a browser): `diffTwx(baseBytes, headBytes, options)`, `diffApps(base, head, options)` (two opened exports), `diffExportSets(base[], head[], options)` (paired by app), `appKey`, `pairExports`, `renderText`, `renderMarkdown`, `TwxDiffError`, the result types; the labels the renderers use (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `toolkitText`, `locationText`, `fieldText`, …) for other views of the result, and `VERSION`. |
 | `twx-diff/node` | Reading from disk: `openExport(path)`, `diffPaths(base, head, options)` (files or folders), `runCli(argv, io)`. |
 | `twx-diff` (bin) | The command line below (`dist/twx-diff.cjs`, built by `npm run build`). |
+| `twx-diff/testing` | The synthetic pair of the tests (`syntheticPair()`, built in memory from twx-kit's synthetic export), for packages built on the result (twx-diff-report). |
 
 Options: `includeToolkitContents` (default false) also compares the objects of a toolkit whose snapshot changed; `useVersionIds` (default true) skips objects whose `package.xml` versionId did not change.
 
@@ -29,6 +30,8 @@ const result = await diffTwx(await readFile('Loans - 1.2.twx'), await readFile('
 for (const o of result.apps[0].objects) if (o.status !== 'unchanged') console.log(o.status, o.kind, o.name);
 console.log(renderMarkdown(result, { includeCode: false, maxLength: 60000 }));
 ```
+
+[twx-diff-report](../twx-diff-report) turns a result into a self-contained HTML report (diagrams, code diffs); twx-diff does not depend on it.
 
 ## Command line
 

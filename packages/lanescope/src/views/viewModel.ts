@@ -18,7 +18,7 @@ import type {
   ToolkitRef,
 } from 'lanescope-core/model';
 import { isSystemDataToolkit, toolkitKey, toolkitLabel } from 'lanescope-core/model';
-import { toDiagramXml } from '../bpmn/toDiagramXml';
+import { toDiagramXml } from '../bpmn/diagram';
 import { KIND_LABELS, loopTypeText } from 'lanescope-core/labels';
 import { childCounts, subProcessLevelId } from 'lanescope-core/sub-process';
 import { validateProcess } from '../validate/validate';

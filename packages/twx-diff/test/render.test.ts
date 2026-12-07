@@ -1,9 +1,11 @@
 // The renderers: markdown of the synthetic pair (code hidden and shown) as
 // file snapshots, the text form, escaping of hostile names and code, and the
-// stable cut at maxLength.
+// stable cut at maxLength; the version the entry names.
 
+import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { diffTwx, renderMarkdown, renderText, type AppDiff, type ObjectDiff, type TwxDiffResult } from '../src/index';
+import { diffTwx, renderMarkdown, renderText, VERSION, type AppDiff, type ObjectDiff, type TwxDiffResult } from '../src/index';
 import { emptyCounts } from '../src/objects';
 import { syntheticPair } from './syntheticPair';
 
@@ -287,5 +289,12 @@ describe('toolkit lines', () => {
     const text = renderText(r);
     expect(text).toContain('  + HC6TK (snapshot HC6TK 1)\n');
     expect(text).toContain('  ~ Kit: 1.2 → 1.3\n');
+  });
+});
+
+describe('the package entry', () => {
+  it('names the version of package.json', () => {
+    const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { version: string };
+    expect(VERSION).toBe(pkg.version);
   });
 });

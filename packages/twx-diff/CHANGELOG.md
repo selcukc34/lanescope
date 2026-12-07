@@ -15,3 +15,4 @@
 - Toolkit dependencies (added, removed, snapshot changed) and, with `includeToolkitContents`, the objects of toolkits whose snapshot changed.
 - `renderText` and `renderMarkdown` (summary table with a line on how it counts, collapsible sections, links between activities and the objects they call, each script and mapping on one line only, toolkit lines with their snapshots, layout-only elements named, escaping, `includeCode`, `maxLength`).
 - `twx-diff/node` (`diffPaths`, `openExport`) and the `twx-diff` command line (`--format text|markdown|json`, `--include-toolkits`, `--include-code`; exit code 0, 1 or 2).
+- The renderers' labels exported for other views of the result (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `COUNTS_NOTE`, `toolkitText`, `snapshotText`, `locationText`, `fieldText`, `itemText`, `elementTitle`, `elementChangesText`, `mappingTitle`, `layoutText`, `scriptKindLabel`), `VERSION`, and the synthetic pair as `twx-diff/testing`.

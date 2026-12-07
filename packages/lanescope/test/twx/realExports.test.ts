@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Process, ProcessPackage } from 'lanescope-core/model';
 import { readTwxPackage } from '../../src/twx/twxFile';
-import { layoutProcess } from '../../src/bpmn/layout';
+import { layoutProcess } from '../../src/bpmn/diagram';
 import { hasLocalTwx, localTwx, type LocalTwx } from '../localFixtures';
 
 interface Expected {

@@ -20,25 +20,9 @@ import { assertNoDoctype, DOCTYPE_MESSAGE, DoctypeError, hasDoctype } from 'twx-
 import { doctypeOpenErrorMessage, doctypeSkippedWarning } from 'lanescope-core/doctype-messages';
 import { htmlToPlainText } from 'twx-kit/text';
 import { readXsd } from '../xsd/xsdReader';
+import { ICP_NAMESPACE, icpDescriptor } from 'lanescope-core/diagram';
 
-export const ICP_NAMESPACE = 'http://www.ibm.com/xmlns/prod/websphere/ibmbpm/pal/bpmnextension';
-
-/** Moddle descriptor for the IBM BPM PAL BPMN extension. Only what the viewer reads. */
-export const icpDescriptor = {
-  name: 'IBM BPM PAL BPMN extension',
-  prefix: 'icp',
-  uri: ICP_NAMESPACE,
-  xml: { tagAlias: 'lowerCase' },
-  associations: [],
-  types: [
-    {
-      name: 'ServiceTypeHolder',
-      isAbstract: true,
-      extends: ['bpmn:Task'],
-      properties: [{ name: 'serviceType', isAttr: true, type: 'String' }],
-    },
-  ],
-};
+export { ICP_NAMESPACE, icpDescriptor };
 
 const KIND_BY_TYPE: Record<string, FlowNodeKind> = {
   'bpmn:StartEvent': 'startEvent',

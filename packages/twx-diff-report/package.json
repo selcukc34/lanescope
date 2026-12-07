@@ -1,0 +1,38 @@
+{
+  "name": "twx-diff-report",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A self-contained HTML report of a comparison of two business process exports (.twx): the changed processes and services as diagrams with the changes marked, script and mapping code diffs, and tables. Not published.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/twx-diff-report"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope/tree/main/packages/twx-diff-report#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./ui": "./src/ui/app.ts"
+  },
+  "bin": {
+    "twx-diff-report": "./dist/twx-diff-report.cjs"
+  },
+  "scripts": {
+    "build": "npm run typecheck && node esbuild.mjs",
+    "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.src.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "bpmn-js": "18.33.1",
+    "lanescope-core": "0.0.0",
+    "twx-diff": "0.0.0",
+    "twx-kit": "0.0.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2"
+  }
+}

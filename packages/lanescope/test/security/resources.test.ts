@@ -9,8 +9,8 @@
 import { createRequire } from 'node:module';
 import JSZip from 'jszip';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { layoutProcess, MAX_DIAGRAM_FLOWS, MAX_DIAGRAM_NODES } from '../../src/bpmn/layout';
-import { createRouteBudget, routeBetweenPorts } from '../../src/bpmn/orthogonalRouter';
+import { layoutProcess, MAX_DIAGRAM_FLOWS, MAX_DIAGRAM_NODES } from '../../src/bpmn/diagram';
+import { createRouteBudget, routeBetweenPorts } from 'lanescope-core/diagram';
 import { readBpmnZip, DEFAULT_LIMITS } from '../../src/input/bpmnInput';
 import { declaredEntryCount } from 'twx-kit/zip';
 import type { Flow, FlowNode, Process, ProcessPackage } from 'lanescope-core/model';

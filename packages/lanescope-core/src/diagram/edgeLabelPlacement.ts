@@ -9,7 +9,7 @@
 // short segment). The first candidate that touches nothing wins; when every
 // candidate hits something, the one with the lowest score (see labelScore).
 
-import type { Bounds } from 'lanescope-core/model';
+import type { Bounds } from '../model/model';
 import { boundsOverlap } from './labelOverlaps';
 import type { Point } from './layout';
 

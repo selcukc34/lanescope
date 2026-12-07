@@ -4,8 +4,8 @@
 // when they are not there).
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { layoutProcess } from '../../src/bpmn/layout';
-import { toDiagramXml } from '../../src/bpmn/toDiagramXml';
+import { layoutProcess } from '../../src/bpmn/diagram';
+import { toDiagramXml } from '../../src/bpmn/diagram';
 import type { FlowNode, Process, ProcessPackage } from 'lanescope-core/model';
 import { openTwx } from 'twx-kit';
 import { TwxConversion } from 'lanescope-core/twx/context';

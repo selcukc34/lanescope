@@ -11,7 +11,8 @@
 //    the binary.
 //
 // Each run opens the export, runs a Raw XML search and a keyword search,
-// builds the call graph and the first level of the Explorer trees.
+// builds the call graph and the first level of the Explorer trees, and draws
+// a process as diagram XML (ELK in the same thread for one without bounds).
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -90,6 +91,9 @@ function expectSmoke(result: Reported): void {
   expect(result.calls.callersOfService.length).toBeGreaterThan(0);
   expect(result.contents.length).toBeGreaterThan(0);
   expect(result.callRoots.length).toBeGreaterThan(0);
+  expect(result.diagram.shapes).toBeGreaterThan(0);
+  expect(result.diagram.elkShapes).toBe(result.diagram.shapes);
+  expect(result.diagram.xmlStart).toBe('<?xml');
 }
 
 describe('lanescope-core bundled for the browser', () => {
@@ -128,7 +132,9 @@ describe('lanescope-core bundled for the browser', () => {
     const page = path.join(tmp, 'smoke.html');
     // The result goes into the page; --dump-dom prints it once the virtual time budget is spent.
     const script = `function report(json) { const pre = document.createElement('pre'); pre.id = 'result'; pre.textContent = json; document.body.append(pre); }\n${runner()}`;
-    writeFileSync(page, `<!doctype html><html><body><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`);
+    // A file of its own: inline, the "<!--" of bpmn-moddle's XML parser would change how the page ends the script.
+    writeFileSync(path.join(tmp, 'smoke.js'), script);
+    writeFileSync(page, '<!doctype html><html><body><script src="smoke.js"></script></body></html>');
     const run = spawnSync(
       chrome!,
       ['--headless=new', '--disable-gpu', '--no-sandbox', `--user-data-dir=${path.join(tmp, 'profile')}`, '--virtual-time-budget=20000', '--dump-dom', pathToFileURL(page).href],

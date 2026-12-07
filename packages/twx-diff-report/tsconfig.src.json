@@ -1,0 +1,11 @@
+{
+  // The root entry and the UI run in a browser: checked without Node's types.
+  // The Node part (node.ts, cli.ts, bin.ts) is checked in tsconfig.json.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/node.ts", "src/cli.ts", "src/bin.ts"]
+}
