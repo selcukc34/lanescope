@@ -231,6 +231,11 @@ export function twxProcessView(object: ObjectDiff, base: Process | undefined, cu
     if (currentId !== undefined) out.marks[currentId] = 'changed';
   }
 
+  // An added object: twx-diff lists what it holds, not its elements; all of it is new.
+  if (object.status === 'added') {
+    out.added.push({ elementType: 'process', currentId: current.id, label: `${kindLabel(object)} "${current.name || current.id}"`, changes: [] });
+    for (const x of [...current.nodes, ...current.flows]) out.marks[x.id] = 'added';
+  }
   const enclosing = base ? rollUpSubProcesses(out, base, current, subProcessPairs(object, base, current, baseIds, currentIds), subProcessLabel(current)) : {};
   const layout = layoutText(object);
   return {

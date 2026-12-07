@@ -10,7 +10,7 @@ import { syntheticTwxBytes } from 'twx-kit/testing';
 import type { Process, ProcessPackage } from 'lanescope-core/model';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
-import { compareEngine, comparedProcess, compareVersions, versionsDiffer, type ProcessComparison, type VersionComparison } from '../../src/diff/compare';
+import { compareEngine, comparedLevel, comparedProcess, compareVersions, versionsDiffer, type ProcessComparison, type VersionComparison } from '../../src/diff/compare';
 import type { DiffEntry } from '../../src/diff/diff';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
 import { CHECK_STOCK_ID, otherAppHead, packageOf, subProcessPair, syntheticPair } from '../twxPairs';
@@ -147,6 +147,20 @@ describe('twx-diff → the Changes tab and the diagram (synthetic pair)', () => 
     expect(row('Parcel').link).toEqual({ open: 'report', objectId: PARCEL_BO_ID, dataType: 'Parcel' });
     expect(row('Shipping Settings').link).toEqual({ open: 'report', objectId: SHIPPING_EPV_ID });
     expect(row('Synthetic Kit (SYNKIT): 1.0 → 1.1').link).toEqual({ open: 'report' });
+  });
+
+  it('compares a service drawn on its own: a changed one with its marks, an added one all marked added', async () => {
+    const price = (await head.calleeDiagrams!.read(PRICE_SERVICE_ID))!.process;
+    const changed = (await comparedLevel(versions, base, price, { showScripts: false }))!;
+    const script = price.nodes.find((n) => n.originalId === 'svc:script')!.id;
+    expect(changed.marks).toEqual({ [script]: 'changed' });
+    expect(changed.changed.map((e) => `${e.label}: ${e.changes.join('; ')}`)).toEqual(['Script task "Compute Total": Script: changed (+2 −1 lines)']);
+    expect(changed.other!.rows.map((r) => r.label)).toContain('Synthetic Order');
+    expect(changed.other!.rows.map((r) => r.label)).not.toContain('Price Order');
+    const score = (await head.calleeDiagrams!.read(SCORE_SERVICE_ID))!.process;
+    const added = (await comparedLevel(versions, base, score, { showScripts: false }))!;
+    expect(added.added.map((e) => e.label)).toEqual(['Service flow "Score Order"']);
+    expect(Object.values(added.marks)).toEqual([...score.nodes, ...score.flows].map(() => 'added'));
   });
 
   it('gives the mapped expressions of an entry, as the Details tab shows mappings', () => {
