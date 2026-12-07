@@ -19,6 +19,8 @@ export interface ChangesEvents {
   chooseFile(name: string, bytes: Uint8Array): void;
   relist(): void;
   includeToolkits(value: boolean): void;
+  /** Compare: load the chosen baseline again and compare. */
+  reload(): void;
   cancel(): void;
   clearCache(): void;
   openReport(link?: { object?: string }): void;
@@ -33,6 +35,11 @@ const STATUS_TEXT: Record<ChangeObject['status'], string> = { added: 'Added', re
 export class ChangesView {
   readonly element: HTMLElement;
   private readonly baselineButton = h('button', { type: 'button', class: 'secondary baseline-button', 'aria-expanded': 'false', 'aria-controls': 'changes-chooser' });
+  private readonly reloadButton = h('button', { type: 'button', class: 'secondary reload-baseline', title: 'Load the chosen snapshot again (from the cache, else downloaded) and compare' }, 'Compare');
+  /** Track groups opened or closed by the user (by track id), kept when the list is drawn again. */
+  private readonly openTracks = new Map<string, boolean>();
+  /** What the list was drawn from; it is drawn again only when that changes. */
+  private chooserKey: unknown[] = [];
   private readonly chooser = h('div', { class: 'chooser', id: 'changes-chooser', hidden: true });
   private readonly toolkits = h('input', { type: 'checkbox', class: 'include-toolkit-contents' });
   private readonly cacheText = h('span', { class: 'muted cache-info' });
@@ -45,6 +52,7 @@ export class ChangesView {
 
   constructor(private readonly events: ChangesEvents) {
     this.baselineButton.addEventListener('click', () => this.toggleChooser(!this.chooserOpen));
+    this.reloadButton.addEventListener('click', () => events.reload());
     this.toolkits.addEventListener('change', () => events.includeToolkits(this.toolkits.checked));
     const clear = h('button', { type: 'button', class: 'secondary clear-cache', title: 'Remove the snapshot exports and reports Lanescope keeps in this browser' }, 'Clear cache');
     clear.addEventListener('click', () => events.clearCache());
@@ -58,7 +66,7 @@ export class ChangesView {
     this.element = h(
       'section',
       { class: 'changes', 'aria-label': 'Changes' },
-      h('div', { class: 'changes-bar' }, h('span', { class: 'muted' }, 'Compare with:'), this.baselineButton),
+      h('div', { class: 'changes-bar' }, h('span', { class: 'muted' }, 'Compare with:'), this.baselineButton, this.reloadButton),
       this.chooser,
       h(
         'div',
@@ -77,11 +85,15 @@ export class ChangesView {
   render(s: ChangesState): void {
     this.state = s;
     this.toolkits.checked = s.includeToolkits;
-    replace(this.baselineButton, s.baseline ? baselineLabel(s.baseline) : 'Choose…', h('span', { class: 'twisty', 'aria-hidden': 'true' }));
+    const busy = s.activity.kind === 'downloading' || s.activity.kind === 'comparing' || s.activity.kind === 'reporting';
+    const notLoaded = !!s.baseline && !s.loaded && !busy;
+    replace(this.baselineButton, s.baseline ? baselineLabel(s.baseline) : 'Choose…', notLoaded ? h('span', { class: 'muted not-loaded' }, ' — not loaded') : null, h('span', { class: 'twisty', 'aria-hidden': 'true' }));
+    this.reloadButton.hidden = !s.baseline;
+    this.reloadButton.disabled = busy;
     this.cacheText.textContent = s.cache && s.cache.entries > 0 ? `Cache: ${s.cache.entries} snapshot${s.cache.entries === 1 ? '' : 's'}, ${formatBytes(s.cache.bytes)}` : 'Cache: empty';
     // The first time (nothing chosen) the list is open.
     if (!s.baseline && s.head?.kind === 'baw' && !this.chooserOpen && s.choices && 'groups' in s.choices) this.toggleChooser(true);
-    if (this.chooserOpen) this.renderChooser(s);
+    if (this.chooserOpen) this.renderChooser(s, false);
     this.renderStatus(s);
     if (s.summary !== this.shownSummary) {
       this.shownSummary = s.summary;
@@ -99,10 +111,16 @@ export class ChangesView {
     this.chooserOpen = open;
     this.chooser.hidden = !open;
     this.baselineButton.setAttribute('aria-expanded', String(open));
-    if (open && this.state) this.renderChooser(this.state);
+    if (open && this.state) this.renderChooser(this.state, true);
   }
 
-  private renderChooser(s: ChangesState): void {
+  /** Draws the list when what it shows changed (or `force`); else only marks the chosen item, so focus and open groups stay. */
+  private renderChooser(s: ChangesState, force: boolean): void {
+    const key = [s.head, s.choices, s.baseline?.kind, s.baseline && 'snapshotId' in s.baseline ? s.baseline.snapshotId : undefined, s.baseline && 'trackId' in s.baseline ? s.baseline.trackId : undefined];
+    const same = !force && key.length === this.chooserKey.length && key.every((v, i) => v === this.chooserKey[i]);
+    if (same) return;
+    this.chooserKey = key;
+    const focused = document.activeElement instanceof HTMLElement && this.chooser.contains(document.activeElement) ? document.activeElement.dataset.choice : undefined;
     const fileButton = h('button', { type: 'button', class: 'secondary compare-file' }, 'Compare with a .twx file…');
     fileButton.addEventListener('click', () => this.fileInput.click());
     const parts: Array<Node | null> = [];
@@ -118,16 +136,16 @@ export class ChangesView {
     }
     parts.push(h('p', { class: 'muted chooser-file' }, fileButton, ' Not kept: read each time.'));
     replace(this.chooser, ...parts);
+    if (focused !== undefined) this.chooser.querySelector<HTMLElement>(`[data-choice="${CSS.escape(focused)}"]`)?.focus();
   }
 
   private trackGroup(g: TrackGroup, chosen: Baseline | undefined): HTMLElement {
     const choice = (b: Extract<Baseline, { kind: 'snapshot' | 'track' }>, ...content: Array<Node | string | null>) => {
       const selected = chosen?.kind === b.kind && (b.kind === 'snapshot' ? chosen.kind === 'snapshot' && chosen.snapshotId === b.snapshotId : chosen.kind === 'track' && chosen.trackId === b.trackId) && chosen.appId === b.appId;
-      const button = h('button', { type: 'button', class: 'choice', 'aria-pressed': String(selected) }, ...content);
-      button.addEventListener('click', () => {
-        this.toggleChooser(false);
-        this.events.choose(b);
-      });
+      const id = b.kind === 'snapshot' ? `snapshot:${b.snapshotId}` : `track:${b.trackId}`;
+      const button = h('button', { type: 'button', class: 'choice', 'data-choice': id, 'aria-pressed': String(selected) }, ...content);
+      // Also the one chosen already: it is loaded again (never a no-op). The list and its groups stay as they are.
+      button.addEventListener('click', () => this.events.choose(b));
       return h('li', {}, button);
     };
     const appId = this.state?.head?.appId ?? '';
@@ -145,7 +163,9 @@ export class ChangesView {
       ),
     ];
     const note = g.isOpen ? h('span', { class: 'badge' }, 'open in Designer') : g.track.isDefault ? h('span', { class: 'badge' }, 'default') : null;
-    const details = h('details', { class: 'track', open: g.isOpen }, h('summary', {}, trackName, ' ', note, h('span', { class: 'muted' }, ` ${g.snapshots.length} snapshot${g.snapshots.length === 1 ? '' : 's'}`)), h('ul', { class: 'choices' }, ...items));
+    const details = h('details', { class: 'track', 'data-track': g.track.id, open: this.openTracks.get(g.track.id) ?? g.isOpen }, h('summary', {}, trackName, ' ', note, h('span', { class: 'muted' }, ` ${g.snapshots.length} snapshot${g.snapshots.length === 1 ? '' : 's'}`)), h('ul', { class: 'choices' }, ...items));
+    // The group's head opens and closes it only (the browser's <summary>); remembered for the next drawing.
+    details.addEventListener('toggle', () => this.openTracks.set(g.track.id, details.open));
     return details;
   }
 

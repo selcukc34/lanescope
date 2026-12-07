@@ -166,6 +166,8 @@ export interface BaselineRequest {
   bytes?: ArrayBuffer;
   /** Keep the bytes in the cache (snapshots only). */
   cache: boolean;
+  /** Load it again (from the bytes or the cache), not the one held: the user chose it. */
+  fresh?: boolean;
 }
 
 export type PanelRequest =
@@ -255,7 +257,7 @@ export function isPanelRequest(m: unknown): m is PanelRequest {
     case 'treeChildren':
       return TREES.includes(m.tree) && isString(m.node);
     case 'baseline':
-      return isString(m.key) && isBaseline(m.baseline) && typeof m.cache === 'boolean' && (m.bytes === undefined || m.bytes instanceof ArrayBuffer) && (m.headAppId === undefined || isString(m.headAppId));
+      return isString(m.key) && isBaseline(m.baseline) && typeof m.cache === 'boolean' && (m.bytes === undefined || m.bytes instanceof ArrayBuffer) && (m.headAppId === undefined || isString(m.headAppId)) && (m.fresh === undefined || typeof m.fresh === 'boolean');
     case 'compare':
       return typeof m.includeToolkits === 'boolean';
     case 'report':

@@ -41,6 +41,8 @@ export interface ChangesState {
   /** The snapshots and tracks to choose from (BAW only); an error when they could not be listed. */
   choices?: { groups: TrackGroup[] } | { error: string; details?: string[] };
   baseline?: Baseline;
+  /** The worker holds the baseline (it was compared with since it was chosen, remembered or the cache cleared). */
+  loaded: boolean;
   includeToolkits: boolean;
   activity: ChangesActivity;
   summary?: ChangesSummary;
@@ -73,12 +75,14 @@ export const MEMORY_MESSAGE = 'The comparison needs more memory than the browser
 const baselineKeyOf = (head: Extract<Head, { kind: 'baw' }>) => `${head.origin}|${head.appId}`;
 
 export class ChangesController {
-  private state: ChangesState = { includeToolkits: false, activity: { kind: 'idle' } };
+  private state: ChangesState = { includeToolkits: false, loaded: false, activity: { kind: 'idle' } };
   private readonly listeners: Array<(s: ChangesState) => void> = [];
   private abort: AbortController | undefined;
   /** Bumped by every run; a run that is no longer the last one changes nothing. */
   private generation = 0;
   private shown = false;
+  /** The remembered choice runs when the tab is shown; not after Clear cache (until the user chooses or presses Compare). */
+  private autoRun = true;
   /** The report of the summary shown (made once). */
   private reportId: string | undefined;
   private readonly clock: () => number;
@@ -107,7 +111,8 @@ export class ChangesController {
     this.generation++;
     this.reportId = undefined;
     if (!sameApp) {
-      this.set({ head, choices: undefined, baseline: undefined, summary: undefined, compared: undefined, activity: { kind: 'idle' } });
+      this.autoRun = true;
+      this.set({ head, choices: undefined, baseline: undefined, loaded: false, summary: undefined, compared: undefined, activity: { kind: 'idle' } });
       if (head?.kind === 'baw') {
         const stored = await this.deps.platform.loadStored(BASELINES_KEY).catch(() => undefined);
         const remembered = storedBaseline(isRecord(stored) ? stored[baselineKeyOf(head)] : undefined, head.appId);
@@ -130,7 +135,7 @@ export class ChangesController {
     void this.refreshCacheInfo();
     if (head.kind === 'baw' && !this.state.choices && this.state.activity.kind !== 'listing') await this.listChoices();
     const b = this.state.baseline;
-    if (b && b.kind !== 'file' && !this.state.summary && this.state.activity.kind === 'idle') await this.run(b, undefined);
+    if (b && b.kind !== 'file' && this.autoRun && !this.state.summary && this.state.activity.kind === 'idle') await this.run(b, undefined);
   }
 
   hide(): void {
@@ -169,14 +174,28 @@ export class ChangesController {
     }
   }
 
-  /** The user chose a snapshot or a track's tip: remembered for the app, then compared. */
+  /**
+   * The user chose a snapshot or a track's tip (the one chosen already too):
+   * remembered for the app, loaded again (a snapshot from the cache, else
+   * downloaded; a track's tip downloaded) and compared. Never a no-op.
+   */
   async choose(b: Extract<Baseline, { kind: 'snapshot' | 'track' }>): Promise<void> {
     const head = this.state.head;
     if (head?.kind !== 'baw') return;
     const stored = await this.deps.platform.loadStored(BASELINES_KEY).catch(() => undefined);
     await this.deps.platform.saveStored(BASELINES_KEY, { ...(isRecord(stored) ? stored : {}), [baselineKeyOf(head)]: b }).catch(() => undefined);
-    // A track's tip is downloaded again when chosen again; a snapshot comes from the cache.
-    await this.run(b, undefined, b.kind === 'track');
+    await this.run(b, undefined, { download: b.kind === 'track', fresh: true });
+  }
+
+  /** "Compare": loads the chosen (or remembered) baseline again and compares; a file must be chosen again unless the worker holds it. */
+  async reload(): Promise<void> {
+    const b = this.state.baseline;
+    if (!b) return;
+    if (b.kind === 'file') {
+      await this.run(b, undefined);
+      return;
+    }
+    await this.run(b, undefined, { download: b.kind === 'track', fresh: true });
   }
 
   /** "Compare with a .twx file…": the bytes of a file the user picked (never kept). */
@@ -197,9 +216,18 @@ export class ChangesController {
     this.abort?.abort();
   }
 
+  /**
+   * Clear cache: the worker empties IndexedDB and lets go of the baseline it
+   * holds; the comparison shown goes, the choice stays (not loaded).
+   */
   async clearCache(): Promise<void> {
+    this.abort?.abort();
+    this.generation++;
+    this.reportId = undefined;
+    this.autoRun = false;
     try {
-      this.set({ cache: await this.deps.worker.clearCache() });
+      const cache = await this.deps.worker.clearCache();
+      this.set({ cache, loaded: false, summary: undefined, compared: undefined, activity: { kind: 'idle' } });
     } catch (err) {
       this.set({ activity: { kind: 'error', message: 'The cache could not be cleared.', details: [String(err instanceof Error ? err.message : err)] } });
     }
@@ -234,10 +262,12 @@ export class ChangesController {
 
   /**
    * Sets the baseline in the worker (held or cached: no download) and
-   * compares. `bytes`: a file's. `download`: download even when the worker
-   * holds it (a track's tip chosen again).
+   * compares. `bytes`: a file's. `download`: download without asking the
+   * worker (a track's tip chosen). `fresh`: not the one the worker holds
+   * (from the cache, else downloaded).
    */
-  private async run(b: Baseline, bytes: Uint8Array | undefined, download = false): Promise<void> {
+  private async run(b: Baseline, bytes: Uint8Array | undefined, how: { download?: boolean; fresh?: boolean } = {}): Promise<void> {
+    const download = how.download === true;
     const head = this.state.head;
     if (!head) return;
     this.abort?.abort();
@@ -250,14 +280,14 @@ export class ChangesController {
     const key = b.kind === 'snapshot' && head.kind === 'baw' ? snapshotKey(head.origin, head.appId, b.snapshotId) : b.kind === 'track' ? `track:${b.appId}:${b.trackId}` : `file:${b.name}`;
     const headAppId = head.appId;
     const request = (extra: Partial<BaselineRequest>): BaselineRequest => ({ key, baseline: b, cache: b.kind === 'snapshot', ...(headAppId !== undefined ? { headAppId } : {}), ...extra });
-    this.set({ baseline: b, summary: undefined, compared: undefined, activity: { kind: 'comparing', label } });
+    this.set({ baseline: b, loaded: false, summary: undefined, compared: undefined, activity: { kind: 'comparing', label } });
     let downloadMs: number | undefined;
     try {
       let ready = { ready: false, fromCache: false };
       if (bytes) {
         ready = await this.deps.worker.baseline(request({ bytes: toBuffer(bytes) }));
       } else if (!download) {
-        ready = await this.deps.worker.baseline(request({}));
+        ready = await this.deps.worker.baseline(request(how.fresh ? { fresh: true } : {}));
       }
       if (!current()) return;
       if (!ready.ready) {
@@ -282,7 +312,7 @@ export class ChangesController {
       }
       const { summary, ms } = await this.deps.worker.compare(this.state.includeToolkits);
       if (!current()) return;
-      this.set({ summary, compared: { ms, fromCache: ready.fromCache, ...(downloadMs !== undefined ? { downloadMs } : {}) }, activity: { kind: 'idle' } });
+      this.set({ summary, loaded: true, compared: { ms, fromCache: ready.fromCache, ...(downloadMs !== undefined ? { downloadMs } : {}) }, activity: { kind: 'idle' } });
       void this.refreshCacheInfo();
     } catch (err) {
       if (!current()) return;

@@ -87,6 +87,7 @@ const changesView = new ChangesView({
   chooseFile: (name, bytes) => void changes.chooseFile(name, bytes),
   relist: () => void changes.listChoices(),
   includeToolkits: (v) => void changes.setIncludeToolkits(v),
+  reload: () => void changes.reload(),
   cancel: () => changes.cancel(),
   clearCache: () => void changes.clearCache(),
   openReport: (link) => void changes.openReport(link),

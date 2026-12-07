@@ -35,6 +35,7 @@ describe('isPanelRequest', () => {
     expect(isPanelRequest({ type: 'showXml', id: 9, ref: { kind: 'process', id: 'p1', target: { type: 'root' } } })).toBe(true);
     expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: SNAP, cache: true })).toBe(true);
     expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: SNAP, cache: true, bytes: new ArrayBuffer(1), headAppId: '2066.a' })).toBe(true);
+    expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: SNAP, cache: true, fresh: true })).toBe(true);
     expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: { kind: 'track', appId: 'a', trackId: 't', trackName: 'T' }, cache: false })).toBe(true);
     expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: { kind: 'file', name: 'a.twx' }, cache: false })).toBe(true);
     expect(isPanelRequest({ type: 'compare', id: 11, includeToolkits: false })).toBe(true);
@@ -67,6 +68,7 @@ describe('isPanelRequest', () => {
     [{ type: 'baseline', id: 1, key: 'k', baseline: { kind: 'url', url: 'https://x' }, cache: true }],
     [{ type: 'baseline', id: 1, key: 'k', baseline: SNAP, cache: true, bytes: [1] }],
     [{ type: 'compare', id: 1 }],
+    [{ type: 'baseline', id: 1, key: 'k', baseline: SNAP, cache: true, fresh: 'yes' }],
   ])('drops %j', (m) => {
     expect(isPanelRequest(m)).toBe(false);
   });

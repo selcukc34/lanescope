@@ -41,14 +41,14 @@ export class ChangesHolder {
   }
 
   /**
-   * Sets the baseline: the one held when the key is the same, else from the
+   * Sets the baseline: the one held when the key is the same (unless `fresh`), else from the
    * bytes given (checked, and cached for a snapshot), else from the cache.
    * Not ready: neither held, given nor cached (the panel downloads it).
    * Throws with a message for the panel when the export is not the one asked for.
    */
   async setBaseline(req: BaselineRequest): Promise<{ ready: boolean; fromCache: boolean; ms: number }> {
     const started = this.now();
-    if (!req.bytes && this.base?.key === req.key) return { ready: true, fromCache: false, ms: this.now() - started };
+    if (!req.bytes && !req.fresh && this.base?.key === req.key) return { ready: true, fromCache: false, ms: this.now() - started };
     let bytes: Uint8Array | undefined = req.bytes ? new Uint8Array(req.bytes) : undefined;
     let fromCache = false;
     if (!bytes && req.cache && this.cache) {
@@ -109,7 +109,10 @@ export class ChangesHolder {
     this.last = undefined;
   }
 
+  /** Empties the cache and lets go of the baseline held in memory (a snapshot, a track's tip or a file): the next one is loaded again. */
   async clearCache(): Promise<void> {
+    this.base = undefined;
+    this.last = undefined;
     await this.cache?.clear();
   }
 

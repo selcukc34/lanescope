@@ -57,7 +57,7 @@ class FakeWorker implements ChangesWorker {
       if (req.cache) this.cache.add(req.key);
       return { ready: true, fromCache: false, ms: 1 };
     }
-    if (this.held === req.key) return { ready: true, fromCache: false, ms: 1 };
+    if (this.held === req.key && !req.fresh) return { ready: true, fromCache: false, ms: 1 };
     if (req.cache && this.cache.has(req.key)) {
       this.held = req.key;
       return { ready: true, fromCache: true, ms: 1 };
@@ -74,7 +74,9 @@ class FakeWorker implements ChangesWorker {
     return { reportId: `r${this.reports}`, ms: 9 };
   }
   async clearCache() {
+    // As the worker: the cache and the baseline it holds.
     this.cache.clear();
+    this.held = undefined;
     return { entries: 0, bytes: 0 };
   }
   async cacheInfo() {
@@ -304,14 +306,61 @@ describe('ChangesController', () => {
     expect(s.worker.reports).toBe(2);
   });
 
-  it('clears the cache', async () => {
+  it('clears the cache: the comparison goes, the choice stays (not loaded)', async () => {
     const s = setup();
     await s.changes.setHead(HEAD);
     await s.changes.choose(SNAP);
+    expect(s.changes.current.loaded).toBe(true);
     await s.changes.refreshCacheInfo();
     expect(s.changes.current.cache?.entries).toBe(1);
     await s.changes.clearCache();
     expect(s.changes.current.cache).toEqual({ entries: 0, bytes: 0 });
+    expect(s.changes.current).toMatchObject({ baseline: SNAP, loaded: false, activity: { kind: 'idle' } });
+    expect(s.changes.current.summary).toBeUndefined();
+    // Showing the tab again does not download on its own after Clear cache.
+    await s.changes.show();
+    expect(s.requests.filter((r) => r.includes('/export'))).toHaveLength(1);
+  });
+
+  it('downloads the same snapshot once more when it is chosen again after Clear cache', async () => {
+    const s = setup();
+    await s.changes.setHead(HEAD);
+    await s.changes.choose(SNAP);
+    await s.changes.clearCache();
+    const before = s.requests.filter((r) => r.includes('/export')).length;
+    await s.changes.choose(SNAP);
+    expect(s.requests.filter((r) => r.includes('/export')).slice(before)).toEqual([EXPORT_SNAPSHOT]);
+    expect(s.changes.current).toMatchObject({ loaded: true, compared: { fromCache: false, downloadMs: expect.any(Number) } });
+    expect(s.changes.current.summary).toBeDefined();
+  });
+
+  it('Compare loads the remembered choice again after Clear cache (downloading it)', async () => {
+    const s = setup();
+    await s.changes.setHead(HEAD);
+    await s.changes.choose(SNAP);
+    await s.changes.clearCache();
+    const before = s.requests.filter((r) => r.includes('/export')).length;
+    await s.changes.reload();
+    expect(s.requests.filter((r) => r.includes('/export')).slice(before)).toEqual([EXPORT_SNAPSHOT]);
+    expect(s.changes.current.summary).toBeDefined();
+    // With nothing chosen, Compare does nothing.
+    const other = setup();
+    await other.changes.setHead(HEAD);
+    await other.changes.reload();
+    expect(other.requests).toEqual([]);
+  });
+
+  it('choosing the chosen snapshot again compares again, from the cache (never a no-op)', async () => {
+    const s = setup();
+    await s.changes.setHead(HEAD);
+    await s.changes.choose(SNAP);
+    const exports = s.requests.filter((r) => r.includes('/export')).length;
+    await s.changes.choose({ ...SNAP });
+    expect(s.requests.filter((r) => r.includes('/export')).length).toBe(exports);
+    expect(s.worker.compares).toHaveLength(2);
+    // Asked for again (fresh), not the one held: it came from the cache.
+    expect(s.worker.requests.at(-1)).toMatchObject({ fresh: true });
+    expect(s.changes.current.compared).toMatchObject({ fromCache: true });
   });
 });
 

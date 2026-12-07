@@ -50,12 +50,20 @@ describe.skipIf(!CHROME || !HAS_OPENSSL)('Changes in headless Chrome', { timeout
   let browser: Browser;
   let id: string;
   let panel: Page;
+  let designer: Page;
   const errors: string[] = [];
   const requests: string[] = [];
 
   const text = (selector: string) => panel.eval<string>(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
   const visible = (selector: string) => `(() => { const e = document.querySelector(${JSON.stringify(selector)}); return !!e && e.offsetParent !== null; })()`;
   const exports = () => baw.requests.filter((r) => r.path.includes('/export?snapshot='));
+  /** Opens the list of snapshots unless it is open (choosing keeps it open). */
+  const openChooser = async () => {
+    if ((await panel.eval<string>("document.querySelector('.baseline-button').getAttribute('aria-expanded')")) !== 'true') await panel.click('.baseline-button');
+    await panel.waitFor(visible('.chooser'), 'the list of snapshots');
+  };
+  /** The summary shown, its download done. */
+  const summaryShown = () => panel.waitFor("document.querySelector('.changes-app') && !document.querySelector('.changes-status progress')", 'the summary');
   /** Watches a page: console errors, exceptions, CSP reports and requests. */
   const watch = async (page: Page) => {
     await page.send('Log.enable');
@@ -108,7 +116,7 @@ describe.skipIf(!CHROME || !HAS_OPENSSL)('Changes in headless Chrome', { timeout
     await browser.send('Storage.setCookies', {
       cookies: [{ ...SESSION_COOKIE, domain: '127.0.0.1', path: '/', secure: true, httpOnly: true, sameSite: 'Strict' }],
     });
-    await browser.open(designerUrl(baw.origin, SYN_BRANCH_ID));
+    designer = await browser.open(designerUrl(baw.origin, SYN_BRANCH_ID));
     panel = await browser.open('about:blank');
     await watch(panel);
     await panel.navigate(`chrome-extension://${id}/panel.html`);
@@ -172,12 +180,12 @@ describe.skipIf(!CHROME || !HAS_OPENSSL)('Changes in headless Chrome', { timeout
   });
 
   it('refuses the export BAW sends for a wrong snapshot id, then takes 1.0 from the cache', async () => {
-    await panel.click('.baseline-button');
+    await openChooser();
     await panel.click('.chooser .choice', '0.9');
     await panel.waitFor(`document.querySelector('.changes-status .error-text')?.textContent === ${JSON.stringify(WRONG_BASELINE_MESSAGE)}`, 'the refusal');
     expect(await panel.eval<boolean>("!!document.querySelector('.changes-app')")).toBe(false);
     const before = exports().length;
-    await panel.click('.baseline-button');
+    await openChooser();
     await panel.click('.chooser .choice', '1.0');
     await panel.waitFor("document.querySelector('.changes-app')", 'the summary');
     expect(exports().length).toBe(before);
@@ -205,20 +213,61 @@ describe.skipIf(!CHROME || !HAS_OPENSSL)('Changes in headless Chrome', { timeout
     for (const page of [report, atObject, panel]) expect(await page.eval<string[]>('window.__csp')).toEqual([]);
   });
 
-  it('clears the cache: the next comparison downloads again', async () => {
+  it('Clear cache lets go of the snapshot: shown as not loaded, chosen again it is downloaded again', async () => {
     // The report tabs came to the front: the panel's tab again, for real clicks.
     await panel.activate();
     await panel.click('.clear-cache');
     await panel.waitFor("document.querySelector('.cache-info')?.textContent === 'Cache: empty'", 'the cache emptied');
+    await panel.waitFor("!document.querySelector('.changes-app')", 'the comparison gone');
+    expect(await text('.baseline-button')).toBe('Main › 1.0 — not loaded');
     const before = exports().length;
-    // The panel opened again (the worker's held baseline is gone): the remembered choice downloads.
+    // The same snapshot again (the F5 finding: it was a no-op, the worker still held it).
+    await openChooser();
+    await panel.click('.chooser .choice', '1.0');
+    await summaryShown();
+    expect(exports().length).toBe(before + 1);
+    expect(await text('.baseline-button')).toBe('Main › 1.0');
+    // The list stays open, the group too.
+    expect(await panel.eval<boolean>(visible('.chooser'))).toBe(true);
+    expect(await panel.eval<boolean>("document.querySelector('.chooser .track').open")).toBe(true);
+    // Chosen again with the keyboard: compared again, from the cache (no download).
+    await panel.eval("document.querySelector('.chooser .choice[aria-pressed=\"true\"]').focus(), true");
+    await panel.press('Enter');
+    await panel.waitFor("document.querySelector('.changes-info')?.textContent.includes('from the cache')", 'compared from the cache');
+    expect(exports().length).toBe(before + 1);
+  });
+
+  it('a track group head only opens and closes the group', async () => {
+    const requests = baw.requests.length;
+    const chosen = await text('.baseline-button');
+    const feature = "[...document.querySelectorAll('.chooser .track')].find((t) => t.querySelector('summary').firstChild.textContent === 'Feature')";
+    expect(await panel.eval<boolean>(`${feature}.open`)).toBe(false);
+    await panel.click('.chooser .track summary', 'Feature');
+    await panel.waitFor(`${feature}.open`, 'the group opened');
+    await panel.click('.chooser .track summary', 'Feature');
+    await panel.waitFor(`!${feature}.open`, 'the group closed');
+    expect(baw.requests.length).toBe(requests);
+    expect(await text('.baseline-button')).toBe(chosen);
+  });
+
+  it('Compare loads the chosen snapshot again after Clear cache, downloading it', async () => {
+    await panel.click('.clear-cache');
+    await panel.waitFor("document.querySelector('.baseline-button')?.textContent === 'Main › 1.0 — not loaded'", 'not loaded');
+    const before = exports().length;
+    await panel.click('.reload-baseline');
+    await summaryShown();
+    expect(exports().length).toBe(before + 1);
+    // The panel opened again: the remembered choice runs from the cache. The Designer tab is the web tab used last.
+    await designer.activate();
+    await panel.activate();
     await panel.navigate(`chrome-extension://${id}/panel.html`);
     await panel.waitFor("document.querySelector('.source .meta')?.textContent.startsWith('Downloaded')", 'the download');
     await panel.click('#tab-changes');
-    await panel.waitFor("document.querySelector('.changes-app')", 'the summary of the remembered snapshot');
+    await summaryShown();
     expect(await text('.baseline-button')).toBe('Main › 1.0');
     expect(exports().length).toBe(before + 1);
   });
+
 
   it('sent no request but to the fake BAW and logged no error', () => {
     const outside = requests.filter((u) => !u.startsWith(baw.origin) && !u.startsWith(`chrome-extension://${id}/`) && u !== 'about:blank');

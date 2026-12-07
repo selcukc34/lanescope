@@ -281,5 +281,16 @@ describe('BaselineCache', () => {
     expect(await ask(s, { type: 'cacheInfo' }, 'cache')).toEqual({ type: 'cache', id: next, entries: 1, bytes: pair.base.length });
     expect(await ask(s, { type: 'clearCache' }, 'cache')).toMatchObject({ entries: 0, bytes: 0 });
     expect(store.cleared).toBe(1);
+    // The baseline held in memory goes too: it must be loaded again.
+    expect(await ask(s, { type: 'baseline', key: KEY, baseline: SNAPSHOT, cache: true }, 'baseline')).toMatchObject({ ready: false });
+    expect(await s.handle({ type: 'compare', id: ++next, includeToolkits: false })).toMatchObject({ type: 'failed' });
+  });
+
+  it('loads a fresh baseline from the cache rather than the one held', async () => {
+    const { s, store } = await session();
+    await ask(s, { type: 'baseline', key: KEY, baseline: SNAPSHOT, cache: true, bytes: buffer(pair.base) }, 'baseline');
+    const reads = store.reads;
+    expect(await ask(s, { type: 'baseline', key: KEY, baseline: SNAPSHOT, cache: true, fresh: true }, 'baseline')).toMatchObject({ ready: true, fromCache: true });
+    expect(store.reads).toBe(reads + 1);
   });
 });
