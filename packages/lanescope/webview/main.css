@@ -768,6 +768,41 @@ table.grid td {
   color: var(--vscode-editor-background);
 }
 
+/* Two TWX exports: the app's other changed objects, folded until opened. */
+.other-objects > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+
+/* A changed mapping or script in the Details tab, line by line (text only). */
+.code-change {
+  margin-top: 6px;
+}
+
+.code-change-title {
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 2px;
+}
+
+.code.diff .diff-line {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.code.diff .diff-line.added {
+  background: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.2));
+}
+
+.code.diff .diff-line.removed {
+  background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.2));
+}
+
+.code.diff .diff-line.hunk {
+  color: var(--vscode-descriptionForeground);
+}
+
 /* The drill-down arrow of a sub-process (./drilldown.ts): only while the sub-process is selected. */
 .djs-overlays .ls-drilldown {
   display: none;

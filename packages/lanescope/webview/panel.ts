@@ -40,6 +40,7 @@ import {
   type SearchTarget,
 } from 'lanescope-core/search';
 import { rawMatchesSummary, rawTruncatedNote, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
+import type { DiffEntry } from '../src/diff/diff';
 import type { TraceRow, TraceTarget } from '../src/trace/trace';
 import { clear, h } from './dom';
 import {
@@ -47,6 +48,7 @@ import {
   catchesText,
   changeCount,
   changeGroups,
+  changeOf,
   changesTabTitle,
   type ChangeRow,
   comparedWithText,
@@ -55,6 +57,7 @@ import {
   isLinkedType,
   NOTHING_TO_COMPARE,
   notCheckedText,
+  notListedText,
   STEP_KIND_LABELS,
   stepNote,
   TRACE_ICONS,
@@ -156,6 +159,8 @@ export class SidePanel {
   private searchActive: string | undefined;
   /** Objects whose Callers list is open (by object key); kept over rebuilds of the list. */
   private readonly callersOpen = new Set<string>();
+  /** The Other objects group of the Changes tab is open; kept over redraws. */
+  private otherObjectsOpen = false;
 
   constructor(
     private readonly onTabChange: (tab: TabId) => void,
@@ -284,6 +289,8 @@ export class SidePanel {
     };
     const ctx: NodeContext = { types, callees: this.data.callees ?? {}, openCallee: (id) => this.onOpenCallee(id) };
     body.append(details ? renderElement(details, ctx) : renderProcess(this.data.process, types));
+    const change = id !== undefined && details ? changeOf(this.data.diff, id) : undefined;
+    if (change) body.append(renderChange(change.status, change.entry));
   }
 
   /** Shows a business object in the Data tab, and one of its fields when given. */
@@ -720,12 +727,15 @@ export class SidePanel {
       return;
     }
     body.append(this.comparedWith(diff));
+    if (diff.fallback !== undefined) body.append(h('p', { class: 'hint' }, diff.fallback));
     if (diff.note !== undefined) {
       body.append(h('p', { class: 'hint' }, diff.note));
       return;
     }
+    const notListed = diff.other ? notListedText(diff.other) : '';
     if (changeCount(diff) === 0) {
       body.append(h('p', { class: 'empty' }, 'No changes.'));
+      if (notListed) body.append(h('p', { class: 'hint not-listed' }, notListed));
       return;
     }
     const groups = changeGroups(diff, data.elements);
@@ -742,6 +752,28 @@ export class SidePanel {
       ].filter((x): x is HTMLElement => x !== null),
     );
     if (groups.removed.length > 0) body.append(h('p', { class: 'hint' }, 'Removed elements are not drawn.'));
+    if (diff.layout !== undefined) body.append(h('p', { class: 'hint' }, diff.layout));
+    if (diff.unmapped && diff.unmapped.length > 0) {
+      body.append(h('p', { class: 'hint unmapped' }, `Not in the diagram: ${diff.unmapped.join(', ')}`));
+    }
+    if (diff.other && diff.other.rows.length > 0) body.append(this.otherObjects(diff.other));
+    if (notListed) body.append(h('p', { class: 'hint not-listed' }, notListed));
+  }
+
+  /** The other changed objects of two TWX exports (twx-diff's lines), folded until opened; kept open over redraws. */
+  private otherObjects(other: NonNullable<DiffView['other']>): HTMLElement {
+    const rows = other.rows.map((r) =>
+      h(
+        'li',
+        { class: `change ${r.status === 'renamed' ? 'changed' : r.status}` },
+        h('div', { class: 'change-line' }, h('span', { class: `badge kind diff-${r.status === 'renamed' ? 'changed' : r.status}` }, r.kind), h('span', { class: 'change-label' }, r.label)),
+        r.lines.length > 0 ? h('ul', { class: 'change-details' }, ...r.lines.map((l) => h('li', {}, l))) : null,
+      ),
+    );
+    const details = h('details', { class: 'changes other-objects' }, h('summary', {}, `Other objects (${other.rows.length})`), h('ul', { class: 'change-list' }, ...rows));
+    if (this.otherObjectsOpen) details.open = true;
+    details.addEventListener('toggle', () => (this.otherObjectsOpen = details.open));
+    return details;
   }
 
   private comparedWith(diff: DiffView): HTMLElement {
@@ -869,6 +901,39 @@ function renderProcess(p: ProcessSummary, revealType: RevealType): HTMLElement {
     p.toolkits && p.toolkits.length > 0
       ? section('Toolkits', h('ul', { class: 'params' }, ...p.toolkits.map((t) => h('li', {}, t))))
       : null,
+  );
+}
+
+/**
+ * The Changes section of an added or changed element's Details: its change
+ * lines, then its mappings and scripts line by line (two TWX exports; a
+ * script only while lanescope.showScripts is on). Text only.
+ */
+function renderChange(status: 'added' | 'changed', entry: DiffEntry): HTMLElement {
+  const code = (entry.code ?? []).map((c) =>
+    h(
+      'div',
+      { class: 'code-change' },
+      h('div', { class: 'code-change-title' }, c.title),
+      h(
+        'pre',
+        { class: 'code diff' },
+        ...c.hunks.flatMap((hunk) => [
+          ...(hunk.header ? [h('span', { class: 'diff-line hunk' }, hunk.header)] : []),
+          ...hunk.lines.map((l) => h('span', { class: `diff-line ${l.op}` }, `${l.op === 'added' ? '+' : l.op === 'removed' ? '-' : ' '}${l.text}`)),
+        ]),
+      ),
+    ),
+  );
+  return section(
+    'Changes',
+    h(
+      'div',
+      { class: `change ${status}` },
+      h('div', { class: 'change-line' }, h('span', { class: `badge kind diff-${status}` }, STATUS_LABELS[status]), h('span', { class: 'change-label' }, entry.label)),
+      entry.changes.length > 0 ? h('ul', { class: 'change-details' }, ...entry.changes.map((c) => h('li', {}, c))) : null,
+      ...code,
+    ),
   );
 }
 

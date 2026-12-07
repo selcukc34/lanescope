@@ -28,7 +28,7 @@ import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
 import { BPD_ID, DISCOUNT_SERVICE_ID, KIT_ENTRY, NOTIFY_SERVICE_ID, PRICE_SERVICE_ID, SEND_NOTICE_ID, syntheticTwxPackage } from '../syntheticPackage';
-import { BPD_ENTRY, editedTwxPackage, renameInBpd } from '../twxPairs';
+import { BPD_ENTRY, CHECK_STOCK_ID, editedTwxPackage, packageOf, renameInBpd, subProcessPair, syntheticPair } from '../twxPairs';
 
 const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 
@@ -255,6 +255,31 @@ async function renderOf(open: ProcessPackage, base: ProcessPackage): Promise<{ w
   return { withShow, again: renders[renders.length - 1] };
 }
 
+/**
+ * Compare With… between two TWX exports (twx-diff): the render after the
+ * base was picked, with "Synthetic Order" chosen, and (`level`) the one of a
+ * sub-process level opened then.
+ */
+async function twxRenders(pair: { base: Uint8Array; head: Uint8Array }, level?: string): Promise<{ root: RenderMessage; level?: RenderMessage }> {
+  const renders: RenderMessage[] = [];
+  const head = await packageOf(pair.head, '/work/Synthetic App - 1.1.twx');
+  const base = await packageOf(pair.base, '/work/Synthetic App - 1.0.twx');
+  const s = new ViewerSession({
+    fileName: 'Synthetic App - 1.1.twx',
+    load: async () => head,
+    post: (m) => void (m.type === 'render' && renders.push(m)),
+    comparer: { chooseBase: async () => '/work/Synthetic App - 1.0.twx', loadBase: async () => base, failed: () => undefined },
+  });
+  await s.start();
+  await s.handleMessage({ type: 'ready' });
+  await s.handleMessage({ type: 'selectProcess', processId: head.processes.find((p) => p.name === 'Synthetic Order')!.id });
+  await s.requestCompare();
+  const root = renders[renders.length - 1];
+  if (level === undefined) return { root };
+  await s.handleMessage({ type: 'openCallee', calleeId: level, path: s.currentPath });
+  return { root, level: renders[renders.length - 1] };
+}
+
 /** The transform of the diagram's viewport: the same text means the same view (position and zoom). */
 const viewport = `document.querySelector('.djs-container .viewport').getAttribute('transform')`;
 
@@ -286,6 +311,9 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
   let subRender: RenderMessage;
   /** SUB_BPMN: a sub-process that opens and an empty one. */
   let drillRender: RenderMessage;
+  /** Two TWX exports compared with twx-diff: twx-diff's synthetic pair, and the sub-process "Check Stock" of a pair that changes a script inside it. */
+  let twxRender: RenderMessage;
+  let twxCheckStock: RenderMessage;
   let trace: Awaited<ReturnType<typeof traceRenders>>;
   let v1Package: ProcessPackage;
   let subTrace: Awaited<ReturnType<typeof traceRenders>>;
@@ -323,6 +351,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       await readProcessPackage({ path: '/work/order.bpmn', format: 'bpmn', bpmnFileName: 'order.bpmn', bpmnText: SUB_BPMN, xsdFiles: {} }),
     );
     ({ withShow: subRender } = await renderOf(renamed, await syntheticTwxPackage({ subProcess: true })));
+    ({ root: twxRender } = await twxRenders(await syntheticPair()));
+    ({ level: twxCheckStock } = (await twxRenders(await subProcessPair(), `sub:${CHECK_STOCK_ID}`)) as { level: RenderMessage });
     v1Package = v1;
     trace = await traceRenders(v1, readFileSync(DESCRIPTION_MD, 'utf8'));
     subTrace = await traceRenders(
@@ -410,6 +440,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     expect(after.details).toBe('Notify Customer SF');
     expect(after.tab).toBe('Details');
     expect(await page.eval<boolean>(inView)).toBe(true);
+    // Bob output: the Details hold the element only, as before (a Changes section is for two TWX exports).
+    expect(await page.eval<number>(`document.querySelectorAll('[aria-labelledby="tab-details"] .change').length`)).toBe(0);
   });
 
   it('works from the keyboard: Enter on a focused row', async () => {
@@ -437,6 +469,69 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
         `[...document.querySelectorAll('.ls-drilldown')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.closest('.djs-overlays').getAttribute('data-container-id'))`,
       ),
     ).toEqual([checkId]);
+  });
+
+  it('two TWX exports (twx-diff): marks, a row to its Details with its changes, and the other objects', async () => {
+    await page.open(url, twxRender);
+    const shown = await page.eval<{ tab: string; added: string[]; changed: string[]; colours: string[]; other: string; open: boolean; errors: string[] }>(`({
+      tab: document.querySelector('.tab.active').textContent,
+      added: [...document.querySelectorAll('.djs-element.ls-diff-added')].map((e) => e.getAttribute('data-element-id')).sort(),
+      changed: [...document.querySelectorAll('.djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id')).sort(),
+      colours: ['node_score', 'node_done'].map((id) => getComputedStyle(document.querySelector('[data-element-id="' + id + '"] .djs-visual > :first-child')).stroke),
+      other: document.querySelector('.other-objects > summary').textContent,
+      open: document.querySelector('.other-objects').open,
+      errors: window.__errors,
+    })`);
+    // 3 added, 2 removed, 3 changed elements of Synthetic Order, and 9 other objects.
+    expect(shown).toEqual({
+      tab: 'Changes (17)',
+      added: ['flow_score-in', 'flow_score-out', 'node_score'],
+      changed: ['node_approval', 'node_done', 'node_review'],
+      colours: ['rgb(129, 184, 139)', 'rgb(226, 192, 141)'],
+      other: 'Other objects (9)',
+      open: false,
+      errors: [],
+    });
+    expect(await page.eval<string>(`document.querySelector('.not-listed').textContent`)).toBe('Not listed: 1 object regenerated by BAW with no visible change, 1 with layout changes only');
+
+    await page.clickButton('Service task "Score"');
+    const details = await page.eval<{ selected: string[]; title: string; change: string; code: string[] }>(`({
+      selected: [...document.querySelectorAll('.djs-element.selected')].map((e) => e.getAttribute('data-element-id')),
+      title: document.querySelector('[aria-labelledby="tab-details"] h2').textContent,
+      change: document.querySelector('[aria-labelledby="tab-details"] .change .change-line').textContent,
+      code: [...document.querySelectorAll('[aria-labelledby="tab-details"] .code-change')].map((c) => c.textContent),
+    })`);
+    expect(details).toEqual({ selected: ['node_score'], title: 'Score', change: 'AddedService task "Score" (input mappings: amount)', code: ['Input mapping added: amount+tw.local.total'] });
+
+    await page.eval(`document.getElementById('tab-changes').click()`);
+    await page.clickSelector('.other-objects > summary');
+    const other = await page.eval<{ open: boolean; rows: string[] }>(`({
+      open: document.querySelector('.other-objects').open,
+      rows: [...document.querySelectorAll('.other-objects .change-line')].map((r) => r.textContent),
+    })`);
+    expect(other.open).toBe(true);
+    expect(other.rows.slice(0, 3)).toEqual(['Client-side human serviceUnnamed client-side human service 00000000', 'Service flowNotify Customer', 'Service flowPrice Order']);
+    expect(other.rows).toHaveLength(9);
+    expect(await page.eval<string[]>('window.__errors')).toEqual([]);
+  });
+
+  it('two TWX exports: the changed script of an element inside a sub-process, line by line in its Details', async () => {
+    await page.open(url, twxCheckStock);
+    expect(await page.eval<string[]>(`[...document.querySelectorAll('.djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id')).sort()`)).toEqual(['node_count', 'node_reserve']);
+    await page.eval(`document.getElementById('tab-changes').click()`);
+    await page.clickButton('Script task "Count Items" in Check Stock');
+    const code = await page.eval<{ title: string; lines: Array<[string, string]> }>(`({
+      title: document.querySelector('[aria-labelledby="tab-details"] .code-change-title').textContent,
+      lines: [...document.querySelectorAll('[aria-labelledby="tab-details"] .diff-line')].map((l) => [l.className, l.textContent]),
+    })`);
+    expect(code).toEqual({
+      title: 'Script changed (+1 −1 lines)',
+      lines: [
+        ['diff-line hunk', '@@ -1,1 +1,1 @@'],
+        ['diff-line removed', '-tw.local.count = 1;'],
+        ['diff-line added', '+tw.local.count = 2;'],
+      ],
+    });
   });
 
   it('shows our drill-down arrow only on the selected sub-process that opens; a click opens its level and the canvas stays', async () => {
