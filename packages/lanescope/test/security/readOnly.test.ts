@@ -154,7 +154,7 @@ describe('read-only: no API that writes, deletes, edits or runs anything', () =>
     ).toEqual([]);
   });
 
-  it('contributes the commands: open a file, export the shown diagram to a new file, compare with a file and clear that, check against a description, clear that and write a new one; and the Explorer tree commands, which only show things', () => {
+  it('contributes the commands: open a file, export the shown diagram to a new file, compare with a file and clear that, open the diff report (a panel, nothing written), check against a description, clear that and write a new one; and the Explorer tree commands, which only show things', () => {
     const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
       contributes: { commands: Array<{ command: string }>; menus: { commandPalette: Array<{ command: string; when?: string }> } };
     };
@@ -163,6 +163,7 @@ describe('read-only: no API that writes, deletes, edits or runs anything', () =>
       'lanescope.export',
       'lanescope.compare',
       'lanescope.clearComparison',
+      'lanescope.openDiffReport',
       'lanescope.checkDescription',
       'lanescope.clearDescription',
       'lanescope.newDescription',
@@ -181,6 +182,7 @@ describe('read-only: no API that writes, deletes, edits or runs anything', () =>
       'lanescope.export',
       'lanescope.compare',
       'lanescope.clearComparison',
+      'lanescope.openDiffReport',
       'lanescope.checkDescription',
       'lanescope.clearDescription',
       'lanescope.newDescription',

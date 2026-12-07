@@ -31,7 +31,7 @@ Parsing, layout, validation, comparison and trace code (`src/input`, `src/bpmn`,
 
 ## Libraries
 
-Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only), and the workspace packages `twx-kit`, `lanescope-core` and `twx-diff` (bundled into `dist/extension.js`, imported by package name only: `twx-kit`, `lanescope-core`, `twx-diff` or `<package>/<subpath>`). **Ask before adding any other runtime dependency.**
+Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only), and the workspace packages `twx-kit`, `lanescope-core`, `twx-diff` and `twx-diff-report` (bundled into `dist/extension.js` and the webview bundles, imported by package name only: `twx-kit`, `lanescope-core`, `twx-diff`, `twx-diff-report` or `<package>/<subpath>`). **Ask before adding any other runtime dependency.**
 
 ## Webview
 
@@ -41,9 +41,10 @@ Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs
 
 ## Build
 
-`node esbuild.mjs` (`npm run build` at the root) produces two bundles:
-- `dist/extension.js`: extension host (platform `node`, format `cjs`, `vscode` external).
+`node esbuild.mjs` (`npm run build` at the root) produces three bundles:
+- `dist/extension.js`: extension host (platform `node`, format `cjs`, `vscode` external). ELK runs only in the layout worker: `lanescope-core/diagram-elk` is aliased to a stub (`src/bpmn/noElkInThread.ts`).
 - `dist/webview/main.js`: webview UI (platform `browser`, format `iife`).
+- `dist/webview/report.js`: the diff report panel (Open report), twx-diff-report's page (platform `browser`, format `iife`).
 
 `npm run package` at the root writes `lanescope-<version>.vsix` into this folder.
 

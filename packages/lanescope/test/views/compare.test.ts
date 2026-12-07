@@ -9,7 +9,7 @@ import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from 'lanescope-core/model';
 import { parseWebviewMessage, type HostMessage, type RenderMessage } from '../../src/views/protocol';
-import { PROCESSES_ONLY_NOTE, ViewerSession, type CompareHost, type ExportHost, type Timers } from '../../src/views/viewerSession';
+import { PROCESSES_ONLY_NOTE, ViewerSession, type CompareHost, type ExportHost, type ReportHost, type Timers } from '../../src/views/viewerSession';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
 import { PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 import { packageOf, syntheticPair } from '../twxPairs';
@@ -44,6 +44,7 @@ class ManualTimers implements Timers {
 interface Options {
   content: ProcessPackage;
   settings?: { showScripts: boolean };
+  reports?: ReportHost;
   /** What the open dialog gives back, and what reading it gives. */
   bases?: Record<string, ProcessPackage | Error>;
   exporter?: ExportHost;
@@ -80,6 +81,7 @@ function session(options: Options) {
     comparer,
     ...(options.exporter ? { exporter: options.exporter } : {}),
     ...(options.settings ? { settings: options.settings } : {}),
+    ...(options.reports ? { reports: options.reports } : {}),
   });
   return {
     s,
@@ -387,6 +389,53 @@ describe('comparison of two TWX exports (twx-diff)', () => {
   });
 });
 
+describe('Open report: the diff report of two TWX exports', () => {
+  let base: ProcessPackage;
+  let head: ProcessPackage;
+  beforeAll(async () => {
+    const pair = await syntheticPair();
+    base = await packageOf(pair.base, '/work/Synthetic App - 1.0.twx');
+    head = await packageOf(pair.head, '/work/Synthetic App - 1.1.twx');
+  });
+  const host = () => {
+    const shown: Array<{ data: { app: { name: string }; objects: unknown[]; generator: unknown }; title: string }> = [];
+    const failed: string[] = [];
+    const reports: ReportHost = { show: (data, title) => void shown.push({ data, title }), failed: (m) => void failed.push(m) };
+    return { reports, shown, failed };
+  };
+
+  it('is offered for two TWX exports and shows twx-diff-report\'s data of them', async () => {
+    const r = host();
+    const t = await opened({ content: head, bases: { '/work/Synthetic App - 1.0.twx': base }, reports: r.reports });
+    expect(await t.s.openReport()).toBe(false);
+    t.pick('/work/Synthetic App - 1.0.twx');
+    await t.s.requestCompare();
+    expect(t.last().diff!.report).toBe(true);
+    await t.s.handleMessage({ type: 'openReport' });
+    expect(r.failed).toEqual([]);
+    expect(r.shown).toHaveLength(1);
+    expect(r.shown[0].title).toBe('Changes: Synthetic App - 1.0.twx → order-delivery-process.zip');
+    expect(r.shown[0].data.app.name).toBe('Synthetic App');
+    expect(r.shown[0].data.objects.length).toBeGreaterThan(0);
+  });
+
+  it('is not offered for Bob output, nor without a report host', async () => {
+    const r = host();
+    const t = await opened({ content: v2, bases: { '/work/v1.zip': v1 }, reports: r.reports });
+    t.pick('/work/v1.zip');
+    await t.s.requestCompare();
+    expect(t.last().diff!.report).toBeUndefined();
+    expect(await t.s.openReport()).toBe(false);
+    expect(r.shown).toEqual([]);
+
+    const plain = await opened({ content: head, bases: { '/work/base.twx': base } });
+    plain.pick('/work/base.twx');
+    await plain.s.requestCompare();
+    expect(plain.last().diff!.report).toBeUndefined();
+    expect(await plain.s.openReport()).toBe(false);
+  });
+});
+
 describe('exports while comparing', () => {
   it('carry no diff marks: the BPMN, and the XML the webview draws images from', async () => {
     const written: Uint8Array[] = [];
@@ -430,9 +479,10 @@ describe('webview: diff marks stay in the on-screen viewer', () => {
 });
 
 describe('parseWebviewMessage: comparison', () => {
-  it('accepts compareRequest and clearComparison with nothing else in them', () => {
+  it('accepts compareRequest, clearComparison and openReport with nothing else in them', () => {
     expect(parseWebviewMessage({ type: 'compareRequest' })).toEqual({ type: 'compareRequest' });
     expect(parseWebviewMessage({ type: 'clearComparison' })).toEqual({ type: 'clearComparison' });
+    expect(parseWebviewMessage({ type: 'openReport' })).toEqual({ type: 'openReport' });
   });
 
   it('refuses them with any other field', () => {
@@ -440,6 +490,7 @@ describe('parseWebviewMessage: comparison', () => {
       { type: 'compareRequest', path: '/etc/passwd' },
       { type: 'compareRequest', uri: 'file:///x.zip' },
       { type: 'clearComparison', all: true },
+      { type: 'openReport', path: '/tmp/report.html' },
       { type: 'compareRequest', __proto__: { x: 1 }, extra: undefined },
     ]) {
       expect(parseWebviewMessage(value)).toBeUndefined();

@@ -72,6 +72,7 @@ const NO_CHANGES: ChangesActions = {
   includeToolkitsChanged: () => undefined,
   reveal: () => undefined,
   clearComparison: () => undefined,
+  openReport: () => undefined,
   revealTrace: () => undefined,
   clearDescription: () => undefined,
   revealSearch: () => undefined,

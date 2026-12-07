@@ -1,4 +1,8 @@
-// HTML shell of the viewer webview. Pure, so the CSP can be unit-tested.
+// HTML shells of the viewer webview and of the diff report panel. Pure, so
+// the CSP can be unit-tested.
+
+import { jsonForScript } from 'twx-diff-report';
+import { REPORT_DATA_ELEMENT_ID } from './protocol';
 
 export interface WebviewHtmlParams {
   /** webview.cspSource */
@@ -40,6 +44,34 @@ export function buildWebviewHtml(p: WebviewHtmlParams): string {
 </head>
 <body>
   <div id="root"></div>
+  <script nonce="${escapeAttr(p.nonce)}" src="${escapeAttr(p.scriptUri)}"></script>
+</body>
+</html>`;
+}
+
+export interface ReportHtmlParams extends WebviewHtmlParams {
+  /** The data of the report (twx-diff-report's ReportData). */
+  data: unknown;
+}
+
+/**
+ * HTML of a diff report panel (webview/report.ts): the viewer's CSP (only
+ * the bundled script by nonce, the bundled styles, no network), the report's
+ * data as a JSON block, which is data and never runs: twx-diff-report's
+ * jsonForScript writes it so that nothing in it can end the block.
+ */
+export function buildReportHtml(p: ReportHtmlParams): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="${escapeAttr(buildCsp(p.cspSource, p.nonce))}">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="${escapeAttr(p.styleUri)}">
+  <title>${escapeText(p.title)}</title>
+</head>
+<body>
+  <script type="application/json" id="${REPORT_DATA_ELEMENT_ID}">${jsonForScript(p.data)}</script>
   <script nonce="${escapeAttr(p.nonce)}" src="${escapeAttr(p.scriptUri)}"></script>
 </body>
 </html>`;

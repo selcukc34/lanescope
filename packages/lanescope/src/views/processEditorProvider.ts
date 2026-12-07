@@ -25,12 +25,12 @@ import {
   EXPORT_LABELS,
 } from './exportFiles';
 import { EXPORT_FORMATS, type ExportFormat, type HostMessage, type ViewerSettings } from './protocol';
-import { ViewerSession, type CompareHost, type DescriptionHost, type ExportHost } from './viewerSession';
+import { ViewerSession, type CompareHost, type DescriptionHost, type ExportHost, type ReportHost } from './viewerSession';
 import { descriptionCandidates, isWatchedChange, watchPatternFor } from './watchPattern';
 import { MAX_DESCRIPTION_BYTES } from '../trace/description';
 import { DESCRIPTION_TEMPLATE } from '../trace/template';
 import { checkNewDescriptionTarget, newDescriptionPath } from './descriptionFiles';
-import { buildWebviewHtml, createNonce } from './webviewHtml';
+import { buildReportHtml, buildWebviewHtml, createNonce } from './webviewHtml';
 import { ExplorerTrees } from './explorerTree';
 import { readRawCorpus } from '../input/rawFile';
 import { openRawEntry, RAW_SCHEME, RawDocumentProvider } from './rawDocuments';
@@ -40,6 +40,9 @@ export const OPEN_COMMAND = 'lanescope.open';
 export const EXPORT_COMMAND = 'lanescope.export';
 export const COMPARE_COMMAND = 'lanescope.compare';
 export const CLEAR_COMPARISON_COMMAND = 'lanescope.clearComparison';
+export const OPEN_DIFF_REPORT_COMMAND = 'lanescope.openDiffReport';
+/** View type of a diff report panel (webview/report.ts). */
+export const REPORT_VIEW_TYPE = 'lanescope.diffReport';
 export const CHECK_DESCRIPTION_COMMAND = 'lanescope.checkDescription';
 export const CLEAR_DESCRIPTION_COMMAND = 'lanescope.clearDescription';
 export const NEW_DESCRIPTION_COMMAND = 'lanescope.newDescription';
@@ -66,6 +69,7 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
       vscode.commands.registerCommand(EXPORT_COMMAND, () => provider.exportActive()),
       vscode.commands.registerCommand(COMPARE_COMMAND, () => provider.compareActive()),
       vscode.commands.registerCommand(CLEAR_COMPARISON_COMMAND, () => provider.clearActive()),
+      vscode.commands.registerCommand(OPEN_DIFF_REPORT_COMMAND, () => provider.openReportActive()),
       vscode.commands.registerCommand(CHECK_DESCRIPTION_COMMAND, () => provider.checkDescriptionActive()),
       vscode.commands.registerCommand(CLEAR_DESCRIPTION_COMMAND, () => provider.clearDescriptionActive()),
       vscode.commands.registerCommand(NEW_DESCRIPTION_COMMAND, () => provider.newDescriptionActive()),
@@ -119,6 +123,38 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
     if (!(await session.requestCompare())) {
       void vscode.window.showInformationMessage('There is no diagram to compare: it could not be drawn.');
     }
+  }
+
+  /** Lanescope: Open Diff Report: the diff report of the two TWX exports the active viewer compares. */
+  private async openReportActive(): Promise<void> {
+    const session = this.activeSession();
+    if (!session) {
+      void vscode.window.showInformationMessage('Open a .twx file in Lanescope and compare it with another export to see the diff report.');
+      return;
+    }
+    if (!(await session.openReport())) {
+      void vscode.window.showInformationMessage('The diff report compares two .twx exports: use Compare With… to pick the other export.');
+    }
+  }
+
+  /** Open report: shows the diff report in a new panel beside the viewer (webview/report.ts). */
+  private reportHost(): ReportHost {
+    const webviewRoot = vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview');
+    return {
+      show: (data, title) => {
+        const panel = vscode.window.createWebviewPanel(REPORT_VIEW_TYPE, title, vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [webviewRoot] });
+        const webview = panel.webview;
+        webview.html = buildReportHtml({
+          cspSource: webview.cspSource,
+          scriptUri: webview.asWebviewUri(vscode.Uri.joinPath(webviewRoot, 'report.js')).toString(),
+          styleUri: webview.asWebviewUri(vscode.Uri.joinPath(webviewRoot, 'report.css')).toString(),
+          nonce: createNonce((n) => randomBytes(n)),
+          title,
+          data,
+        });
+      },
+      failed: (message) => void vscode.window.showErrorMessage(message),
+    };
   }
 
   /** The active viewer's session and opened file. */
@@ -284,6 +320,7 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
       settings: readSettings(),
       exporter: exportHost(document.uri, () => this.exportState()),
       comparer: compareHost(document.uri),
+      reports: this.reportHost(),
       descriptions: descriptionHost((filePath, byUser) => {
         descriptionWatcher?.dispose();
         descriptionWatcher = filePath ? watchFile(filePath, () => session.descriptionChanged()) : undefined;

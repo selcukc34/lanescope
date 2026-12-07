@@ -1,6 +1,7 @@
-// Builds two bundles:
+// Builds three bundles:
 //   dist/extension.js       - extension host code (Node, CommonJS)
 //   dist/webview/main.js    - webview UI (browser, IIFE)
+//   dist/webview/report.js  - the diff report panel (browser, IIFE)
 // and copies dist/elk.bundled.js, which the layout worker loads
 // (src/bpmn/elkRunner.ts runs ELK in a worker thread, with a time limit).
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -35,11 +36,23 @@ const configs = [
     target: 'node18',
     // elk.bundled.js is copied next to the bundle and loaded by the layout worker.
     external: ['vscode', 'elkjs/lib/elk.bundled.js'],
+    // ELK runs in the layout worker only: the in-thread runner the diff report
+    // would fall back to (it is always given the worker's) is a stub here.
+    alias: { 'lanescope-core/diagram-elk': './src/bpmn/noElkInThread.ts' },
   },
   {
     ...common,
     entryPoints: ['webview/main.ts'],
     outfile: 'dist/webview/main.js',
+    platform: 'browser',
+    format: 'iife',
+    target: 'es2022',
+  },
+  {
+    // The diff report panel: twx-diff-report's page (Open report).
+    ...common,
+    entryPoints: ['webview/report.ts'],
+    outfile: 'dist/webview/report.js',
     platform: 'browser',
     format: 'iife',
     target: 'es2022',

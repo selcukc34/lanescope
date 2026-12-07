@@ -93,6 +93,8 @@ export interface ChangesActions {
   reveal(id: string): void;
   /** Stop comparing with the picked file. */
   clearComparison(): void;
+  /** Open the diff report of the two TWX exports compared. */
+  openReport(): void;
   /** Select a node or flow of the chosen process, opening the sub-processes around it. */
   revealTrace(target: Extract<TraceTarget, { type: 'node' | 'flow' }>): void;
   /** Stop checking against the description. */
@@ -784,7 +786,12 @@ export class SidePanel {
       clearButton = h('button', { class: 'button small', type: 'button', title: 'Stop comparing with this file' }, 'Clear');
       clearButton.addEventListener('click', () => this.changes.clearComparison());
     }
-    return h('div', { class: 'compared-with' }, text, clearButton);
+    let reportButton: HTMLButtonElement | null = null;
+    if (diff.report) {
+      reportButton = h('button', { class: 'button small report', type: 'button', title: 'The whole comparison of the two exports in a panel of its own: diagrams, code diffs and tables' }, 'Open report');
+      reportButton.addEventListener('click', () => this.changes.openReport());
+    }
+    return h('div', { class: 'compared-with' }, text, reportButton, clearButton);
   }
 
   /** One entry: its label (a button that selects the element, when it is drawn) and its change lines. */

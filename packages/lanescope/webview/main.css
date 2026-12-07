@@ -706,6 +706,10 @@ table.grid td {
   flex: none;
 }
 
+.compared-with .button + .button {
+  margin-left: 0;
+}
+
 .change-list,
 .change-details {
   list-style: none;

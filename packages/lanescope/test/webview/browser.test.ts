@@ -23,7 +23,9 @@ import { ViewerSession, type RawHost, type Timers } from '../../src/views/viewer
 import { readRawArchive } from 'lanescope-core/raw-text';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import JSZip from 'jszip';
-import { buildCsp } from '../../src/views/webviewHtml';
+import { buildCsp, buildReportHtml } from '../../src/views/webviewHtml';
+import { buildAppReportData } from 'twx-diff-report';
+import { openTwx } from 'twx-kit/core';
 import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
@@ -269,6 +271,7 @@ async function twxRenders(pair: { base: Uint8Array; head: Uint8Array }, level?: 
     load: async () => head,
     post: (m) => void (m.type === 'render' && renders.push(m)),
     comparer: { chooseBase: async () => '/work/Synthetic App - 1.0.twx', loadBase: async () => base, failed: () => undefined },
+    reports: { show: () => undefined, failed: () => undefined },
   });
   await s.start();
   await s.handleMessage({ type: 'ready' });
@@ -314,6 +317,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
   /** Two TWX exports compared with twx-diff: twx-diff's synthetic pair, and the sub-process "Check Stock" of a pair that changes a script inside it. */
   let twxRender: RenderMessage;
   let twxCheckStock: RenderMessage;
+  /** The diff report panel's page (webview/report.ts) with twx-diff-report's data of twx-diff's synthetic pair. */
+  let reportUrl: string;
   let trace: Awaited<ReturnType<typeof traceRenders>>;
   let v1Package: ProcessPackage;
   let subTrace: Awaited<ReturnType<typeof traceRenders>>;
@@ -325,6 +330,15 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     await esbuild.build({
       entryPoints: [path.join(ROOT, 'webview/main.ts')],
       outfile: path.join(site, 'main.js'),
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      logLevel: 'silent',
+    });
+    await esbuild.build({
+      entryPoints: [path.join(ROOT, 'webview/report.ts')],
+      outfile: path.join(site, 'report.js'),
       bundle: true,
       platform: 'browser',
       format: 'iife',
@@ -352,6 +366,15 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     );
     ({ withShow: subRender } = await renderOf(renamed, await syntheticTwxPackage({ subProcess: true })));
     ({ root: twxRender } = await twxRenders(await syntheticPair()));
+    const pair = await syntheticPair();
+    const reportData = await buildAppReportData(
+      { fileName: 'Synthetic App - 1.0.twx', file: await openTwx(pair.base, { path: 'Synthetic App - 1.0.twx' }) },
+      { fileName: 'Synthetic App - 1.1.twx', file: await openTwx(pair.head, { path: 'Synthetic App - 1.1.twx' }) },
+    );
+    const reportHtml = buildReportHtml({ cspSource: 'file:', scriptUri: 'report.js', styleUri: 'report.css', nonce: 'N0NCE', title: 'Changes', data: reportData });
+    // The stub records errors and CSP violations; it runs first, with the nonce, as the page's own script does.
+    writeFileSync(path.join(site, 'report.html'), reportHtml.replace('<script nonce="N0NCE" src="report.js">', '<script nonce="N0NCE" src="stub.js"></script><script nonce="N0NCE" src="report.js">'));
+    reportUrl = pathToFileURL(path.join(site, 'report.html')).href;
     ({ level: twxCheckStock } = (await twxRenders(await subProcessPair(), `sub:${CHECK_STOCK_ID}`)) as { level: RenderMessage });
     v1Package = v1;
     trace = await traceRenders(v1, readFileSync(DESCRIPTION_MD, 'utf8'));
@@ -513,6 +536,33 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     expect(other.rows.slice(0, 3)).toEqual(['Client-side human serviceUnnamed client-side human service 00000000', 'Service flowNotify Customer', 'Service flowPrice Order']);
     expect(other.rows).toHaveLength(9);
     expect(await page.eval<string[]>('window.__errors')).toEqual([]);
+  });
+
+  it('two TWX exports: Open report asks the host for the diff report', async () => {
+    await page.open(url, twxRender);
+    await page.eval('window.__posted.length = 0');
+    await page.clickButton('Open report');
+    expect(await page.eval<unknown[]>(`window.__posted.filter((m) => m.type === 'openReport')`)).toEqual([{ type: 'openReport' }]);
+    // Bob output: no such button.
+    await page.open(url, render);
+    expect(await page.eval<number>(`[...document.querySelectorAll('button')].filter((b) => b.textContent === 'Open report').length`)).toBe(0);
+  });
+
+  it('the diff report panel: twx-diff-report\'s page under the viewer\'s CSP, with its list and marks', async () => {
+    await page.send('Page.navigate', { url: reportUrl });
+    await page.eval(`new Promise((r) => { const t = () => (location.href === ${JSON.stringify(reportUrl)} && window.__until && document.querySelector('.object-item') ? r(true) : setTimeout(t, 20)); t(); })`);
+    await page.eval(`window.__until(() => document.querySelectorAll('[data-side="head"] .ls-diff-added').length > 0)`);
+    const shown = await page.eval<{ items: number; title: string; marked: number; errors: string[] }>(`({
+      items: document.querySelectorAll('.object-item').length,
+      title: document.title,
+      marked: document.querySelectorAll('[data-side="head"] .ls-diff-added, [data-side="head"] .ls-diff-changed').length,
+      errors: window.__errors,
+    })`);
+    // As twx-diff-report's own test of the pair: 10 objects listed (layout-only and regenerated hidden), 6 marks on Synthetic Order.
+    expect(shown).toEqual({ items: 10, title: 'Changes', marked: 6, errors: [] });
+    await page.eval(`[...document.querySelectorAll('.object-item')].find((e) => e.dataset.key === ${JSON.stringify(PRICE_SERVICE_ID)}).click()`);
+    await page.eval(`window.__until(() => document.querySelectorAll('.sections .code-block tr.added').length > 0)`);
+    expect(await page.eval<string[]>(`window.__errors`)).toEqual([]);
   });
 
   it('two TWX exports: the changed script of an element inside a sub-process, line by line in its Details', async () => {

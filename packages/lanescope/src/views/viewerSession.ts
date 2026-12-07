@@ -92,7 +92,10 @@
 // `selectionChanged`, so the tree can follow the selection.
 
 import * as path from 'node:path';
-import { comparedProcess, compareVersions, versionsDiffer, type VersionComparison } from '../diff/compare';
+import { comparedProcess, compareEngine, compareVersions, versionsDiffer, type VersionComparison } from '../diff/compare';
+import { buildAppReportData, type ReportData } from 'twx-diff-report';
+import { twxFileOf } from 'lanescope-core/twx';
+import { runElkLayout } from '../bpmn/elkRunner';
 import { toDiagramXml } from '../bpmn/diagram';
 import { BPMN_EXPORT_COMMENT } from './exportFiles';
 import type { DiffMark } from '../diff/diff';
@@ -157,6 +160,8 @@ export interface ViewerSessionDeps {
   exporter?: ExportHost;
   /** Asks for a file to compare with and reads it; without it only the previous version is compared. */
   comparer?: CompareHost;
+  /** Shows the diff report of two TWX exports; without it there is no Open report. */
+  reports?: ReportHost;
   /** Reads an attached description and hears when one is attached or cleared. */
   descriptions?: DescriptionHost;
   /** Hears every good render: what the Explorer tree shows. */
@@ -224,6 +229,14 @@ export interface CompareHost {
   /** Reads the package of that file, with the same reader and limits as the opened file. Never writes. */
   loadBase(filePath: string): Promise<ProcessPackage>;
   /** The base could not be read; the viewer is left as it is. */
+  failed(message: string): void;
+}
+
+/** The editor side of Open report: a panel that shows the diff report of two TWX exports. */
+export interface ReportHost {
+  /** Shows the report (twx-diff-report's data); `title` names the two versions. */
+  show(data: ReportData, title: string): void;
+  /** The report could not be made; the viewer is left as it is. */
   failed(message: string): void;
 }
 
@@ -602,6 +615,8 @@ export class ViewerSession {
       await this.requestExport(msg.format);
     } else if (msg.type === 'compareRequest') {
       await this.requestCompare();
+    } else if (msg.type === 'openReport') {
+      await this.openReport();
     } else if (msg.type === 'clearComparison') {
       await this.clearComparison();
     } else if (msg.type === 'clearDescription') {
@@ -721,6 +736,33 @@ export class ViewerSession {
     this.pending = this.run('compare', undefined, { showChanges: true });
     await this.pending;
     return true;
+  }
+
+  /**
+   * Open report: the diff report (twx-diff-report) of the two TWX exports
+   * compared now, the base and the shown one, through ReportHost. False when
+   * there is no such comparison (no base, Bob output, no ReportHost). Its
+   * diagrams are laid out in Lanescope's layout worker.
+   */
+  async openReport(): Promise<boolean> {
+    const reports = this.deps.reports;
+    const base = this.currentBase();
+    if (this.disposed || !reports || !this.good || !base || compareEngine(base.loaded.pkg, this.good.loaded.pkg) !== 'twx-diff') return false;
+    const baseFile = twxFileOf(base.loaded.pkg)!;
+    const headFile = twxFileOf(this.good.loaded.pkg)!;
+    try {
+      const data = await buildAppReportData({ fileName: base.label, file: baseFile }, { fileName: this.deps.fileName, file: headFile }, { runElk: runElkLayout });
+      const title = base.kind === 'file' ? `Changes: ${base.label} → ${this.deps.fileName}` : `Changes: ${this.deps.fileName} since the previous version`;
+      if (!this.disposed) reports.show(data, title);
+    } catch (err) {
+      reports.failed(`Cannot make the diff report: ${errorText(err)}`);
+    }
+    return true;
+  }
+
+  /** The base of the comparison shown: the picked file, else the previous version. */
+  private currentBase(): Base | undefined {
+    return this.fileBase ?? (this.previous ? { kind: 'previous', loaded: this.previous, label: this.deps.fileName } : undefined);
   }
 
   /** Stops comparing with the picked file: the previous version is the base again. */
@@ -1012,6 +1054,7 @@ export class ViewerSession {
       ...(d.unmapped && d.unmapped.length > 0 ? { unmapped: d.unmapped } : {}),
       ...(d.layout !== undefined ? { layout: d.layout } : {}),
       ...(d.fallback !== undefined ? { fallback: d.fallback } : {}),
+      ...(d.engine === 'twx-diff' && this.deps.reports ? { report: true as const } : {}),
     };
   }
 

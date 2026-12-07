@@ -303,6 +303,8 @@ export interface DiffView {
   layout?: string;
   /** Why two TWX exports were compared by Lanescope's comparison and not by twx-diff. */
   fallback?: string;
+  /** twx-diff: the diff report of the two exports can be opened ("Open report", openReport). */
+  report?: true;
 }
 
 /**
@@ -323,6 +325,9 @@ export interface TraceView {
   /** A note on what the description lacks: no checked section at all (no rows then), or no Main process steps section. */
   notice?: string;
 }
+
+/** Id of the JSON block that holds the data of a diff report panel (webviewHtml.buildReportHtml, webview/report.ts). */
+export const REPORT_DATA_ELEMENT_ID = 'lanescope-report-data';
 
 /** Host -> webview: draw a diagram. */
 export interface RenderMessage {
@@ -548,6 +553,11 @@ export interface SelectionChangedMessage {
   nodeId?: string;
 }
 
+/** Webview -> host: open the diff report of the two TWX exports compared (Open report). */
+export interface OpenReportMessage {
+  type: 'openReport';
+}
+
 /** Webview -> host: the user asked to compare the diagram with another file (Compare…). */
 export interface CompareRequestMessage {
   type: 'compareRequest';
@@ -612,6 +622,7 @@ export type WebviewMessage =
   | ExportRequestMessage
   | ExportDataMessage
   | CompareRequestMessage
+  | OpenReportMessage
   | ClearComparisonMessage
   | ClearDescriptionMessage
   | CheckDescriptionMessage
@@ -647,7 +658,7 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
   const msg = value as Record<string, unknown>;
   if (msg.type === 'ready') return { type: 'ready' };
   // Messages without a payload: anything besides the type is refused.
-  if ((msg.type === 'compareRequest' || msg.type === 'clearComparison' || msg.type === 'clearDescription' || msg.type === 'checkDescription' || msg.type === 'newDescription' || msg.type === 'descriptionStatus') && onlyKeys(msg, ['type'])) return { type: msg.type };
+  if ((msg.type === 'compareRequest' || msg.type === 'openReport' || msg.type === 'clearComparison' || msg.type === 'clearDescription' || msg.type === 'checkDescription' || msg.type === 'newDescription' || msg.type === 'descriptionStatus') && onlyKeys(msg, ['type'])) return { type: msg.type };
   if (msg.type === 'exportRequest' && isExportFormat(msg.format)) return { type: 'exportRequest', format: msg.format };
   if (msg.type === 'exportData') return parseExportData(msg, expected);
   if (msg.type === 'selectProcess' && typeof msg.processId === 'string' && msg.processId.length > 0) {

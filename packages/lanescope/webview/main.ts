@@ -247,6 +247,7 @@ const panel = new SidePanel(
   {
     reveal: (id) => revealElement(id),
     clearComparison: () => vscode.postMessage({ type: 'clearComparison' }),
+    openReport: () => vscode.postMessage({ type: 'openReport' }),
     revealTrace: (target) => revealTraceTarget(target),
     clearDescription: () => vscode.postMessage({ type: 'clearDescription' }),
     revealSearch: (object, target, dataField) => revealSearchResult(object, target, dataField),
