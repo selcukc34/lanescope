@@ -13,6 +13,7 @@ Private, version `0.0.0`, not published. The data format is versioned (`reportVe
 | `twx-diff-report` | Node-free: `buildReportData(baseBytes, headBytes, options)` (and `buildAppReportData(base, head, options)` for two opened exports) → the report's data; `renderReportHtml(data, assets)` → the HTML text; `parseDeepLink`, `formatDeepLink`; the data types. |
 | `twx-diff-report/node` | `writeReports(base, head, out, options)` (files or folders), `loadReportAssets()` (the built page), `runCli(argv, io)`. |
 | `twx-diff-report/ui` | The page itself, `mountReport(root, host)`: a host gives it the data and keeps the selection (`ReportHost`). The HTML file is one host (`src/ui/standalone.ts`: the data from the page, the selection in the URL hash); the browser extension's diff tab is meant to be another. |
+| `twx-diff-report/esbuild` | The build script's `buildUi({ outdir })`: builds the page and returns its script and styles, for a bundle that embeds them (lanescope-action). |
 | `twx-diff-report` (bin) | The command line below (`dist/twx-diff-report.cjs`, built by `npm run build`, with the page inside it). |
 
 `renderReportHtml` takes the page's built script and styles (`ReportAssets`) as an argument: the root entry is Node-free and reads no file; `twx-diff-report/node` loads them (`loadReportAssets`), and a bundler can import them as text.

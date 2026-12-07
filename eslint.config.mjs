@@ -250,4 +250,17 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // lanescope-action: the core compares and writes the comment for any platform; the platform's
+    // API, event and runner files stay in an adapter (src/github, later src/bitbucket).
+    files: ['packages/lanescope-action/src/core/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [{ group: ['../github/*', '../github', '../bitbucket/*', '../main'], message: 'src/core is platform-independent: adapters depend on the core, not the other way round.' }],
+        },
+      ],
+    },
+  },
 );

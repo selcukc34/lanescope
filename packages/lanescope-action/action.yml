@@ -1,0 +1,168 @@
+# Lanescope TWX diff: compares the business process exports (.twx) a pull
+# request changes with a baseline, comments on the pull request (one comment,
+# updated on each push) and attaches an interactive HTML report per app as a
+# workflow artifact. See README.md.
+#
+# A composite action: the bundle (dist/lanescope-action.cjs, built by
+# `npm run build`) runs twice, around actions/upload-artifact, because only
+# that action can upload an artifact as a single file (archive: false), and
+# its URL is what the comment links to.
+#   prepare  compare, write the reports and the JSON result (work folder)
+#   upload   one artifact per report (archive: false takes one file each)
+#   finish   the comment and the job summary with the reports' URLs, the outputs
+# Inputs reach the scripts through env only, never inside a run: script.
+
+name: Lanescope TWX diff
+description: Comments on a pull request what changed in the .twx exports it touches, with an interactive HTML report.
+author: selcukc34
+
+branding:
+  icon: git-pull-request
+  color: blue
+
+inputs:
+  github-token:
+    description: Token for the REST API (the pull request's files and comment) and for git fetch. Needs contents read and pull-requests write.
+    default: ${{ github.token }}
+  paths:
+    description: Glob patterns of the exports, one per line or comma-separated ("**" any folders, "*" any characters but "/").
+    default: '**/*.twx'
+  baseline-branch:
+    description: Compare with the tip of this branch instead of the pull request's target branch.
+    default: ''
+  baseline-tag:
+    description: Compare with the newest tag matching this pattern (for example prod-*), newest in version order of the names. Not with baseline-branch.
+    default: ''
+  include-toolkits:
+    description: Also compare the objects inside toolkits whose snapshot changed.
+    default: 'false'
+  report:
+    description: Attach the interactive HTML report (one workflow artifact per app).
+    default: 'true'
+  comment:
+    description: Write (and update) the pull request comment. The job summary is written either way.
+    default: 'true'
+  fail-on-error:
+    description: Fail the job when an export cannot be read or compared. When false, the error is a warning and in the comment.
+    default: 'true'
+
+outputs:
+  has-changes:
+    description: '"true" when a compared app differs.'
+    value: ${{ steps.finish.outputs.has-changes }}
+  report-path:
+    description: The report file (one app) or the folder of the reports (several apps); empty without reports.
+    value: ${{ steps.finish.outputs.report-path }}
+  report-url:
+    description: The URL of each uploaded report, one per line, in the order of the apps.
+    value: ${{ steps.finish.outputs.report-url }}
+  comment-url:
+    description: The URL of the pull request comment; empty when none was written.
+    value: ${{ steps.finish.outputs.comment-url }}
+  result-json:
+    description: The path of twx-diff's JSON result; empty when nothing was compared.
+    value: ${{ steps.finish.outputs.result-json }}
+
+runs:
+  using: composite
+  steps:
+    # The bundle needs Node.js 20 or later. GitHub-hosted runners have it on
+    # PATH; elsewhere Node.js 24 is set up.
+    - name: Check Node.js
+      id: node
+      shell: bash
+      run: |
+        major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+        if [ "$major" -ge 20 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+    - name: Set up Node.js
+      if: steps.node.outputs.ok != 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+
+    - name: Compare TWX exports
+      id: prepare
+      shell: bash
+      env:
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+        INPUT_BASELINE_TAG: ${{ inputs.baseline-tag }}
+        INPUT_INCLUDE_TOOLKITS: ${{ inputs.include-toolkits }}
+        INPUT_REPORT: ${{ inputs.report }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: node "$GITHUB_ACTION_PATH/dist/lanescope-action.cjs" prepare
+
+    # One step per report slot (src/core/types.ts REPORT_SLOTS): archive: false
+    # uploads a single file, named after it, viewable in the browser.
+    - name: Upload report 1
+      id: upload-1
+      if: steps.prepare.outputs.report-1 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.prepare.outputs.report-1 }}
+        archive: false
+        overwrite: true
+        if-no-files-found: error
+    - name: Upload report 2
+      id: upload-2
+      if: steps.prepare.outputs.report-2 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.prepare.outputs.report-2 }}
+        archive: false
+        overwrite: true
+        if-no-files-found: error
+    - name: Upload report 3
+      id: upload-3
+      if: steps.prepare.outputs.report-3 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.prepare.outputs.report-3 }}
+        archive: false
+        overwrite: true
+        if-no-files-found: error
+    - name: Upload report 4
+      id: upload-4
+      if: steps.prepare.outputs.report-4 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.prepare.outputs.report-4 }}
+        archive: false
+        overwrite: true
+        if-no-files-found: error
+    - name: Upload report 5
+      id: upload-5
+      if: steps.prepare.outputs.report-5 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.prepare.outputs.report-5 }}
+        archive: false
+        overwrite: true
+        if-no-files-found: error
+    # Reports past the fifth: one zipped artifact.
+    - name: Upload the other reports
+      id: upload-more
+      if: steps.prepare.outputs.report-more != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: twx-diff-reports-more
+        path: ${{ steps.prepare.outputs.report-more }}
+        overwrite: true
+        if-no-files-found: error
+
+    - name: Comment on the pull request
+      id: finish
+      shell: bash
+      env:
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        LANESCOPE_WORK_DIR: ${{ steps.prepare.outputs.work-dir }}
+        LANESCOPE_REPORT_URL_1: ${{ steps.upload-1.outputs.artifact-url }}
+        LANESCOPE_REPORT_URL_2: ${{ steps.upload-2.outputs.artifact-url }}
+        LANESCOPE_REPORT_URL_3: ${{ steps.upload-3.outputs.artifact-url }}
+        LANESCOPE_REPORT_URL_4: ${{ steps.upload-4.outputs.artifact-url }}
+        LANESCOPE_REPORT_URL_5: ${{ steps.upload-5.outputs.artifact-url }}
+        LANESCOPE_REPORT_URL_MORE: ${{ steps.upload-more.outputs.artifact-url }}
+      run: node "$GITHUB_ACTION_PATH/dist/lanescope-action.cjs" finish

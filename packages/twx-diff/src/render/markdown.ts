@@ -2,7 +2,9 @@
 // app: a heading, the snapshots, a summary table and the toolkit changes,
 // then one <details> section per added, removed, renamed or changed object.
 // Activities link to the section of the object they call; an object's
-// section lists who calls it, linked to the callers' sections.
+// section lists who calls it, linked to the callers' sections. With linkFor
+// those links (and each object's title and element lines) go to another
+// page instead, such as the HTML report (a pull request comment).
 //
 // Every name and text from an export is escaped: for markdown where markdown
 // is read, for HTML inside HTML (summary lines), and "@name" and "#123"
@@ -40,6 +42,19 @@ export interface MarkdownOptions {
   includeCode?: boolean;
   /** Longest output, in characters (GitHub comments take 65,536). Default 60,000. */
   maxLength?: number;
+  /**
+   * Where an object (and an element of it) links to, such as a deep link into
+   * the HTML report; undefined keeps the section link inside the markdown.
+   * Only http(s) URLs and "#" fragments are used. Without linkFor, objects
+   * link to their sections in the markdown.
+   */
+  linkFor?: (objectId: string, nodeId: string | undefined, context: LinkContext) => string | undefined;
+}
+
+/** What linkFor is told besides the ids: the app, and the toolkit's key for an object inside a packed toolkit (includeToolkitContents). */
+export interface LinkContext {
+  app: AppDiff;
+  toolkit?: string;
 }
 
 export const DEFAULT_MAX_LENGTH = 60000;
@@ -101,6 +116,39 @@ function inlineCode(s: string): string {
 
 const anchorOf = (app: AppDiff, id: string) => `twx-diff-${digest(`${app.key}\u0000${id}`).slice(0, 12)}`;
 
+/** A URL linkFor gave, made safe for a markdown link and an HTML attribute; undefined unless http(s) or a fragment. */
+function safeUrl(url: string | undefined): string | undefined {
+  if (url === undefined || !/^(https?:\/\/|#)/i.test(url)) return undefined;
+  return url.replace(/[\s<>"'()\\`]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`).replace(/&/g, '&amp;');
+}
+
+/** The links of one app's sections: linkFor's, else the anchors of the sections the markdown holds. */
+class Links {
+  constructor(
+    private readonly app: AppDiff,
+    private readonly sections: Set<string>,
+    private readonly linkFor: MarkdownOptions['linkFor'],
+    private readonly toolkit?: string,
+  ) {}
+
+  /** The page linkFor gives for an object or an element of it. */
+  external(objectId: string, nodeId?: string): string | undefined {
+    if (!this.linkFor) return undefined;
+    return safeUrl(this.linkFor(objectId, nodeId, { app: this.app, ...(this.toolkit !== undefined ? { toolkit: this.toolkit } : {}) }));
+  }
+
+  /** Where a name of a listed object links: linkFor's page, else its section; undefined for an object without a section. */
+  object(objectId: string, nodeId?: string): string | undefined {
+    if (!this.sections.has(objectId)) return undefined;
+    return this.external(objectId, nodeId) ?? `#${anchorOf(this.app, objectId)}`;
+  }
+
+  /** True when a section needs its anchor: something links to it inside the markdown. */
+  needsAnchor(objectId: string): boolean {
+    return this.external(objectId) === undefined;
+  }
+}
+
 const STATUS_WORDS: Readonly<Record<ObjectDiff['status'], string>> = { added: 'added', removed: 'removed', changed: 'changed', renamed: 'renamed', unchanged: 'unchanged' };
 
 /** The hunks of a script as a diff block (with blank lines around it); none without includeCode. */
@@ -136,10 +184,11 @@ function heldMappings(mappings: MappingChange[], includeCode: boolean): string[]
 }
 
 /** A called object: a link to its section when it has one, else its name (and toolkit). */
-function calledName(app: AppDiff, calls: CalledRef, sections: Set<string>, labels: Map<string, string>): string {
+function calledName(calls: CalledRef, links: Links, labels: Map<string, string>): string {
   if (calls.scope !== 'app') return `${md(calls.name)} (${md(calls.scope)})`;
   const name = md(labels.get(calls.id) ?? calls.name);
-  return sections.has(calls.id) ? `[${name}](#${anchorOf(app, calls.id)})` : name;
+  const link = links.object(calls.id);
+  return link !== undefined ? `[${name}](${link})` : name;
 }
 
 /** Changes that name the called object; shown with a link to it instead of a second "calls" link. */
@@ -147,36 +196,42 @@ const CALL_FIELDS = new Set(['Called', 'External service']);
 
 /** One line for an element: its changes (the scripts and mappings it holds among them), or added or removed with notes on its scripts and mappings. */
 function elementMarkdown(
-  app: AppDiff,
+  o: ObjectDiff,
   e: ElementChange,
   held: { scripts: ScriptChange[]; mappings: MappingChange[] },
-  sections: Set<string>,
+  links: Links,
   labels: Map<string, string>,
   includeCode: boolean,
 ): string[] {
   const { scripts, mappings } = held;
-  const calls = e.calls ? ` → calls ${calledName(app, e.calls, sections, labels)}` : '';
+  const calls = e.calls ? ` → calls ${calledName(e.calls, links, labels)}` : '';
   const below = [...heldMappings(mappings, includeCode), ...scripts.flatMap((s) => scriptCode(s, includeCode))];
+  const node = links.external(o.id, e.id);
+  const linked = (text: string) => (node !== undefined ? `[${text}](${node})` : text);
   if (e.status !== 'changed') {
-    return [`- ${md(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(scripts)}${wholeMappingsNote(mappings)}`)}${calls}`, ...below];
+    const notes = md(`${wholeScriptsNote(scripts)}${wholeMappingsNote(mappings)}`);
+    return [`- ${linked(md(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}`))}${notes}${calls}`, ...below];
   }
   const parts = e.previousName !== undefined ? [md(`Renamed from "${e.previousName}"`)] : [];
-  let linked = false;
+  let callShown = false;
   for (const c of e.changes) {
     if (e.calls && CALL_FIELDS.has(c.field) && c.after !== undefined) {
-      parts.push(`${md(c.field)}: ${c.before !== undefined ? md(`"${cut(c.before)}"`) : '(none)'} → ${calledName(app, e.calls, sections, labels)}`);
-      linked = true;
+      parts.push(`${md(c.field)}: ${c.before !== undefined ? md(`"${cut(c.before)}"`) : '(none)'} → ${calledName(e.calls, links, labels)}`);
+      callShown = true;
     } else {
       parts.push(md(fieldText(c)));
     }
   }
-  return [`- ${md(elementTitle(e))}: ${parts.join('; ')}${linked ? '' : calls}`, ...below];
+  return [`- ${linked(md(elementTitle(e)))}: ${parts.join('; ')}${callShown ? '' : calls}`, ...below];
 }
 
-function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, labels: Map<string, string>, includeCode: boolean): string {
+function objectSection(app: AppDiff, o: ObjectDiff, links: Links, labels: Map<string, string>, includeCode: boolean): string {
   const lines: string[] = [];
-  const title = `<b>${html(kindLabel(o))}</b> ${html(labels.get(o.id) ?? o.name)} — ${STATUS_WORDS[o.status]}`;
-  lines.push(`<a id="${anchorOf(app, o.id)}"></a>`, '<details>', `<summary>${title}</summary>`, '');
+  const name = html(labels.get(o.id) ?? o.name);
+  const page = links.external(o.id);
+  const title = `<b>${html(kindLabel(o))}</b> ${page !== undefined ? `<a href="${page}">${name}</a>` : name} — ${STATUS_WORDS[o.status]}`;
+  if (links.needsAnchor(o.id)) lines.push(`<a id="${anchorOf(app, o.id)}"></a>`);
+  lines.push('<details>', `<summary>${title}</summary>`, '');
   if (o.previousName !== undefined) lines.push(`- Renamed from ${md(`"${o.previousName}"`)}`);
   const s = o.summary;
   if (s) {
@@ -194,7 +249,7 @@ function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, label
   const scripts = placeScripts(o);
   const mappings = placeMappings(o);
   for (const e of o.elements) {
-    lines.push(...elementMarkdown(app, e, { scripts: scripts.byElement.get(e) ?? [], mappings: mappings.byElement.get(e) ?? [] }, sections, labels, includeCode));
+    lines.push(...elementMarkdown(o, e, { scripts: scripts.byElement.get(e) ?? [], mappings: mappings.byElement.get(e) ?? [] }, links, labels, includeCode));
   }
   for (const sc of scripts.own) lines.push(...scriptMarkdown(sc, includeCode, labels));
   for (const m of mappings.own) lines.push(mappingMarkdown(m, includeCode, labels));
@@ -203,7 +258,8 @@ function objectSection(app: AppDiff, o: ObjectDiff, sections: Set<string>, label
   if (o.callers.length > 0) {
     const callers = o.callers.map((c) => {
       const text = md(locationText(c.location, c.objectId, labels));
-      return sections.has(c.objectId) && c.objectId !== o.id ? `[${text}](#${anchorOf(app, c.objectId)})` : text;
+      const link = c.objectId !== o.id ? links.object(c.objectId, c.elementId) : undefined;
+      return link !== undefined ? `[${text}](${link})` : text;
     });
     lines.push(`- Called by: ${callers.join('; ')}`);
   }
@@ -253,18 +309,18 @@ export function renderMarkdown(result: TwxDiffResult, options: MarkdownOptions =
   for (const app of result.apps) {
     blocks.push({ text: appHeader(app), object: false });
     const listed = listedObjects(app);
-    const sections = new Set(listed.map((o) => o.id));
+    const links = new Links(app, new Set(listed.map((o) => o.id)), options.linkFor);
     const labels = generatedLabels(app.objects);
-    for (const o of listed) blocks.push({ text: objectSection(app, o, sections, labels, includeCode), object: true });
+    for (const o of listed) blocks.push({ text: objectSection(app, o, links, labels, includeCode), object: true });
     for (const t of app.toolkits) {
       if (!t.contents) continue;
       const inner = t.contents.objects.filter((x) => x.status !== 'unchanged');
       if (inner.length === 0) continue;
       blocks.push({ text: `#### ${md(`Inside toolkit ${t.name}`)}`, object: false });
       const innerApp = { ...app, key: `${app.key}\u0000${t.key}` };
-      const innerSections = new Set(inner.map((o) => o.id));
+      const innerLinks = new Links(innerApp, new Set(inner.map((o) => o.id)), options.linkFor && ((id, node, context) => options.linkFor!(id, node, { ...context, app })), t.key);
       const innerLabels = generatedLabels(t.contents.objects);
-      for (const o of inner) blocks.push({ text: objectSection(innerApp, o, innerSections, innerLabels, includeCode), object: true });
+      for (const o of inner) blocks.push({ text: objectSection(innerApp, o, innerLinks, innerLabels, includeCode), object: true });
     }
   }
   if (!result.hasChanges && result.apps.length > 0) blocks.push({ text: 'No changes.', object: false });
