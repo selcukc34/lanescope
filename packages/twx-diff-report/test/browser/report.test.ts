@@ -90,7 +90,8 @@ describe.skipIf(!CHROME)('the report in headless Chrome', { timeout: 60_000 }, (
 
   afterAll(async () => {
     await browser?.close();
-    rmSync(dir, { recursive: true, force: true });
+    // Chrome may still be writing its profile as it exits: retry, as Lanescope's browser test does.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('opens on the first object with its diagram and marks', async () => {
