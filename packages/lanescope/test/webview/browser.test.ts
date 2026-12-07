@@ -23,11 +23,14 @@ import { ViewerSession, type RawHost, type Timers } from '../../src/views/viewer
 import { readRawArchive } from 'lanescope-core/raw-text';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import JSZip from 'jszip';
-import { buildCsp } from '../../src/views/webviewHtml';
+import { buildCsp, buildReportHtml } from '../../src/views/webviewHtml';
+import { buildAppReportData } from 'twx-diff-report';
+import { openTwx } from 'twx-kit/core';
 import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
-import { BPD_ID, DISCOUNT_SERVICE_ID, KIT_ENTRY, NOTIFY_SERVICE_ID, PRICE_SERVICE_ID, SEND_NOTICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ID, DISCOUNT_SERVICE_ID, KIT_ENTRY, NOTIFY_SERVICE_ID, PARCEL_BO_ID, PRICE_SERVICE_ID, ROUTE_SERVICE_ID, SEND_NOTICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ENTRY, CHECK_STOCK_ID, editedTwxPackage, packageOf, renameInBpd, subProcessPair, syntheticPair } from '../twxPairs';
 
 const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 
@@ -254,6 +257,32 @@ async function renderOf(open: ProcessPackage, base: ProcessPackage): Promise<{ w
   return { withShow, again: renders[renders.length - 1] };
 }
 
+/**
+ * Compare With… between two TWX exports (twx-diff): the render after the
+ * base was picked, with "Synthetic Order" chosen, and (`level`) the one of a
+ * sub-process level opened then.
+ */
+async function twxRenders(pair: { base: Uint8Array; head: Uint8Array }, level?: string): Promise<{ root: RenderMessage; level?: RenderMessage }> {
+  const renders: RenderMessage[] = [];
+  const head = await packageOf(pair.head, '/work/Synthetic App - 1.1.twx');
+  const base = await packageOf(pair.base, '/work/Synthetic App - 1.0.twx');
+  const s = new ViewerSession({
+    fileName: 'Synthetic App - 1.1.twx',
+    load: async () => head,
+    post: (m) => void (m.type === 'render' && renders.push(m)),
+    comparer: { chooseBase: async () => '/work/Synthetic App - 1.0.twx', loadBase: async () => base, failed: () => undefined },
+    reports: { show: () => ({ open: true, show: () => undefined }), failed: () => undefined },
+  });
+  await s.start();
+  await s.handleMessage({ type: 'ready' });
+  await s.handleMessage({ type: 'selectProcess', processId: head.processes.find((p) => p.name === 'Synthetic Order')!.id });
+  await s.requestCompare();
+  const root = renders[renders.length - 1];
+  if (level === undefined) return { root };
+  await s.handleMessage({ type: 'openCallee', calleeId: level, path: s.currentPath });
+  return { root, level: renders[renders.length - 1] };
+}
+
 /** The transform of the diagram's viewport: the same text means the same view (position and zoom). */
 const viewport = `document.querySelector('.djs-container .viewport').getAttribute('transform')`;
 
@@ -285,6 +314,13 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
   let subRender: RenderMessage;
   /** SUB_BPMN: a sub-process that opens and an empty one. */
   let drillRender: RenderMessage;
+  /** Two TWX exports compared with twx-diff: twx-diff's synthetic pair, and the sub-process "Check Stock" of a pair that changes a script inside it. */
+  let twxRender: RenderMessage;
+  let twxCheckStock: RenderMessage;
+  /** The diff report panel's page (webview/report.ts) with twx-diff-report's data of twx-diff's synthetic pair. */
+  let reportUrl: string;
+  /** The same, opened at the business object Parcel (the link a row of Other objects gives). */
+  let reportAtParcelUrl: string;
   let trace: Awaited<ReturnType<typeof traceRenders>>;
   let v1Package: ProcessPackage;
   let subTrace: Awaited<ReturnType<typeof traceRenders>>;
@@ -296,6 +332,15 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     await esbuild.build({
       entryPoints: [path.join(ROOT, 'webview/main.ts')],
       outfile: path.join(site, 'main.js'),
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      logLevel: 'silent',
+    });
+    await esbuild.build({
+      entryPoints: [path.join(ROOT, 'webview/report.ts')],
+      outfile: path.join(site, 'report.js'),
       bundle: true,
       platform: 'browser',
       format: 'iife',
@@ -316,12 +361,26 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     const v1 = await readProcessPackage(await readBpmnPackage(V1_ZIP));
     const v2 = await readProcessPackage(await readBpmnPackage(V2_ZIP));
     ({ withShow: render, again: renderAgain } = await renderOf(v2, v1));
-    const renamed = await syntheticTwxPackage({ subProcess: true });
-    renamed.processes[0].nodes.find((n) => n.name === 'Count Items')!.name = 'Count All Items';
+    // Renamed in the export itself: two TWX exports are compared by twx-diff.
+    const renamed = await editedTwxPackage({ subProcess: true }, { [BPD_ENTRY]: renameInBpd('Count Items', 'Count All Items') });
     drillRender = await plainRender(
       await readProcessPackage({ path: '/work/order.bpmn', format: 'bpmn', bpmnFileName: 'order.bpmn', bpmnText: SUB_BPMN, xsdFiles: {} }),
     );
     ({ withShow: subRender } = await renderOf(renamed, await syntheticTwxPackage({ subProcess: true })));
+    ({ root: twxRender } = await twxRenders(await syntheticPair()));
+    const pair = await syntheticPair();
+    const reportData = await buildAppReportData(
+      { fileName: 'Synthetic App - 1.0.twx', file: await openTwx(pair.base, { path: 'Synthetic App - 1.0.twx' }) },
+      { fileName: 'Synthetic App - 1.1.twx', file: await openTwx(pair.head, { path: 'Synthetic App - 1.1.twx' }) },
+    );
+    const reportHtml = buildReportHtml({ cspSource: 'file:', scriptUri: 'report.js', styleUri: 'report.css', nonce: 'N0NCE', title: 'Changes', data: reportData });
+    // The stub records errors and CSP violations; it runs first, with the nonce, as the page's own script does.
+    writeFileSync(path.join(site, 'report.html'), reportHtml.replace('<script nonce="N0NCE" src="report.js">', '<script nonce="N0NCE" src="stub.js"></script><script nonce="N0NCE" src="report.js">'));
+    reportUrl = pathToFileURL(path.join(site, 'report.html')).href;
+    const atParcel = buildReportHtml({ cspSource: 'file:', scriptUri: 'report.js', styleUri: 'report.css', nonce: 'N0NCE', title: 'Changes', data: reportData, link: { object: PARCEL_BO_ID } });
+    writeFileSync(path.join(site, 'report-parcel.html'), atParcel);
+    reportAtParcelUrl = pathToFileURL(path.join(site, 'report-parcel.html')).href;
+    ({ level: twxCheckStock } = (await twxRenders(await subProcessPair(), `sub:${CHECK_STOCK_ID}`)) as { level: RenderMessage });
     v1Package = v1;
     trace = await traceRenders(v1, readFileSync(DESCRIPTION_MD, 'utf8'));
     subTrace = await traceRenders(
@@ -409,6 +468,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     expect(after.details).toBe('Notify Customer SF');
     expect(after.tab).toBe('Details');
     expect(await page.eval<boolean>(inView)).toBe(true);
+    // Bob output: the Details hold the element only, as before (a Changes section is for two TWX exports).
+    expect(await page.eval<number>(`document.querySelectorAll('[aria-labelledby="tab-details"] .change').length`)).toBe(0);
   });
 
   it('works from the keyboard: Enter on a focused row', async () => {
@@ -423,7 +484,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     const checkId = Object.values(subRender.elements).find((e) => e.name === 'Check Stock')!.id;
     await page.open(url, subRender);
     expect(await page.eval<string[]>(`[...document.querySelectorAll('.djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id'))`)).toEqual([checkId]);
-    await page.clickButton('Script task "Count All Items"');
+    await page.clickButton('Script task "Count All Items" in Check Stock');
     const after = await page.eval<{ selected: string[]; details: string; errors: string[] }>(`({
       selected: [...document.querySelectorAll('.djs-element.selected')].map((e) => e.getAttribute('data-element-id')),
       details: document.querySelector('[aria-labelledby="tab-details"] h2').textContent,
@@ -436,6 +497,111 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
         `[...document.querySelectorAll('.ls-drilldown')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.closest('.djs-overlays').getAttribute('data-container-id'))`,
       ),
     ).toEqual([checkId]);
+  });
+
+  it('two TWX exports (twx-diff): marks, a row to its Details with its changes, and the other objects', async () => {
+    await page.open(url, twxRender);
+    const shown = await page.eval<{ tab: string; added: string[]; changed: string[]; colours: string[]; other: string; open: boolean; errors: string[] }>(`({
+      tab: document.querySelector('.tab.active').textContent,
+      added: [...document.querySelectorAll('.djs-element.ls-diff-added')].map((e) => e.getAttribute('data-element-id')).sort(),
+      changed: [...document.querySelectorAll('.djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id')).sort(),
+      colours: ['node_score', 'node_done'].map((id) => getComputedStyle(document.querySelector('[data-element-id="' + id + '"] .djs-visual > :first-child')).stroke),
+      other: document.querySelector('.other-objects > summary').textContent,
+      open: document.querySelector('.other-objects').open,
+      errors: window.__errors,
+    })`);
+    // 3 added, 2 removed, 3 changed elements of Synthetic Order, and 9 other objects.
+    expect(shown).toEqual({
+      tab: 'Changes (17)',
+      added: ['flow_score-in', 'flow_score-out', 'node_score'],
+      changed: ['node_approval', 'node_done', 'node_review'],
+      colours: ['rgb(129, 184, 139)', 'rgb(226, 192, 141)'],
+      other: 'Other objects (9)',
+      open: false,
+      errors: [],
+    });
+    expect(await page.eval<string>(`document.querySelector('.not-listed').textContent`)).toBe('Not listed: 1 object regenerated by BAW with no visible change, 1 with layout changes only');
+
+    await page.clickButton('Service task "Score"');
+    const details = await page.eval<{ selected: string[]; title: string; change: string; code: string[] }>(`({
+      selected: [...document.querySelectorAll('.djs-element.selected')].map((e) => e.getAttribute('data-element-id')),
+      title: document.querySelector('[aria-labelledby="tab-details"] h2').textContent,
+      change: document.querySelector('[aria-labelledby="tab-details"] .change .change-line').textContent,
+      code: [...document.querySelectorAll('[aria-labelledby="tab-details"] .code-change')].map((c) => c.textContent),
+    })`);
+    expect(details).toEqual({ selected: ['node_score'], title: 'Score', change: 'AddedService task "Score" (input mappings: amount)', code: ['Input mapping added: amount+tw.local.total'] });
+
+    await page.eval(`document.getElementById('tab-changes').click()`);
+    await page.clickSelector('.other-objects > summary');
+    const other = await page.eval<{ open: boolean; rows: string[] }>(`({
+      open: document.querySelector('.other-objects').open,
+      rows: [...document.querySelectorAll('.other-objects .change-line')].map((r) => r.textContent),
+    })`);
+    expect(other.open).toBe(true);
+    // The removed service leads to the report: its row says so ("↗ report").
+    expect(other.rows.slice(0, 3)).toEqual(['Client-side human serviceUnnamed client-side human service 00000000', 'Service flowNotify Customer↗ report', 'Service flowPrice Order']);
+    expect(other.rows).toHaveLength(9);
+    expect(await page.eval<string[]>('window.__errors')).toEqual([]);
+  });
+
+  it('two TWX exports: Open report asks the host for the diff report', async () => {
+    await page.open(url, twxRender);
+    await page.eval('window.__posted.length = 0');
+    await page.clickButton('Open report');
+    expect(await page.eval<unknown[]>(`window.__posted.filter((m) => m.type === 'openReport')`)).toEqual([{ type: 'openReport' }]);
+    // Bob output: no such button.
+    await page.open(url, render);
+    expect(await page.eval<number>(`[...document.querySelectorAll('button')].filter((b) => b.textContent === 'Open report').length`)).toBe(0);
+  });
+
+  it('the diff report panel: twx-diff-report\'s page under the viewer\'s CSP, with its list and marks', async () => {
+    await page.send('Page.navigate', { url: reportUrl });
+    await page.eval(`new Promise((r) => { const t = () => (location.href === ${JSON.stringify(reportUrl)} && window.__until && document.querySelector('.object-item') ? r(true) : setTimeout(t, 20)); t(); })`);
+    await page.eval(`window.__until(() => document.querySelectorAll('[data-side="head"] .ls-diff-added').length > 0)`);
+    const shown = await page.eval<{ items: number; title: string; marked: number; errors: string[] }>(`({
+      items: document.querySelectorAll('.object-item').length,
+      title: document.title,
+      marked: document.querySelectorAll('[data-side="head"] .ls-diff-added, [data-side="head"] .ls-diff-changed').length,
+      errors: window.__errors,
+    })`);
+    // As twx-diff-report's own test of the pair: 10 objects listed (layout-only and regenerated hidden), 6 marks on Synthetic Order.
+    expect(shown).toEqual({ items: 10, title: 'Changes', marked: 6, errors: [] });
+    await page.eval(`[...document.querySelectorAll('.object-item')].find((e) => e.dataset.key === ${JSON.stringify(PRICE_SERVICE_ID)}).click()`);
+    await page.eval(`window.__until(() => document.querySelectorAll('.sections .code-block tr.added').length > 0)`);
+    expect(await page.eval<string[]>(`window.__errors`)).toEqual([]);
+    // Another row of Other objects: the host sends the panel where to go (a removed service, shown on its base side).
+    const head = `document.querySelector('main .object-head h2')?.firstChild?.textContent`;
+    await page.eval(`window.postMessage({ type: 'reportLink', link: { object: ${JSON.stringify(NOTIFY_SERVICE_ID)} } }, '*')`);
+    await page.eval(`window.__until(() => ${head} === 'Notify Customer')`);
+    // A link the page does not know, or of another shape, changes nothing it cannot show.
+    await page.eval(`window.postMessage({ type: 'reportLink', link: { object: 42 } }, '*')`);
+    await page.settle();
+    expect(await page.eval<string[]>(`window.__errors`)).toEqual([]);
+  });
+
+  it('the diff report panel opens at the object its link names', async () => {
+    await page.send('Page.navigate', { url: reportAtParcelUrl });
+    await page.eval(`new Promise((r) => { const t = () => (location.href === ${JSON.stringify(reportAtParcelUrl)} && document.querySelector('main .object-head h2') ? r(true) : setTimeout(t, 20)); t(); })`);
+    expect(await page.eval<string>(`document.querySelector('main .object-head h2').firstChild.textContent`)).toBe('Parcel');
+  });
+
+  it('two TWX exports: the changed script of an element inside a sub-process, line by line in its Details', async () => {
+    await page.open(url, twxCheckStock);
+    expect(await page.eval<string[]>(`[...document.querySelectorAll('.djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id')).sort()`)).toEqual(['node_count', 'node_reserve']);
+    await page.eval(`document.getElementById('tab-changes').click()`);
+    await page.clickButton('Script task "Count Items" in Check Stock');
+    const code = await page.eval<{ title: string; lines: Array<[string, string]> }>(`({
+      title: document.querySelector('[aria-labelledby="tab-details"] .code-change-title').textContent,
+      lines: [...document.querySelectorAll('[aria-labelledby="tab-details"] .diff-line')].map((l) => [l.className, l.textContent]),
+    })`);
+    expect(code).toEqual({
+      title: 'Script changed (+1 −1 lines)',
+      lines: [
+        ['diff-line hunk', '@@ -1,1 +1,1 @@'],
+        ['diff-line removed', '-tw.local.count = 1;'],
+        ['diff-line added', '+tw.local.count = 2;'],
+      ],
+    });
   });
 
   it('shows our drill-down arrow only on the selected sub-process that opens; a click opens its level and the canvas stays', async () => {
@@ -895,6 +1061,131 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     pkg.processes.push(other.processes[0]);
     return { pkg, otherId: other.processes[0].id };
   }
+
+  describe('two TWX exports: Other objects lead to their diagrams and to the report', () => {
+    /** The links the report panel was opened with, then sent to. */
+    let reports: Array<{ opened: boolean; link: unknown }>;
+    let head: ProcessPackage;
+
+    /** Head compared with base (twx-diff's synthetic pair), Synthetic Order shown, Other objects open; a live session answers the page. */
+    async function openCompared(): Promise<void> {
+      const pair = await syntheticPair();
+      head = await packageOf(pair.head, '/work/Synthetic App - 1.1.twx');
+      const base = await packageOf(pair.base, '/work/Synthetic App - 1.0.twx');
+      const out: HostMessage[] = [];
+      reports = [];
+      const s = new ViewerSession({
+        fileName: 'Synthetic App - 1.1.twx',
+        load: async () => head,
+        post: (m) => void out.push(m),
+        comparer: { chooseBase: async () => '/work/Synthetic App - 1.0.twx', loadBase: async () => base, failed: () => undefined },
+        reports: {
+          show: (_data, _title, link) => {
+            reports.push({ opened: true, link });
+            return { open: true, show: (next) => void reports.push({ opened: false, link: next }) };
+          },
+          failed: () => undefined,
+        },
+      });
+      await s.handleMessage({ type: 'ready' });
+      await s.handleMessage({ type: 'selectProcess', processId: head.processes.find((p) => p.name === 'Synthetic Order')!.id });
+      await s.requestCompare();
+      const first = out.filter((m): m is RenderMessage => m.type === 'render').at(-1)!;
+      out.length = 0;
+      host = { s, out, liveRefresh: async () => undefined };
+      await page.open(url, first);
+      await pump();
+      await page.clickSelector('.other-objects > summary');
+    }
+
+    /** Clicks a button of Other objects by its text, then lets the host answer. */
+    async function clickOther(text: string, within = '.other-objects'): Promise<void> {
+      await page.eval(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(`${within} button.link`)})].find((x) => x.textContent === ${JSON.stringify(text)}); if (!b) throw new Error('no link ' + ${JSON.stringify(text)}); b.click(); })()`);
+      await page.settle();
+      await pump();
+    }
+
+    const marked = `[...document.querySelectorAll('.djs-element.ls-diff-added, .djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id')).sort()`;
+    const diagramId = async (serviceId: string, exported: string) => (await head.calleeDiagrams!.read(serviceId))!.process.nodes.find((n) => n.originalId === exported)!.id;
+
+    it('a service: its diagram below the shown process, its change marked and selected; the breadcrumb leads back', async () => {
+      await openCompared();
+      const rootMarks = await page.eval<string[]>(marked);
+      expect(rootMarks).toHaveLength(6);
+      await clickOther('Price Order');
+      const script = await diagramId(PRICE_SERVICE_ID, 'svc:script');
+      expect(await page.eval<string[]>(crumbsText)).toEqual(['Synthetic Order', 'Price Order']);
+      expect(await page.eval<string[]>(marked)).toEqual([script]);
+      expect(await page.eval<string[]>(selected)).toEqual([script]);
+      expect(await page.eval<string>(details)).toBe('Compute Total');
+      // The Changes tab is the service's now, with the chosen process among the other objects; the base is kept.
+      expect(await page.eval<string>(`document.querySelector('[aria-labelledby="tab-changes"] .compared-with span').textContent`)).toBe('Changes from Synthetic App - 1.0.twx to the shown file');
+      expect(await page.eval<string[]>(`[...document.querySelectorAll('.other-objects .change-line button.link')].map((b) => b.textContent)`)).toContain('Synthetic Order');
+      // Back by the breadcrumb: the chosen process with its marks.
+      await page.eval(`[...document.querySelectorAll('.crumbs button.link')].find((b) => b.textContent === 'Synthetic Order').click()`);
+      await page.settle();
+      await pump();
+      expect(await page.eval<string[]>(crumbsText)).toEqual([]);
+      expect(await page.eval<string[]>(marked)).toEqual(rootMarks);
+      expect(await page.eval<string[]>(`window.__errors`)).toEqual([]);
+    });
+
+    it('"Called by": each caller its own link, to the calling element in its diagram', async () => {
+      await openCompared();
+      // A caller in the shown process (Route Shipment's): selected there.
+      await clickOther('Synthetic Order › Review Order');
+      expect(await page.eval<string[]>(crumbsText)).toEqual([]);
+      expect(await page.eval<string[]>(selected)).toEqual(['node_review']);
+      expect(await page.eval<string>(details)).toBe('Review Order');
+      // A caller in a service (Price Order's): that service below the shown process, the calling step selected.
+      await page.eval(`document.getElementById('tab-changes').click()`);
+      await clickOther('Route Shipment › Call Price');
+      const call = await diagramId(ROUTE_SERVICE_ID, 'route:call');
+      expect(await page.eval<string[]>(crumbsText)).toEqual(['Synthetic Order', 'Route Shipment']);
+      expect(await page.eval<string[]>(selected)).toEqual([call]);
+      expect(await page.eval<string[]>(`window.__errors`)).toEqual([]);
+    });
+
+    it('a removed object, or one without a diagram: the report at it, in the panel already open; a business object in the Data tab too', async () => {
+      await openCompared();
+      await clickOther('Notify Customer');
+      expect(reports).toEqual([{ opened: true, link: { object: NOTIFY_SERVICE_ID } }]);
+      await clickOther('Parcel');
+      expect(reports.at(-1)).toEqual({ opened: false, link: { object: PARCEL_BO_ID } });
+      expect(await page.eval<string>(`document.querySelector('.tab.active').textContent`)).toBe('Data');
+      await page.eval(`document.getElementById('tab-changes').click()`);
+      await clickOther('Synthetic Kit (SYNKIT): 1.0 → 1.1');
+      expect(reports.at(-1)).toEqual({ opened: false, link: {} });
+      // A line of a removed element: the report at that element.
+      const other = await page.eval<string[]>(`[...document.querySelectorAll('.other-objects .change-details button.link')].map((b) => b.textContent)`);
+      expect(other).not.toContain('Activities: 2 (Send, Lost)');
+    });
+
+    it('marks every link to the report with "↗ report" (text, a tooltip, and its button\'s label says so); links to a diagram have none', async () => {
+      await openCompared();
+      const links = await page.eval<Record<string, { mark: string | null; title: string; label: string | null }>>(`Object.fromEntries([...document.querySelectorAll('.other-objects button.link')].map((b) => {
+        const next = b.nextElementSibling;
+        return [b.textContent, { mark: next && next.classList.contains('report-mark') ? next.textContent : null, title: b.title, label: b.getAttribute('aria-label') }];
+      }))`);
+      const report = (text: string) => ({ mark: '↗ report', title: 'Opens in the diff report', label: `${text}, opens in the diff report` });
+      const diagram = { mark: null, title: 'Open its diagram and select it', label: null };
+      // Removed object, objects without a diagram, a toolkit, a caller without a diagram (a UCA).
+      for (const text of ['Notify Customer', 'Parcel', 'Shipping Settings', 'Environment Variables', 'Synthetic Kit (SYNKIT): 1.0 → 1.1', 'Nightly Check']) expect(links[text], text).toEqual(report(text));
+      // Diagrams: a changed and an added service, an element line, a caller in a process and in a service.
+      for (const text of ['Price Order', 'Score Order', 'Script task "Compute Total": Script: changed (+2 −1 lines)', 'Synthetic Order › Review Order', 'Route Shipment › Call Price']) expect(links[text], text).toEqual(diagram);
+      expect(await page.eval<string>(`document.querySelector('.report-mark').getAttribute('aria-hidden')`)).toBe('true');
+    });
+
+    it('works from the keyboard: Enter on a focused title', async () => {
+      await openCompared();
+      await page.eval(`[...document.querySelectorAll('.other-objects button.link')].find((b) => b.textContent === 'Price Order').focus()`);
+      await page.pressEnter();
+      await page.settle();
+      await pump();
+      expect(await page.eval<string[]>(crumbsText)).toEqual(['Synthetic Order', 'Price Order']);
+      expect(await page.eval<string>(details)).toBe('Compute Total');
+    });
+  });
 
   describe('reveal if needed', () => {
     const zoomIn = (times: number) =>

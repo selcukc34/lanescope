@@ -20,7 +20,7 @@ import { readXsd } from '../../src/xsd/xsdReader';
 import { DEFAULT_VIEW_OPTIONS, type HostMessage, type RenderMessage } from '../../src/views/protocol';
 import { buildRenderMessage } from '../../src/views/viewModel';
 import { ViewerSession } from '../../src/views/viewerSession';
-import { buildCsp, buildWebviewHtml } from '../../src/views/webviewHtml';
+import { buildCsp, buildReportHtml, buildWebviewHtml } from '../../src/views/webviewHtml';
 import { craftedBobZip, craftedBpmn, craftedTwx, craftedXsd, PAYLOAD, SERVICE_ID, INNER_SERVICE_ID, zipOf } from './crafted';
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -70,6 +70,28 @@ describe('CSP of the webview', () => {
     expect(html).toContain(`<script nonce="N0NCE" src="${SOURCE}/main.js"></script>`);
     expect(html).not.toContain('<img');
     expect(html).toContain('<title>&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('the diff report panel: the same CSP, one script with the nonce, the data and the link as JSON blocks nothing can end', () => {
+    const data = { app: { name: PAYLOAD }, note: '</script><script>alert(1)</script><!--' };
+    const link = { object: '</script><!--', node: PAYLOAD };
+    const html = buildReportHtml({ cspSource: SOURCE, scriptUri: `${SOURCE}/report.js`, styleUri: `${SOURCE}/report.css`, nonce: 'N0NCE', title: PAYLOAD, data, link });
+    expect(html).toContain(`content="${buildCsp(SOURCE, 'N0NCE').replace(/'/g, "'")}"`);
+    expect(html.match(/<script\b/g)).toHaveLength(3);
+    expect(html).toContain(`<script nonce="N0NCE" src="${SOURCE}/report.js"></script>`);
+    expect(html.match(/<\/script>/g)).toHaveLength(3);
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<!--');
+    const block = /<script type="application\/json" id="lanescope-report-data">([^<]*)<\/script>/.exec(html);
+    expect(JSON.parse(block![1])).toEqual(data);
+    const linkBlock = /<script type="application\/json" id="lanescope-report-link">([^<]*)<\/script>/.exec(html);
+    expect(JSON.parse(linkBlock![1])).toEqual(link);
+  });
+
+  it('gives the diff report panel scripts and only the bundle folder; no command URIs', () => {
+    const provider = readFileSync(path.join(ROOT, 'src/views/processEditorProvider.ts'), 'utf8');
+    expect(provider).toContain('vscode.window.createWebviewPanel(REPORT_VIEW_TYPE, title, vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [webviewRoot] });');
+    expect(provider.match(/createWebviewPanel/g)).toHaveLength(1);
   });
 
   it('gives the webview scripts and only its own bundle folder; no command URIs', () => {

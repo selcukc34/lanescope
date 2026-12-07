@@ -43,7 +43,10 @@
 // write is asked (ExportHost) before anything is drawn.
 //
 // Comparison: every render of a process carries its comparison (src/diff)
-// with a base version. The base is a file the user picked (requestCompare;
+// with a base version. src/diff/compare chooses the engine: twx-diff when
+// both versions are TWX exports, Lanescope's own comparison otherwise. A pair
+// of versions is compared once (kept with the two packages); a redraw takes
+// the entries of the shown process from it again. The base is a file the user picked (requestCompare;
 // read once through CompareHost, never watched, never written), else the
 // package that was shown before the latest reload ("previous version"). A
 // picked file stays the base across reloads until clearComparison(); the
@@ -89,7 +92,10 @@
 // `selectionChanged`, so the tree can follow the selection.
 
 import * as path from 'node:path';
-import { diffProcess, matchProcess } from '../diff/diff';
+import { comparedLevel, comparedProcess, compareEngine, compareVersions, versionsDiffer, type ProcessComparison, type VersionComparison } from '../diff/compare';
+import { buildAppReportData, type DeepLink, type ReportData } from 'twx-diff-report';
+import { twxFileOf } from 'lanescope-core/twx';
+import { runElkLayout } from '../bpmn/elkRunner';
 import { toDiagramXml } from '../bpmn/diagram';
 import { BPMN_EXPORT_COMMENT } from './exportFiles';
 import type { DiffMark } from '../diff/diff';
@@ -154,6 +160,8 @@ export interface ViewerSessionDeps {
   exporter?: ExportHost;
   /** Asks for a file to compare with and reads it; without it only the previous version is compared. */
   comparer?: CompareHost;
+  /** Shows the diff report of two TWX exports; without it there is no Open report. */
+  reports?: ReportHost;
   /** Reads an attached description and hears when one is attached or cleared. */
   descriptions?: DescriptionHost;
   /** Hears every good render: what the Explorer tree shows. */
@@ -221,6 +229,25 @@ export interface CompareHost {
   /** Reads the package of that file, with the same reader and limits as the opened file. Never writes. */
   loadBase(filePath: string): Promise<ProcessPackage>;
   /** The base could not be read; the viewer is left as it is. */
+  failed(message: string): void;
+}
+
+/** The report's selection: an object and an element of it (twx-diff's ids), as its deep links name them. */
+export type ReportLink = Pick<DeepLink, 'object' | 'node'>;
+
+/** An open report panel. */
+export interface ReportPanel {
+  /** False once the user closed it. */
+  readonly open: boolean;
+  /** Brings it to the front at `link`. */
+  show(link: ReportLink): void;
+}
+
+/** The editor side of Open report: a panel that shows the diff report of two TWX exports. */
+export interface ReportHost {
+  /** Shows the report (twx-diff-report's data) at `link`; `title` names the two versions. */
+  show(data: ReportData, title: string, link: ReportLink): ReportPanel;
+  /** The report could not be made; the viewer is left as it is. */
   failed(message: string): void;
 }
 
@@ -293,6 +320,8 @@ interface Built {
   serviceRoot: string | undefined;
   /** The previous version once this render is shown. */
   previous: Loaded | undefined;
+  /** The comparison shown is the chosen process's (not that of a service or linked process drawn below it). */
+  ofRoot: boolean;
 }
 
 /** A level that resolved: its diagram and the problems reading it. */
@@ -329,6 +358,10 @@ export class ViewerSession {
   private fileBase: Base | undefined;
   /** The package shown before the one in `good`, when a reload brought a new one. */
   private previous: Loaded | undefined;
+  /** The report panel last opened (Open report), and the two versions it compares. */
+  private report: { base: ProcessPackage; head: ProcessPackage; panel: ReportPanel } | undefined;
+  /** Versions compared (base package → current package → comparison). */
+  private readonly comparisons = new WeakMap<ProcessPackage, WeakMap<ProcessPackage, Promise<VersionComparison>>>();
   /** Why the latest read or build failed; undefined after a good one. */
   private failure: ErrorMessage | undefined;
   /** Increases with every render request; older results are dropped. */
@@ -597,6 +630,10 @@ export class ViewerSession {
       await this.requestExport(msg.format);
     } else if (msg.type === 'compareRequest') {
       await this.requestCompare();
+    } else if (msg.type === 'openReport') {
+      await this.openReport(msg);
+    } else if (msg.type === 'openChange') {
+      await this.openChange(msg.objectId, msg.nodeId);
     } else if (msg.type === 'clearComparison') {
       await this.clearComparison();
     } else if (msg.type === 'clearDescription') {
@@ -716,6 +753,73 @@ export class ViewerSession {
     this.pending = this.run('compare', undefined, { showChanges: true });
     await this.pending;
     return true;
+  }
+
+  /**
+   * Open report: the diff report (twx-diff-report) of the two TWX exports
+   * compared now, the base and the shown one, through ReportHost. False when
+   * there is no such comparison (no base, Bob output, no ReportHost). Its
+   * diagrams are laid out in Lanescope's layout worker.
+   */
+  async openReport(at: { objectId?: string; nodeId?: string } = {}): Promise<boolean> {
+    const reports = this.deps.reports;
+    const base = this.currentBase();
+    if (this.disposed || !reports || !this.good || !base || compareEngine(base.loaded.pkg, this.good.loaded.pkg) !== 'twx-diff') return false;
+    const link: ReportLink = { ...(at.objectId !== undefined ? { object: at.objectId } : {}), ...(at.nodeId !== undefined ? { node: at.nodeId } : {}) };
+    const head = this.good.loaded.pkg;
+    // The report of these two versions is open: it goes there.
+    const open = this.report;
+    if (open && open.base === base.loaded.pkg && open.head === head && open.panel.open) {
+      open.panel.show(link);
+      return true;
+    }
+    try {
+      const data = await buildAppReportData({ fileName: base.label, file: twxFileOf(base.loaded.pkg)! }, { fileName: this.deps.fileName, file: twxFileOf(head)! }, { runElk: runElkLayout });
+      const title = base.kind === 'file' ? `Changes: ${base.label} → ${this.deps.fileName}` : `Changes: ${this.deps.fileName} since the previous version`;
+      if (!this.disposed) this.report = { base: base.loaded.pkg, head, panel: reports.show(data, title, link) };
+    } catch (err) {
+      reports.failed(`Cannot make the diff report: ${errorText(err)}`);
+    }
+    return true;
+  }
+
+  /**
+   * A row of Other objects leads to an object's diagram (twx-diff's ids):
+   * the webview is told the level and the node (revealChange); a process of
+   * the package becomes the shown one, a service opens below it. An object
+   * the shown version cannot draw opens in the report instead.
+   */
+  async openChange(objectId: string, nodeId?: string): Promise<void> {
+    const pkg = this.good?.loaded.pkg;
+    if (this.disposed || !pkg) return;
+    const exported = (x: { id: string; originalId?: string }) => x.originalId ?? x.id;
+    const process = pkg.processes.find((p) => exported(p) === objectId);
+    const source = pkg.calleeDiagrams;
+    const diagram = process ?? (source?.openability(objectId).openable ? (await source.read(objectId))?.process : undefined);
+    if (this.disposed) return;
+    if (!diagram) {
+      await this.openReport({ objectId, ...(nodeId !== undefined ? { nodeId } : {}) });
+      return;
+    }
+    const node = nodeId === undefined ? undefined : diagram.nodes.find((n) => exported(n) === nodeId);
+    const flow = node || nodeId === undefined ? undefined : diagram.flows.find((f) => exported(f) === nodeId);
+    const selected = node?.id ?? flow?.id;
+    const below = subProcessLevelsAbove(diagram, node?.id ?? flow?.sourceId);
+    this.post({
+      type: 'revealChange',
+      target: {
+        kind: 'level',
+        ...(process ? { processId: process.id } : { serviceId: objectId }),
+        levelId: process ? processLevelId(process) : objectId,
+        below,
+        ...(selected !== undefined ? { nodeId: selected } : {}),
+      },
+    });
+  }
+
+  /** The base of the comparison shown: the picked file, else the previous version. */
+  private currentBase(): Base | undefined {
+    return this.fileBase ?? (this.previous ? { kind: 'previous', loaded: this.previous, label: this.deps.fileName } : undefined);
   }
 
   /** Stops comparing with the picked file: the previous version is the base again. */
@@ -843,9 +947,10 @@ export class ViewerSession {
         level,
       );
       // A package that differs from the shown one: the shown one becomes the previous version.
-      const previous = this.good && this.good.loaded !== loaded && this.differs(this.good.loaded, loaded, plan.root) ? this.good.loaded : this.previous;
+      const previous = this.good && this.good.loaded !== loaded && (await this.differs(this.good.loaded, loaded, plan.root)) ? this.good.loaded : this.previous;
       // A service root is not part of the chosen process: like any service level, it gets the note.
-      const diff = this.diffView(loaded, plan.root, plan.levels.slice(plan.serviceRoot !== undefined ? 0 : 1).map((l) => l.value.process), previous);
+      const belowRoot = plan.levels.slice(plan.serviceRoot !== undefined ? 0 : 1).map((l) => l.value.process);
+      const diff = await this.diffView(loaded, plan.root, belowRoot, previous);
       const trace = this.traceView(loaded.pkg, plan.root);
       const basis = this.searchBasis;
       if (!basis || basis.pkg !== loaded.pkg || basis.showScripts !== this.settings.showScripts) {
@@ -859,7 +964,7 @@ export class ViewerSession {
         ...(trace ? { trace } : {}),
         ...(plan.serviceRoot !== undefined ? { serviceRoot: true as const } : {}),
       };
-      result = { loaded, render, below, previous, serviceRoot: plan.serviceRoot };
+      result = { loaded, render, below, previous, serviceRoot: plan.serviceRoot, ofRoot: belowRoot.every((p) => p.subProcess !== undefined) };
     } catch (err) {
       result = buildErrorMessage(this.deps.fileName, err);
     }
@@ -952,18 +1057,25 @@ export class ViewerSession {
    * True when `loaded` differs from `shown` in the chosen process or the
    * business objects, as the comparison sees it (layout alone is no difference).
    */
-  private differs(shown: Loaded, loaded: Loaded, root: Process): boolean {
-    const before = matchProcess(shown.pkg, root, loaded.pkg);
-    if (!before) return true;
-    const d = diffProcess(before, root, shown.pkg.dataTypes, loaded.pkg.dataTypes);
-    return d.counts.added + d.counts.removed + d.counts.changed > 0;
+  private async differs(shown: Loaded, loaded: Loaded, root: Process): Promise<boolean> {
+    const versions = await this.compared(shown.pkg, loaded.pkg, this.deps.fileName);
+    return versionsDiffer(versions, shown.pkg, loaded.pkg, root);
+  }
+
+  /** The comparison of two versions, made once per pair (twx-diff reads the exports). */
+  private compared(base: ProcessPackage, current: ProcessPackage, baseLabel: string): Promise<VersionComparison> {
+    let byCurrent = this.comparisons.get(base);
+    if (!byCurrent) this.comparisons.set(base, (byCurrent = new WeakMap()));
+    let versions = byCurrent.get(current);
+    if (!versions) byCurrent.set(current, (versions = compareVersions(base, current, { base: baseLabel, current: this.deps.fileName })));
+    return versions;
   }
 
   /**
    * The comparison of the chosen process with the base: the picked file, else
    * the previous version; undefined when there is neither.
    */
-  private diffView(loaded: Loaded, root: Process, below: Process[], previous: Loaded | undefined): DiffView | undefined {
+  private async diffView(loaded: Loaded, root: Process, below: Process[], previous: Loaded | undefined): Promise<DiffView | undefined> {
     const base: Base | undefined =
       this.fileBase ?? (previous ? { kind: 'previous', loaded: previous, label: this.deps.fileName } : undefined);
     if (!base) return undefined;
@@ -977,24 +1089,40 @@ export class ViewerSession {
       changed: [],
       marks: {},
     };
-    // Like the validation rules, the comparison is about processes, not service diagrams.
-    // The inside of a sub-process of the chosen process is part of it.
-    const drawn = below[below.length - 1] ?? root;
-    if (below.some((p) => !p.subProcess) || (drawn.source?.kind ?? 'bpd') !== 'bpd') return { ...empty, note: PROCESSES_ONLY_NOTE };
-    const baseProcess = matchProcess(base.loaded.pkg, root, loaded.pkg);
-    if (!baseProcess) {
-      const where = base.kind === 'file' ? `"${base.label}"` : 'the previous version';
-      return { ...empty, note: `No process in ${where} matches "${root.name || root.id}".` };
+    const versions = await this.compared(base.loaded.pkg, loaded.pkg, base.label);
+    const options = { showScripts: this.settings.showScripts };
+    // The inside of a sub-process is part of the diagram that holds it. A called service or a linked
+    // process drawn below the chosen one: twx-diff compares it on its own; Lanescope's comparison, like
+    // the validation rules, is about the chosen process only.
+    const owner = [...below].reverse().find((p) => !p.subProcess);
+    if (owner) {
+      const level = await comparedLevel(versions, base.loaded.pkg, owner, options);
+      return level ? this.diffViewOf(empty, level) : { ...empty, note: PROCESSES_ONLY_NOTE };
     }
-    const d = diffProcess(baseProcess, root, base.loaded.pkg.dataTypes, loaded.pkg.dataTypes);
+    const d = comparedProcess(versions, base.loaded.pkg, loaded.pkg, root, options);
+    if (!d) {
+      const where = base.kind === 'file' ? `"${base.label}"` : 'the previous version';
+      return { ...empty, note: `No process in ${where} matches "${root.name || root.id}".`, ...(versions.engine === 'twx-diff' ? { engine: 'twx-diff' as const } : {}) };
+    }
+    return this.diffViewOf(empty, d);
+  }
+
+  /** The Changes tab of a comparison (`empty`: its base, nothing listed). */
+  private diffViewOf(empty: DiffView, d: ProcessComparison): DiffView {
     return {
       ...empty,
+      ...(d.engine === 'twx-diff' ? { engine: 'twx-diff' as const } : {}),
       counts: d.counts,
       added: d.added,
       removed: d.removed,
       changed: d.changed,
       marks: d.marks,
       ...(Object.keys(d.enclosing).length > 0 ? { enclosing: d.enclosing } : {}),
+      ...(d.other ? { other: d.other } : {}),
+      ...(d.unmapped && d.unmapped.length > 0 ? { unmapped: d.unmapped } : {}),
+      ...(d.layout !== undefined ? { layout: d.layout } : {}),
+      ...(d.fallback !== undefined ? { fallback: d.fallback } : {}),
+      ...(d.engine === 'twx-diff' && this.deps.reports ? { report: true as const } : {}),
     };
   }
 
@@ -1050,7 +1178,7 @@ export class ViewerSession {
 function renderedState(built: Built): RenderedState {
   const { render } = built;
   const diff = render.diff;
-  const marked = diff !== undefined && diff.note === undefined && render.options.highlightChanges && built.serviceRoot === undefined;
+  const marked = diff !== undefined && diff.note === undefined && render.options.highlightChanges && built.serviceRoot === undefined && built.ofRoot;
   return {
     pkg: built.loaded.pkg,
     rootProcessId: render.rootProcessId,
@@ -1072,6 +1200,18 @@ function withExportComment(xml: string): string {
   const end = declaration ? declaration[0].length : 0;
   const head = declaration ? `${declaration[0].trimEnd()}\n` : '';
   return `${head}${BPMN_EXPORT_COMMENT}\n${xml.slice(end)}`;
+}
+
+/** The level ids of the sub-processes around a node of `diagram`, outermost first (none for a node at its top, or none given). */
+function subProcessLevelsAbove(diagram: Process, nodeId: string | undefined): string[] {
+  const byId = new Map(diagram.nodes.map((n) => [n.id, n]));
+  const levels: string[] = [];
+  for (let at = nodeId !== undefined ? byId.get(nodeId)?.parentId : undefined; at !== undefined && levels.length < diagram.nodes.length; at = byId.get(at)?.parentId) {
+    const sub = byId.get(at);
+    if (!sub) break;
+    levels.unshift(subProcessLevelId(sub));
+  }
+  return levels;
 }
 
 function errorText(err: unknown): string {

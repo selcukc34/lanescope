@@ -21,12 +21,19 @@ export {
   itemText,
   kindLabel,
   layoutText,
+  listedObjects,
   locationText,
   mappingTitle,
   objectLabel,
+  placeMappings,
+  placeScripts,
   snapshotText,
   summaryRows,
   toolkitText,
+  totalCounts,
+  wholeMappingsNote,
+  wholeScriptsNote,
+  type Placed,
 } from './render/common';
-export { scriptKindLabel } from './labels';
+export { linesNote, scriptKindLabel } from './labels';
 export { VERSION } from './version';

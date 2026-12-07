@@ -9,6 +9,7 @@ import { MAX_PATH_DEPTH } from 'lanescope-core/navigation';
 import { isRevealMessage, parseWebviewMessage, type HostMessage } from '../../src/views/protocol';
 import { ViewerSession, type RenderedState, type ViewerSelection } from '../../src/views/viewerSession';
 import { BPD_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ENTRY, editedTwxPackage, renameInBpd } from '../twxPairs';
 
 describe('selectionChanged from the webview', () => {
   it('is accepted with a path and an optional node id', () => {
@@ -106,8 +107,7 @@ describe('the session and the trees', () => {
   });
 
   it('gives the marks of the comparison while Highlight changes is on, none after it is turned off', async () => {
-    const pkg = await syntheticTwxPackage();
-    pkg.processes[0].nodes.find((n) => n.name === 'Review Order')!.name = 'Review Order Again';
+    const pkg = await editedTwxPackage({}, { [BPD_ENTRY]: renameInBpd('Review Order', 'Review Order Again') });
     const { s, rendered } = await session(pkg, await syntheticTwxPackage());
     await s.handleMessage({ type: 'ready' });
     await s.requestCompare();

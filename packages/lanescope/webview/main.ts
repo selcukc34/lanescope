@@ -4,6 +4,7 @@
 
 import 'bpmn-js/dist/assets/diagram-js.css';
 import 'bpmn-js/dist/assets/bpmn-js.css';
+import 'lanescope-core/diff-marks.css';
 import './main.css';
 
 import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
@@ -21,7 +22,8 @@ import type {
   ViewOptions,
   WebviewMessage,
 } from '../src/views/protocol';
-import { isRevealMessage } from '../src/views/protocol';
+import { isRevealChangeMessage, isRevealMessage } from '../src/views/protocol';
+import type { ChangeLink } from '../src/diff/twxDiffView';
 import type { TraceTarget } from '../src/trace/trace';
 import type { SearchCaller, SearchLevel, SearchObject, SearchResult, SearchTarget } from 'lanescope-core/search';
 import type { RawSearchResult } from 'lanescope-core/raw-search';
@@ -246,6 +248,8 @@ const panel = new SidePanel(
   {
     reveal: (id) => revealElement(id),
     clearComparison: () => vscode.postMessage({ type: 'clearComparison' }),
+    openReport: () => vscode.postMessage({ type: 'openReport' }),
+    openChange: (link) => openChange(link),
     revealTrace: (target) => revealTraceTarget(target),
     clearDescription: () => vscode.postMessage({ type: 'clearDescription' }),
     revealSearch: (object, target, dataField) => revealSearchResult(object, target, dataField),
@@ -651,6 +655,40 @@ function revealFromTree(target: RevealTarget): void {
       ? { type: 'showLevel', serviceId: target.serviceId, below: [...target.below] }
       : { type: 'showLevel', processId: target.processId!, below: [...target.below] };
   }
+  goTo(where, target.nodeId, false);
+}
+
+/**
+ * A row or line of Other objects (two TWX exports): the object's diagram
+ * through the host (which answers with revealChange, or opens the report when
+ * it cannot draw it), or the diff report at it. A business object is shown
+ * in the Data tab too.
+ */
+function openChange(link: ChangeLink): void {
+  if (link.dataType !== undefined && current?.dataTypes.some((t) => t.name === link.dataType)) panel.showType(link.dataType);
+  if (link.open === 'diagram' && link.objectId !== undefined) {
+    vscode.postMessage({ type: 'openChange', objectId: link.objectId, ...(link.nodeId !== undefined ? { nodeId: link.nodeId } : {}) });
+  } else {
+    vscode.postMessage({ type: 'openReport', ...(link.objectId !== undefined ? { objectId: link.objectId } : {}), ...(link.nodeId !== undefined ? { nodeId: link.nodeId } : {}) });
+  }
+}
+
+/**
+ * Where a row of Other objects leads (revealChange): open in the drawn path,
+ * there; a process: it becomes the shown one; a service: drawn below the
+ * shown process (or the service shown on its own), so the breadcrumb leads
+ * back to it. The node is selected and its Details shown, as from the tree.
+ */
+function revealChange(target: Extract<RevealTarget, { kind: 'level' }>): void {
+  if (!current) return;
+  const path = currentPath();
+  const at = path.indexOf(target.levelId);
+  const root = (below: string[]): ShowLevelMessage =>
+    current!.serviceRoot ? { type: 'showLevel', serviceId: path[0], below } : { type: 'showLevel', processId: current!.rootProcessId, below };
+  let where: ShowLevelMessage;
+  if (at >= 0) where = root([...path.slice(1, at + 1), ...target.below]);
+  else if (target.processId !== undefined) where = { type: 'showLevel', processId: target.processId, below: [...target.below] };
+  else where = root([target.levelId, ...target.below]);
   goTo(where, target.nodeId, false);
 }
 
@@ -1070,6 +1108,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     void exportImage(msg);
   } else if (isRevealMessage(msg)) {
     revealFromTree(msg.target);
+  } else if (isRevealChangeMessage(msg)) {
+    revealChange(msg.target);
   }
 });
 

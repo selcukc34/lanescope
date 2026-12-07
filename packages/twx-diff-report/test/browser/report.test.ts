@@ -90,7 +90,8 @@ describe.skipIf(!CHROME)('the report in headless Chrome', { timeout: 60_000 }, (
 
   afterAll(async () => {
     await browser?.close();
-    rmSync(dir, { recursive: true, force: true });
+    // Chrome may still be writing its profile as it exits: retry, as Lanescope's browser test does.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('opens on the first object with its diagram and marks', async () => {
@@ -145,6 +146,15 @@ describe.skipIf(!CHROME)('the report in headless Chrome', { timeout: 60_000 }, (
     await page.waitFor(`document.querySelectorAll('.canvas-box:not([hidden])').length === 2 && document.querySelectorAll('[data-side="base"] .ls-diff-removed').length > 0`, 'side by side');
     expect(await marked('head')).toBe(6);
     expect(await marked('base')).toBe(5);
+    // The colours of lanescope-core/diff-marks.css: VS Code's git decoration colours of the system's light or dark theme.
+    const stroke = (sel: string) => page.eval<{ stroke: string; width: string }>(
+      `(() => { const s = getComputedStyle(document.querySelector('${sel} .djs-visual > :first-child')); return { stroke: s.stroke, width: s.strokeWidth }; })()`,
+    );
+    const dark = await page.eval<boolean>(`matchMedia('(prefers-color-scheme: dark)').matches`);
+    const colours = dark ? ['rgb(129, 184, 139)', 'rgb(226, 192, 141)', 'rgb(199, 78, 57)'] : ['rgb(88, 124, 12)', 'rgb(137, 85, 3)', 'rgb(173, 7, 7)'];
+    expect(await stroke('[data-side="head"] .djs-shape.ls-diff-added')).toEqual({ stroke: colours[0], width: '3px' });
+    expect(await stroke('[data-side="head"] .djs-shape.ls-diff-changed')).toEqual({ stroke: colours[1], width: '3px' });
+    expect(await stroke('[data-side="base"] .djs-shape.ls-diff-removed')).toEqual({ stroke: colours[2], width: '3px' });
     expect(await page.eval<string>('location.hash')).toContain('view=side');
     // The zoom is kept together.
     const boxes = await page.eval<string[]>(`[...document.querySelectorAll('.canvas-box:not([hidden]) .viewport')].map((v) => v.getAttribute('transform'))`);

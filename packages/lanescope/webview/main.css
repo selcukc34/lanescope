@@ -684,28 +684,10 @@ table.grid td {
 /* ---- Comparison ------------------------------------------------------- */
 
 /*
- * Added and changed elements. The git decoration colours of the theme are
- * green and amber in light and dark themes alike (and follow high-contrast
- * themes); the fallbacks are VS Code's dark-theme defaults.
+ * Added and changed elements: the colour tokens (--ls-diff-*) and the
+ * ls-diff-* markers are lanescope-core/diff-marks.css (imported before this
+ * file by main.ts), shared with the twx-diff report.
  */
-:root {
-  --ls-diff-added: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
-  --ls-diff-changed: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d);
-  --ls-diff-removed: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
-}
-
-/* bpmn-js sets stroke colours inline, so the markers need !important. */
-.djs-shape.ls-diff-added .djs-visual > :first-child,
-.djs-connection.ls-diff-added .djs-visual > path {
-  stroke: var(--ls-diff-added) !important;
-  stroke-width: 3px !important;
-}
-
-.djs-shape.ls-diff-changed .djs-visual > :first-child,
-.djs-connection.ls-diff-changed .djs-visual > path {
-  stroke: var(--ls-diff-changed) !important;
-  stroke-width: 3px !important;
-}
 
 .tab.has-changes {
   color: var(--ls-diff-changed);
@@ -722,6 +704,10 @@ table.grid td {
 .compared-with .button {
   margin-left: auto;
   flex: none;
+}
+
+.compared-with .button + .button {
+  margin-left: 0;
 }
 
 .change-list,
@@ -757,7 +743,16 @@ table.grid td {
   word-break: break-word;
 }
 
-.change-line .link {
+/* "↗ report" after a link of Other objects that opens the diff report. */
+.report-mark {
+  margin-left: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.change-line .link,
+.change-details .link {
   text-align: left;
   word-break: break-word;
 }
@@ -784,6 +779,41 @@ table.grid td {
 .badge.diff-removed {
   background: var(--ls-diff-removed);
   color: var(--vscode-editor-background);
+}
+
+/* Two TWX exports: the app's other changed objects, folded until opened. */
+.other-objects > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+
+/* A changed mapping or script in the Details tab, line by line (text only). */
+.code-change {
+  margin-top: 6px;
+}
+
+.code-change-title {
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 2px;
+}
+
+.code.diff .diff-line {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.code.diff .diff-line.added {
+  background: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.2));
+}
+
+.code.diff .diff-line.removed {
+  background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.2));
+}
+
+.code.diff .diff-line.hunk {
+  color: var(--vscode-descriptionForeground);
 }
 
 /* The drill-down arrow of a sub-process (./drilldown.ts): only while the sub-process is selected. */

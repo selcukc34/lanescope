@@ -1,0 +1,53 @@
+/*
+ * The marks of a comparison on a bpmn-js diagram, shared by Lanescope's
+ * webview and the twx-diff report (lanescope-core/diff-marks.css, imported by
+ * their bundles): the colour tokens and the marker classes.
+ *
+ *   ls-diff-added     an element of the newer version only
+ *   ls-diff-changed   an element of both versions that changed
+ *   ls-diff-removed   an element of the older version only (the report's base side)
+ *   ls-diff-inside    a sub-process with changes inside (the report)
+ *
+ * The colours are VS Code's git decoration colours: in a VS Code webview the
+ * theme's own (they follow light, dark and high-contrast themes); elsewhere
+ * VS Code's defaults, for a light or a dark system theme.
+ */
+
+:root {
+  --ls-diff-added: var(--vscode-gitDecoration-addedResourceForeground, #587c0c);
+  --ls-diff-changed: var(--vscode-gitDecoration-modifiedResourceForeground, #895503);
+  --ls-diff-removed: var(--vscode-gitDecoration-deletedResourceForeground, #ad0707);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ls-diff-added: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+    --ls-diff-changed: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d);
+    --ls-diff-removed: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
+  }
+}
+
+/* bpmn-js sets stroke colours inline, so the markers need !important. */
+.djs-shape.ls-diff-added .djs-visual > :first-child,
+.djs-connection.ls-diff-added .djs-visual > path {
+  stroke: var(--ls-diff-added) !important;
+  stroke-width: 3px !important;
+}
+
+.djs-shape.ls-diff-changed .djs-visual > :first-child,
+.djs-connection.ls-diff-changed .djs-visual > path {
+  stroke: var(--ls-diff-changed) !important;
+  stroke-width: 3px !important;
+}
+
+.djs-shape.ls-diff-removed .djs-visual > :first-child,
+.djs-connection.ls-diff-removed .djs-visual > path {
+  stroke: var(--ls-diff-removed) !important;
+  stroke-width: 3px !important;
+}
+
+.djs-shape.ls-diff-inside .djs-visual > :first-child {
+  stroke: var(--ls-diff-changed) !important;
+  stroke-width: 2px !important;
+  stroke-dasharray: 6 3;
+}

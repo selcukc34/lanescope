@@ -96,7 +96,7 @@ describe('check-package-boundaries', () => {
       const result = spawnSync(process.execPath, [SCRIPT, '--root', deps], { encoding: 'utf8' });
       expect(result.status).toBe(1);
       expect(result.stderr.trim().split('\n').slice(1).map((l) => l.trim())).toEqual([
-        "packages/lanescope/src/a.ts:4: 'lanescope-browser' lanescope may not import lanescope-browser (allowed: lanescope-core, twx-kit)",
+        "packages/lanescope/src/a.ts:4: 'lanescope-browser' lanescope may not import lanescope-browser (allowed: lanescope-core, twx-diff, twx-diff-report, twx-kit)",
         "packages/lanescope-browser/src/p.ts:3: 'twx-kit/zip' lanescope-browser/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
         "packages/lanescope-browser/src/p.ts:4: 'lanescope' lanescope-browser may not import lanescope (allowed: lanescope-core, twx-kit)",
         "packages/lanescope-core/src/b.ts:2: 'twx-kit' lanescope-core/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",

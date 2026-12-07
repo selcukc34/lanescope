@@ -95,6 +95,10 @@
         "title": "Lanescope: Clear Comparison"
       },
       {
+        "command": "lanescope.openDiffReport",
+        "title": "Lanescope: Open Diff Report"
+      },
+      {
         "command": "lanescope.checkDescription",
         "title": "Lanescope: Check Against Description…"
       },
@@ -155,6 +159,10 @@
         },
         {
           "command": "lanescope.clearComparison",
+          "when": "activeCustomEditorId == lanescope.processViewer"
+        },
+        {
+          "command": "lanescope.openDiffReport",
           "when": "activeCustomEditorId == lanescope.processViewer"
         },
         {
@@ -261,6 +269,8 @@
     "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.2",
     "lanescope-core": "0.0.0",
+    "twx-diff": "0.0.0",
+    "twx-diff-report": "0.0.0",
     "twx-kit": "0.0.0"
   }
 }

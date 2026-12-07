@@ -10,7 +10,7 @@ Private, version `0.0.0`, not published yet (the name is meant for npm). The res
 
 | Import | What |
 | --- | --- |
-| `twx-diff` | Node-free (runs in a browser): `diffTwx(baseBytes, headBytes, options)`, `diffApps(base, head, options)` (two opened exports), `diffExportSets(base[], head[], options)` (paired by app), `appKey`, `pairExports`, `renderText`, `renderMarkdown`, `escapeMarkdown` (the renderer's escaping, for text around its output), `TwxDiffError`, the result types; the labels the renderers use (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `toolkitText`, `locationText`, `fieldText`, …) for other views of the result, and `VERSION`. |
+| `twx-diff` | Node-free (runs in a browser): `diffTwx(baseBytes, headBytes, options)`, `diffApps(base, head, options)` (two opened exports), `diffExportSets(base[], head[], options)` (paired by app), `appKey`, `pairExports`, `renderText`, `renderMarkdown`, `escapeMarkdown` (the renderer's escaping, for text around its output), `TwxDiffError`, the result types; the labels the renderers use (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `toolkitText`, `locationText`, `fieldText`, `placeScripts`, `wholeScriptsNote`, …) for other views of the result (the HTML report, Lanescope's Changes tab), and `VERSION`. |
 | `twx-diff/node` | Reading from disk: `openExport(path)`, `diffPaths(base, head, options)` (files or folders), `runCli(argv, io)`. |
 | `twx-diff` (bin) | The command line below (`dist/twx-diff.cjs`, built by `npm run build`). |
 | `twx-diff/testing` | The synthetic pair of the tests (`syntheticPair()`, built in memory from twx-kit's synthetic export), for packages built on the result (twx-diff-report). |

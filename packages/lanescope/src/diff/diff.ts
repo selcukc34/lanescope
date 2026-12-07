@@ -73,6 +73,25 @@ export interface DiffEntry {
   label: string;
   /** Changed entries: one line per change, "Field: old → new". Empty for added and removed entries. */
   changes: string[];
+  /**
+   * The mappings and scripts of the element that changed, line by line
+   * (./twxDiffView, twx-diff's hunks). Only for two TWX exports, scripts only
+   * while lanescope.showScripts is on; never set by this engine.
+   */
+  code?: CodeChange[];
+}
+
+/** A script or a mapping of an element, line by line. */
+export interface CodeChange {
+  /** e.g. "Script changed (+2 −1 lines)", "Input mapping changed: amount". */
+  title: string;
+  hunks: CodeHunk[];
+}
+
+export interface CodeHunk {
+  /** "@@ -3,4 +3,5 @@". */
+  header: string;
+  lines: Array<{ op: 'context' | 'added' | 'removed'; text: string }>;
 }
 
 /** How many nodes each matching pass paired. */
@@ -153,7 +172,7 @@ export function diffProcess(base: Process, current: Process, baseTypes: DataType
   const ctx: Context = { nodes, lanes, baseNodes, currentNodes, baseLanes, currentLanes };
 
   // Nodes, flows, lanes: in model order (removed: in the base's order).
-  const out: Lists = { added, removed, changed, marks: {} };
+  const out: DiffLists = { added, removed, changed, marks: {} };
   diffList(out, 'node', base.nodes, current.nodes, nodes, (n) => nodeLabel(n), (b, c) => compareNodes(b, c, ctx));
   diffList(
     out,
@@ -174,7 +193,7 @@ export function diffProcess(base: Process, current: Process, baseTypes: DataType
     diffList(out, 'lane', b.lanes ?? [], c.lanes ?? [], lanes, (l, side) => laneLabel(l) + where(side), compareLanes);
   }
   const marks = out.marks;
-  const enclosing = rollUpSubProcesses(out, base, current, nodes);
+  const enclosing = rollUpSubProcesses(out, base, current, (id) => nodes.toCurrent.get(id), nodeLabel);
 
   const types = diffDataTypes(baseTypes, currentTypes);
   added.push(...types.added);
@@ -194,12 +213,20 @@ export function diffProcess(base: Process, current: Process, baseTypes: DataType
 
 /**
  * Counts the entries inside each sub-process of `current` (removed ones by
- * the base sub-process paired with it), marks those sub-processes changed
- * and adds "Inner changes: N" to their entry, creating the entry when the
+ * the base sub-process paired with it: `toCurrent` gives the current id of a
+ * base node), marks those sub-processes changed and adds "Inner changes: N"
+ * to their entry, creating the entry (labelled by `label`) when the
  * sub-process itself did not change. Returns the sub-processes around each
- * added or changed node and flow.
+ * added or changed node and flow. Shared with the view of twx-diff's result
+ * (./twxDiffView), which lists the elements the same way.
  */
-function rollUpSubProcesses(out: Lists, base: Process, current: Process, nodes: Matching): Record<string, string[]> {
+export function rollUpSubProcesses(
+  out: DiffLists,
+  base: Process,
+  current: Process,
+  toCurrent: (baseNodeId: string) => string | undefined,
+  label: (node: FlowNode) => string,
+): Record<string, string[]> {
   const enclosing: Record<string, string[]> = {};
   const nested = (p: Process) => p.nodes.some((n) => n.parentId !== undefined || n.lanes !== undefined);
   if (!nested(current) && !nested(base)) return enclosing;
@@ -249,15 +276,16 @@ function rollUpSubProcesses(out: Lists, base: Process, current: Process, nodes: 
   for (const e of out.removed) {
     if (e.baseId === undefined) continue;
     if (e.elementType === 'lane') {
-      count(laneChain(baseLaneOwner.get(e.baseId), baseParent).map((id) => nodes.toCurrent.get(id)).filter((id): id is string => id !== undefined));
+      count(laneChain(baseLaneOwner.get(e.baseId), baseParent).map(toCurrent).filter((id): id is string => id !== undefined));
       continue;
     }
     if (e.elementType !== 'node' && e.elementType !== 'flow') continue;
     const chain = around(e.elementType === 'node' ? e.baseId : baseSource.get(e.baseId), baseParent);
-    count(chain.map((id) => nodes.toCurrent.get(id)).filter((id): id is string => id !== undefined));
+    count(chain.map(toCurrent).filter((id): id is string => id !== undefined));
   }
 
   const currentNodes = new Map(current.nodes.map((n) => [n.id, n]));
+  const baseIdOf = (currentId: string) => base.nodes.find((b) => toCurrent(b.id) === currentId)?.id;
   for (const [subId, n] of inner) {
     const node = currentNodes.get(subId);
     if (!node || out.marks[subId] === 'added') continue;
@@ -266,8 +294,8 @@ function rollUpSubProcesses(out: Lists, base: Process, current: Process, nodes: 
     if (entry) {
       entry.changes.push(line);
     } else {
-      const baseId = nodes.toBase.get(subId);
-      out.changed.push({ elementType: 'node', currentId: subId, ...(baseId !== undefined ? { baseId } : {}), label: nodeLabel(node), changes: [line] });
+      const baseId = baseIdOf(subId);
+      out.changed.push({ elementType: 'node', currentId: subId, ...(baseId !== undefined ? { baseId } : {}), label: label(node), changes: [line] });
     }
     out.marks[subId] = 'changed';
   }
@@ -280,7 +308,8 @@ function rollUpSubProcesses(out: Lists, base: Process, current: Process, nodes: 
   return enclosing;
 }
 
-interface Lists {
+/** The entries and marks of a comparison while they are made. */
+export interface DiffLists {
   added: DiffEntry[];
   removed: DiffEntry[];
   changed: DiffEntry[];
@@ -289,7 +318,7 @@ interface Lists {
 
 /** Adds the entries and marks of one kind of element. */
 function diffList<T extends { id: string }>(
-  out: Lists,
+  out: DiffLists,
   type: DiffElementType,
   base: T[],
   current: T[],

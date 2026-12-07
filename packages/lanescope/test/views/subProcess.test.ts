@@ -9,11 +9,12 @@ import type { Flow, FlowNode, Process, ProcessPackage } from 'lanescope-core/mod
 import { childCounts, findSubProcess, subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
 import type { HostMessage, LaneDetails, NodeDetails, RenderMessage } from '../../src/views/protocol';
 import { validateProcess } from '../../src/validate/validate';
-import { PROCESSES_ONLY_NOTE, ViewerSession } from '../../src/views/viewerSession';
+import { ViewerSession } from '../../src/views/viewerSession';
 import { readTwxPackage } from '../../src/twx/twxFile';
 import { changeGroups } from '../../webview/panelText';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { CHECK_STOCK_ID, ON_ERROR_ID, SUB_LANE_IDS, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ENTRY, CHECK_STOCK_ENTRY, editedTwxPackage, renameInBpd } from '../twxPairs';
 
 const node = (id: string, kind: FlowNode['kind'], extra: Partial<FlowNode> = {}): FlowNode => ({
   id,
@@ -343,11 +344,8 @@ describe('synthetic TWX: sub-processes and event sub-processes', () => {
 
   it('shows the comparison of the process at a sub-process level, with its marks on the elements drawn there', async () => {
     let renamed = false;
-    const load = async () => {
-      const pkg = await syntheticTwxPackage({ subProcess: true });
-      if (renamed) pkg.processes[0].nodes.find((n) => n.name === 'Count Items')!.name = 'Count All Items';
-      return pkg;
-    };
+    // Renamed in the export itself: two TWX exports are compared by twx-diff.
+    const load = async () => (renamed ? editedTwxPackage({ subProcess: true }, { [BPD_ENTRY]: renameInBpd('Count Items', 'Count All Items') }) : syntheticTwxPackage({ subProcess: true }));
     const { s, last, open } = session(load, 'synthetic.twx');
     await s.handleMessage({ type: 'ready' });
     renamed = true;
@@ -358,7 +356,7 @@ describe('synthetic TWX: sub-processes and event sub-processes', () => {
     expect(root.diff!.note).toBeUndefined();
     expect(root.diff!.changed.map((e) => [e.label, e.changes])).toEqual([
       ['Sub-process "Check Stock"', ['Inner changes: 1']],
-      ['Script task "Count All Items"', ['Name: "Count Items" → "Count All Items"']],
+      ['Script task "Count All Items" in Check Stock', ['Renamed from "Count Items"']],
     ]);
     expect(root.diff!.marks[checkId]).toBe('changed');
     const countId = root.diff!.changed[1].currentId!;
@@ -373,21 +371,19 @@ describe('synthetic TWX: sub-processes and event sub-processes', () => {
     expect(check.elements[countId]).toMatchObject({ name: 'Count All Items' });
   });
 
-  it('keeps the note for service flows', async () => {
+  it('compares a called service flow on its own (twx-diff): unchanged, the changed process among the other objects', async () => {
     let renamed = false;
-    const load = async () => {
-      const pkg = await syntheticTwxPackage({ subProcess: true });
-      if (renamed) pkg.processes[0].nodes.find((n) => n.name === 'Count Items')!.name = 'Count All Items';
-      return pkg;
-    };
+    // Renamed in the export itself: two TWX exports are compared by twx-diff.
+    const load = async () => (renamed ? editedTwxPackage({ subProcess: true }, { [BPD_ENTRY]: renameInBpd('Count Items', 'Count All Items') }) : syntheticTwxPackage({ subProcess: true }));
     const { s, last, open } = session(load, 'synthetic.twx');
     await s.handleMessage({ type: 'ready' });
     renamed = true;
     await s.reload();
     const service = await open(named(last(), 'Review Order').openCallee!);
     expect(service.path[1].kind).toBe('Service flow');
-    expect(service.diff!.note).toBe(PROCESSES_ONLY_NOTE);
+    expect(service.diff!.note).toBeUndefined();
     expect(service.diff!.changed).toEqual([]);
+    expect(service.diff!.other!.rows.map((r) => `${r.kind}: ${r.label}`)).toEqual(['Process: Synthetic Order']);
   });
 });
 
@@ -527,11 +523,10 @@ describe('lanes of a sub-process', () => {
 
   it('diff: a lane renamed in a TWX sub-process is marked at the sub-process level', async () => {
     let renamed = false;
-    const load = async () => {
-      const pkg = await syntheticTwxPackage({ subProcess: true });
-      if (renamed) findSubProcess(pkg.processes[0], levelOf(CHECK_STOCK_ID))!.lanes![1].name = 'Dispatch';
-      return pkg;
-    };
+    const load = async () =>
+      renamed
+        ? editedTwxPackage({ subProcess: true }, { [CHECK_STOCK_ENTRY]: (x) => x.replace('<name>Shipping</name>', '<name>Dispatch</name>') })
+        : syntheticTwxPackage({ subProcess: true });
     const { s, last, open } = session(load, 'synthetic.twx');
     await s.handleMessage({ type: 'ready' });
     renamed = true;
@@ -539,7 +534,7 @@ describe('lanes of a sub-process', () => {
     const root = last();
     expect(root.diff!.changed.map((e) => [e.label, e.changes])).toEqual([
       ['Sub-process "Check Stock"', ['Inner changes: 1']],
-      ['Lane "Dispatch" in sub-process "Check Stock"', ['Name: "Shipping" → "Dispatch"']],
+      ['Lane "Dispatch" in Check Stock', ['Renamed from "Shipping"']],
     ]);
     const laneId = root.diff!.changed[1].currentId!;
     const check = await open(levelOf(CHECK_STOCK_ID));
