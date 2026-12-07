@@ -1,0 +1,29 @@
+{
+  "name": "lanescope-action",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A GitHub Action that compares the business process exports (.twx) a pull request changes with a baseline and comments on the pull request, with an interactive HTML report as a workflow artifact. Not published.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/lanescope-action"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope/tree/main/packages/lanescope-action#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "twx-diff": "0.0.0",
+    "twx-diff-report": "0.0.0",
+    "twx-kit": "0.0.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2"
+  }
+}

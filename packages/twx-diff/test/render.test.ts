@@ -7,7 +7,9 @@ import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { diffTwx, renderMarkdown, renderText, VERSION, type AppDiff, type ObjectDiff, type TwxDiffResult } from '../src/index';
 import { emptyCounts } from '../src/objects';
-import { syntheticPair } from './syntheticPair';
+import { BPD_ID, SCORE_SERVICE_ID, syntheticPair } from './syntheticPair';
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 let result: TwxDiffResult;
 
@@ -60,6 +62,34 @@ describe('markdown of the synthetic pair', () => {
     expect(md).toContain(`- Service task "Review Order": Called: "Price Order" → [Route Shipment](#${routeAnchor})\n`);
     const bpdAnchor = /<a id="(twx-diff-[0-9a-f]+)"><\/a>\n<details>\n<summary><b>Process<\/b> Synthetic Order/.exec(md)?.[1];
     expect(md).toContain(`Called by: [Synthetic Order › Score](#${bpdAnchor})`);
+  });
+
+  it('with linkFor: titles, elements, calls and callers link to the other page, and no anchor is left', () => {
+    const seen: Array<[string, string | undefined, string, string | undefined]> = [];
+    const md = renderMarkdown(result, {
+      linkFor: (id, node, context) => {
+        seen.push([id, node, context.app.key, context.toolkit]);
+        return `https://example.test/report.html#object=${encodeURIComponent(id)}${node !== undefined ? `&node=${encodeURIComponent(node)}` : ''}`;
+      },
+    });
+    const at = (id: string, node?: string) => `https://example.test/report.html#object=${encodeURIComponent(id)}${node !== undefined ? `&amp;node=${encodeURIComponent(node)}` : ''}`;
+    expect(md).not.toContain('<a id="twx-diff-');
+    expect(md).not.toContain('](#twx-diff-');
+    expect(md).toContain(`<summary><b>Service flow</b> <a href="${at(SCORE_SERVICE_ID)}">Score Order</a> — added</summary>`);
+    expect(md).toMatch(new RegExp(`- \\[Added Service task "Score"\\]\\(${escapeRegExp(at(BPD_ID))}&amp;node=[^)]+\\) \\(input mappings: amount\\) → calls \\[Score Order\\]\\(${escapeRegExp(at(SCORE_SERVICE_ID))}\\)`));
+    expect(md).toMatch(/Called by: \[Synthetic Order › Score\]\(https:\/\/example\.test\/report\.html#object=[^&]+&amp;node=[^)]+\)/);
+    expect(seen.every(([, , key, toolkit]) => key === result.apps[0].key && toolkit === undefined)).toBe(true);
+    expect(seen.some(([, node]) => node !== undefined)).toBe(true);
+  });
+
+  it('with linkFor: an undefined link keeps the section anchor; an unsafe URL is not used', () => {
+    const md = renderMarkdown(result, { linkFor: (id) => (id === SCORE_SERVICE_ID ? undefined : `javascript:alert(1)//${id}`) });
+    expect(md).not.toContain('javascript:');
+    const anchor = /<a id="(twx-diff-[0-9a-f]+)"><\/a>\n<details>\n<summary><b>Service flow<\/b> Score Order/.exec(md)?.[1];
+    expect(md).toContain(`→ calls [Score Order](#${anchor})`);
+    // Quotes, brackets and spaces of a URL are percent-encoded.
+    const odd = renderMarkdown(result, { linkFor: () => 'https://example.test/a b"c<d>(e)' });
+    expect(odd).toContain('<a href="https://example.test/a%20b%22c%3Cd%3E%28e%29">');
   });
 
   it('text, with and without code', async () => {

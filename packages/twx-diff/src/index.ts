@@ -9,7 +9,7 @@ export { diffApps, diffExportSets, diffTwx, resultOf, type DiffBytesOptions } fr
 export { appKey, pairExports, TwxDiffError, type ExportInfo, type ExportPairing } from './identity';
 export type { NamedTwx } from './side';
 export { renderText } from './render/text';
-export { renderMarkdown, type MarkdownOptions } from './render/markdown';
+export { md as escapeMarkdown, renderMarkdown, type LinkContext, type MarkdownOptions } from './render/markdown';
 export { diffText, splitLines, type LineDiff } from './lineDiff';
 // The labels the renderers use, for other views of the result (the HTML report).
 export {

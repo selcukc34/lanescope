@@ -13,6 +13,7 @@
 // on twx-kit only: it is to be published, and a published package cannot
 // depend on a private one; nothing in twx-diff imports twx-diff-report or
 // lanescope-core (the report builds on twx-diff, not the other way round).
+// lanescope-action builds on twx-diff and twx-diff-report; nothing imports it.
 //
 //   node scripts/check-package-boundaries.mjs [--root <dir>]
 //
@@ -35,6 +36,7 @@ export const ALLOWED_DEPENDENCIES = {
   'lanescope-browser': ['lanescope-core', 'twx-kit'],
   'twx-diff': ['twx-kit'],
   'twx-diff-report': ['twx-diff', 'lanescope-core', 'twx-kit'],
+  'lanescope-action': ['twx-diff', 'twx-diff-report', 'twx-kit'],
 };
 
 /** Entries of a workspace package that the files under `dirs` of a package may import. */
@@ -45,6 +47,11 @@ export const ENTRY_RULES = {
   'twx-diff-report': [
     { dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" },
     { dirs: ['src'], dependency: 'twx-diff', entries: ['twx-diff', 'twx-diff/node'], why: "twx-diff's public entries" },
+  ],
+  'lanescope-action': [
+    { dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" },
+    { dirs: ['src'], dependency: 'twx-diff', entries: ['twx-diff'], why: "twx-diff's root entry" },
+    { dirs: ['src'], dependency: 'twx-diff-report', entries: ['twx-diff-report', 'twx-diff-report/node'], why: "twx-diff-report's public entries" },
   ],
 };
 

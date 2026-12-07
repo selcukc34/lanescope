@@ -10,7 +10,7 @@ Private, version `0.0.0`, not published yet (the name is meant for npm). The res
 
 | Import | What |
 | --- | --- |
-| `twx-diff` | Node-free (runs in a browser): `diffTwx(baseBytes, headBytes, options)`, `diffApps(base, head, options)` (two opened exports), `diffExportSets(base[], head[], options)` (paired by app), `appKey`, `pairExports`, `renderText`, `renderMarkdown`, `TwxDiffError`, the result types; the labels the renderers use (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `toolkitText`, `locationText`, `fieldText`, …) for other views of the result, and `VERSION`. |
+| `twx-diff` | Node-free (runs in a browser): `diffTwx(baseBytes, headBytes, options)`, `diffApps(base, head, options)` (two opened exports), `diffExportSets(base[], head[], options)` (paired by app), `appKey`, `pairExports`, `renderText`, `renderMarkdown`, `escapeMarkdown` (the renderer's escaping, for text around its output), `TwxDiffError`, the result types; the labels the renderers use (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `toolkitText`, `locationText`, `fieldText`, …) for other views of the result, and `VERSION`. |
 | `twx-diff/node` | Reading from disk: `openExport(path)`, `diffPaths(base, head, options)` (files or folders), `runCli(argv, io)`. |
 | `twx-diff` (bin) | The command line below (`dist/twx-diff.cjs`, built by `npm run build`). |
 | `twx-diff/testing` | The synthetic pair of the tests (`syntheticPair()`, built in memory from twx-kit's synthetic export), for packages built on the result (twx-diff-report). |
@@ -57,6 +57,7 @@ Inside this repository: `npm run build -w twx-diff`, then `node packages/twx-dif
 - Coach UI, coach views, managed file payloads and external service files are compared by their normalised XML only (changed or not, with a digest).
 - Values of environment variables and EPV variables whose name looks secret (password, secret, token, key, credential) are masked as `***`.
 - The markdown renderer escapes every name and text for markdown and HTML, keeps `@` and `#` from mentioning or linking, and cuts at `maxLength` by dropping whole object sections from the end ("N more objects, see the full report").
+- `renderMarkdown`'s `linkFor(objectId, nodeId, { app, toolkit })` sends object titles, element lines, calls and callers to another page (the HTML report's deep links, as [lanescope-action](../lanescope-action) does); only `http(s)` URLs and `#` fragments are used, percent-encoded where a link could break. Without it, links go to the sections inside the markdown.
 - Toolkit contents are compared only on request and only when both snapshots are packed.
 
 ## Tests

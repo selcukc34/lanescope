@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The action runs in Node (a GitHub Actions runner); src/core is
+    // platform-independent (no GitHub or Bitbucket API), not Node-free.
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}
