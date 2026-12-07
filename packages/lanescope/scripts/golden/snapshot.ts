@@ -10,6 +10,8 @@
 //     for each service its openability and the diagram read on demand,
 //   - the BPMN DI XML of every process, sub-process level and callee diagram
 //     after layout (or the error the layout reports).
+// And one JSON file per pair of versions (compare__<pair>.json): what the
+// comparison gives for every process of the newer one (the Changes tab).
 // Object keys are sorted, arrays keep their order and ids are written as read,
 // so the same input gives the same bytes. Writes only to the output folder it
 // is given (under local/).
@@ -19,6 +21,7 @@ import * as path from 'node:path';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { toDiagramXml } from '../../src/bpmn/diagram';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
+import { comparedProcess, compareVersions, type VersionNames } from '../../src/diff/compare';
 import type { Process, ProcessPackage } from 'lanescope-core/model';
 import { subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
 import { readTwxPackage } from '../../src/twx/twxFile';
@@ -103,6 +106,35 @@ function twxFiles(dir: string): string[] {
   });
 }
 
+/** What the Changes tab gets for one pair of versions: the comparison of every process of `current` with `base` (src/diff/compare), showScripts on. */
+async function comparisonSnapshot(base: ProcessPackage, current: ProcessPackage, names: VersionNames): Promise<unknown> {
+  const versions = await compareVersions(base, current, names);
+  const out: Record<string, unknown> = {};
+  for (const process of current.processes) {
+    const d = comparedProcess(versions, base, current, process, { showScripts: true });
+    out[process.id] = d ?? { note: 'no matching process' };
+  }
+  return out;
+}
+
+/** Pairs of versions compared: the committed Bob versions, and the real exports that are there (base first). */
+function comparisonPairs(repoRoot: string, bobDir: string): Array<{ name: string; base: string; current: string }> {
+  const local = (name: string) => path.join(repoRoot, 'local', 'fixtures', name);
+  const bob = (name: string) => path.join(bobDir, name);
+  const pairs = [
+    { name: 'bob-v1-v2', base: bob('order-delivery-process.zip'), current: bob('order-delivery-process.v2.zip') },
+    { name: 'bob-v2-v1', base: bob('order-delivery-process.v2.zip'), current: bob('order-delivery-process.zip') },
+    { name: 'twx-diff-base-head', base: local('pairs/diff-base.twx'), current: local('pairs/diff-head.twx') },
+    { name: 'twx-diff-head-base', base: local('pairs/diff-head.twx'), current: local('pairs/diff-base.twx') },
+    { name: 'twx-no-toolkits-full', base: local('order-delivery-process.no-toolkits.twx'), current: local('order-delivery-process.twx') },
+    { name: 'mixed-bob-twx', base: bob('order-delivery-process.zip'), current: local('order-delivery-process.no-toolkits.twx') },
+  ];
+  return pairs.filter((p) => existsSync(p.base) && existsSync(p.current));
+}
+
+const readAny = async (file: string): Promise<ProcessPackage> =>
+  file.toLowerCase().endsWith('.twx') ? readTwxPackage(file) : readProcessPackage(await readBpmnPackage(file));
+
 /** Writes the snapshots into outDir (emptied first); returns the files written. */
 export async function writeSnapshots(repoRoot: string, packageDir: string, outDir: string): Promise<string[]> {
   const fixtures = path.join(repoRoot, 'local', 'fixtures');
@@ -130,6 +162,18 @@ export async function writeSnapshots(repoRoot: string, packageDir: string, outDi
     writeFileSync(path.join(outDir, name), stableJson(content));
     written.push(name);
     console.log(`golden: ${rel}`);
+  }
+  for (const pair of comparisonPairs(repoRoot, bobDir)) {
+    let content: unknown;
+    try {
+      content = await comparisonSnapshot(await readAny(pair.base), await readAny(pair.current), { base: path.basename(pair.base), current: path.basename(pair.current) });
+    } catch (err) {
+      content = { error: errorText(err) };
+    }
+    const name = `compare__${pair.name}.json`;
+    writeFileSync(path.join(outDir, name), stableJson(content));
+    written.push(name);
+    console.log(`golden: compare ${pair.name}`);
   }
   return written;
 }

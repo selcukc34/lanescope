@@ -22,7 +22,7 @@ Rules for **Lanescope** (`lanescope`), a read-only VS Code extension that render
 | `src/xsd/` | XSD handling |
 | `src/twx/` | Reads a `.twx` from disk (`twxFile.ts`: twx-kit opens it, `lanescope-core/twx` converts it) |
 | `src/validate/` | Validation |
-| `src/diff/` | Version comparison |
+| `src/diff/` | Version comparison: `compare.ts` chooses the engine (twx-diff for two TWX exports, `diff.ts` for anything with Bob output), `twxDiffView.ts` maps twx-diff's result onto the diagram and the Changes tab |
 | `src/trace/` | Description traceability check |
 | `src/views/` | Custom editor and the Explorer trees (`explorerTree.ts` wraps `lanescope-core/tree-data`) |
 | `webview/` | bpmn-js UI |
@@ -31,7 +31,7 @@ Parsing, layout, validation, comparison and trace code (`src/input`, `src/bpmn`,
 
 ## Libraries
 
-Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only), and the workspace packages `twx-kit` and `lanescope-core` (bundled into `dist/extension.js`, imported by package name only: `twx-kit`, `lanescope-core` or `<package>/<subpath>`). **Ask before adding any other runtime dependency.**
+Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs`, `bpmn-js` (NavigatedViewer only), and the workspace packages `twx-kit`, `lanescope-core` and `twx-diff` (bundled into `dist/extension.js`, imported by package name only: `twx-kit`, `lanescope-core`, `twx-diff` or `<package>/<subpath>`). **Ask before adding any other runtime dependency.**
 
 ## Webview
 
@@ -54,4 +54,4 @@ Approved runtime dependencies: `jszip`, `bpmn-moddle`, `fast-xml-parser`, `elkjs
 - Tests against real BAW exports take their paths from `test/localFixtures.ts` (files in `<repo root>/local/fixtures/`) and are skipped (`describe.skipIf` / `it.skipIf`) when the file is not there.
 - Tests write files only to `<repo root>/local/output/lanescope/` or the OS temp folder.
 - Run `npm test` and `npm run build` at the root before finishing any task.
-- Refactorings of the reading pipeline: `npm run golden -- before` first, `npm run golden -- after` when done; `diff -r` of the two folders under `local/output/lanescope/golden/` must be empty.
+- Refactorings of the reading pipeline: `npm run golden -- before` first, `npm run golden -- after` when done; `diff -r` of the two folders under `local/output/lanescope/golden/` must be empty. The `compare__*.json` files there hold what the comparison gives for pairs of versions (Bob v1 and v2, and the real pairs under `local/fixtures/`).

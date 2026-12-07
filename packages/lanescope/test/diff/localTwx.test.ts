@@ -1,11 +1,14 @@
 // The comparison on real BAW exports (../localFixtures); skipped when they
-// are not under local/fixtures/. The counts of the cross-format
-// comparison are logged, not fixed: they depend on how BAW imported the app.
+// are not under local/fixtures/. Two TWX exports go to twx-diff, Bob output
+// and its BAW import to Lanescope's comparison (src/diff/compare). The counts
+// of the cross-format comparison are logged, not fixed: they depend on how
+// BAW imported the app.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readBpmnPackage } from '../../src/input/bpmnInput';
 import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { diffProcess, matchProcess } from '../../src/diff/diff';
+import { comparedProcess, compareVersions, versionsDiffer } from '../../src/diff/compare';
 import type { ProcessPackage } from 'lanescope-core/model';
 import { readTwxPackage } from '../../src/twx/twxFile';
 import { V1_ZIP } from '../bobV2';
@@ -25,16 +28,20 @@ beforeAll(async () => {
 });
 
 describe.skipIf(!REAL)('comparison of real exports', () => {
-  it('finds no change between the export with and without its toolkits', () => {
+  it('finds no change between the export with and without its toolkits (twx-diff)', async () => {
+    const versions = await compareVersions(twx, twxFull, { base: 'no-toolkits.twx', current: 'full.twx' });
+    expect(versions.engine).toBe('twx-diff');
     for (const p of twxFull.processes) {
-      const base = matchProcess(twx, p, twxFull);
-      expect(base, p.name).toBeDefined();
-      const d = diffProcess(base!, p, twx.dataTypes, twxFull.dataTypes);
-      expect(d.counts, p.name).toEqual({ added: 0, removed: 0, changed: 0 });
+      expect(versionsDiffer(versions, twx, twxFull, p), p.name).toBe(false);
+      const d = comparedProcess(versions, twx, twxFull, p, { showScripts: true });
+      expect(d, p.name).toBeDefined();
+      expect(d!.counts, p.name).toEqual({ added: 0, removed: 0, changed: 0 });
+      expect(d!.other!.rows, p.name).toEqual([]);
     }
   });
 
-  it('compares Bob output with its BAW import (other ids, other format) without errors', () => {
+  it('compares Bob output with its BAW import (other ids, other format) without errors', async () => {
+    expect((await compareVersions(bob, twx, { base: 'bob.zip', current: 'app.twx' })).engine).toBe('lanescope');
     const current = twx.processes[0];
     const base = matchProcess(bob, current, twx);
     expect(base).toBe(bob.processes[0]);

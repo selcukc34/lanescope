@@ -10,6 +10,7 @@ import { MAX_HITS, truncatedNote } from 'lanescope-core/search';
 import { parseWebviewMessage, type HostMessage, type RenderMessage, type SearchResultMessage } from '../../src/views/protocol';
 import { PROCESSES_ONLY_NOTE, ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ENTRY, editedTwxPackage, renameInBpd } from '../twxPairs';
 
 /** Fires the debounce timer on demand. */
 class ManualTimers implements Timers {
@@ -189,11 +190,7 @@ describe('levels a search result opens', () => {
   it('a Changes tab while a service is the root says that only processes are compared', async () => {
     const timers = new ManualTimers();
     let n = 0;
-    const v = await session(async () => {
-      const pkg = await syntheticTwxPackage();
-      if (n++ > 0) pkg.processes[0].nodes.find((x) => x.name === 'Approved?')!.name = 'Approved now?';
-      return pkg;
-    }, timers);
+    const v = await session(async () => (n++ > 0 ? editedTwxPackage({}, { [BPD_ENTRY]: renameInBpd('Approved?', 'Approved now?') }) : syntheticTwxPackage()), timers);
     await v.s.handleMessage({ type: 'showLevel', serviceId: PRICE_SERVICE_ID, below: [] });
     v.s.fileChanged();
     timers.fire();

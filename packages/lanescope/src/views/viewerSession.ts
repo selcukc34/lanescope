@@ -43,7 +43,10 @@
 // write is asked (ExportHost) before anything is drawn.
 //
 // Comparison: every render of a process carries its comparison (src/diff)
-// with a base version. The base is a file the user picked (requestCompare;
+// with a base version. src/diff/compare chooses the engine: twx-diff when
+// both versions are TWX exports, Lanescope's own comparison otherwise. A pair
+// of versions is compared once (kept with the two packages); a redraw takes
+// the entries of the shown process from it again. The base is a file the user picked (requestCompare;
 // read once through CompareHost, never watched, never written), else the
 // package that was shown before the latest reload ("previous version"). A
 // picked file stays the base across reloads until clearComparison(); the
@@ -89,7 +92,7 @@
 // `selectionChanged`, so the tree can follow the selection.
 
 import * as path from 'node:path';
-import { diffProcess, matchProcess } from '../diff/diff';
+import { comparedProcess, compareVersions, versionsDiffer, type VersionComparison } from '../diff/compare';
 import { toDiagramXml } from '../bpmn/diagram';
 import { BPMN_EXPORT_COMMENT } from './exportFiles';
 import type { DiffMark } from '../diff/diff';
@@ -329,6 +332,8 @@ export class ViewerSession {
   private fileBase: Base | undefined;
   /** The package shown before the one in `good`, when a reload brought a new one. */
   private previous: Loaded | undefined;
+  /** Versions compared (base package → current package → comparison). */
+  private readonly comparisons = new WeakMap<ProcessPackage, WeakMap<ProcessPackage, Promise<VersionComparison>>>();
   /** Why the latest read or build failed; undefined after a good one. */
   private failure: ErrorMessage | undefined;
   /** Increases with every render request; older results are dropped. */
@@ -843,9 +848,9 @@ export class ViewerSession {
         level,
       );
       // A package that differs from the shown one: the shown one becomes the previous version.
-      const previous = this.good && this.good.loaded !== loaded && this.differs(this.good.loaded, loaded, plan.root) ? this.good.loaded : this.previous;
+      const previous = this.good && this.good.loaded !== loaded && (await this.differs(this.good.loaded, loaded, plan.root)) ? this.good.loaded : this.previous;
       // A service root is not part of the chosen process: like any service level, it gets the note.
-      const diff = this.diffView(loaded, plan.root, plan.levels.slice(plan.serviceRoot !== undefined ? 0 : 1).map((l) => l.value.process), previous);
+      const diff = await this.diffView(loaded, plan.root, plan.levels.slice(plan.serviceRoot !== undefined ? 0 : 1).map((l) => l.value.process), previous);
       const trace = this.traceView(loaded.pkg, plan.root);
       const basis = this.searchBasis;
       if (!basis || basis.pkg !== loaded.pkg || basis.showScripts !== this.settings.showScripts) {
@@ -952,18 +957,25 @@ export class ViewerSession {
    * True when `loaded` differs from `shown` in the chosen process or the
    * business objects, as the comparison sees it (layout alone is no difference).
    */
-  private differs(shown: Loaded, loaded: Loaded, root: Process): boolean {
-    const before = matchProcess(shown.pkg, root, loaded.pkg);
-    if (!before) return true;
-    const d = diffProcess(before, root, shown.pkg.dataTypes, loaded.pkg.dataTypes);
-    return d.counts.added + d.counts.removed + d.counts.changed > 0;
+  private async differs(shown: Loaded, loaded: Loaded, root: Process): Promise<boolean> {
+    const versions = await this.compared(shown.pkg, loaded.pkg, this.deps.fileName);
+    return versionsDiffer(versions, shown.pkg, loaded.pkg, root);
+  }
+
+  /** The comparison of two versions, made once per pair (twx-diff reads the exports). */
+  private compared(base: ProcessPackage, current: ProcessPackage, baseLabel: string): Promise<VersionComparison> {
+    let byCurrent = this.comparisons.get(base);
+    if (!byCurrent) this.comparisons.set(base, (byCurrent = new WeakMap()));
+    let versions = byCurrent.get(current);
+    if (!versions) byCurrent.set(current, (versions = compareVersions(base, current, { base: baseLabel, current: this.deps.fileName })));
+    return versions;
   }
 
   /**
    * The comparison of the chosen process with the base: the picked file, else
    * the previous version; undefined when there is neither.
    */
-  private diffView(loaded: Loaded, root: Process, below: Process[], previous: Loaded | undefined): DiffView | undefined {
+  private async diffView(loaded: Loaded, root: Process, below: Process[], previous: Loaded | undefined): Promise<DiffView | undefined> {
     const base: Base | undefined =
       this.fileBase ?? (previous ? { kind: 'previous', loaded: previous, label: this.deps.fileName } : undefined);
     if (!base) return undefined;
@@ -981,20 +993,25 @@ export class ViewerSession {
     // The inside of a sub-process of the chosen process is part of it.
     const drawn = below[below.length - 1] ?? root;
     if (below.some((p) => !p.subProcess) || (drawn.source?.kind ?? 'bpd') !== 'bpd') return { ...empty, note: PROCESSES_ONLY_NOTE };
-    const baseProcess = matchProcess(base.loaded.pkg, root, loaded.pkg);
-    if (!baseProcess) {
+    const versions = await this.compared(base.loaded.pkg, loaded.pkg, base.label);
+    const d = comparedProcess(versions, base.loaded.pkg, loaded.pkg, root, { showScripts: this.settings.showScripts });
+    if (!d) {
       const where = base.kind === 'file' ? `"${base.label}"` : 'the previous version';
-      return { ...empty, note: `No process in ${where} matches "${root.name || root.id}".` };
+      return { ...empty, note: `No process in ${where} matches "${root.name || root.id}".`, ...(versions.engine === 'twx-diff' ? { engine: 'twx-diff' as const } : {}) };
     }
-    const d = diffProcess(baseProcess, root, base.loaded.pkg.dataTypes, loaded.pkg.dataTypes);
     return {
       ...empty,
+      ...(d.engine === 'twx-diff' ? { engine: 'twx-diff' as const } : {}),
       counts: d.counts,
       added: d.added,
       removed: d.removed,
       changed: d.changed,
       marks: d.marks,
       ...(Object.keys(d.enclosing).length > 0 ? { enclosing: d.enclosing } : {}),
+      ...(d.other ? { other: d.other } : {}),
+      ...(d.unmapped && d.unmapped.length > 0 ? { unmapped: d.unmapped } : {}),
+      ...(d.layout !== undefined ? { layout: d.layout } : {}),
+      ...(d.fallback !== undefined ? { fallback: d.fallback } : {}),
     };
   }
 

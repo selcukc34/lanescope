@@ -8,7 +8,8 @@
 // only to name the coach views that controls use.
 //
 // Node-free: an export opened from its bytes (readTwxBytes). Lanescope reads
-// a .twx from disk with twx-kit's openTwx and converts it here.
+// a .twx from disk with twx-kit's openTwx and converts it here. The opened
+// export stays with the package (twxFileOf), for twx-diff.
 
 import { hasDoctype, openTwx, type TwxDependency, type TwxFile, TwxReadError, type TwxLimits } from 'twx-kit/core';
 import { doctypeOpenErrorMessage, doctypeSkippedWarning } from '../input/doctypeMessages';
@@ -16,6 +17,18 @@ import type { ProcessPackage, Process } from '../model/model';
 import { readBpd } from './bpdReader';
 import { TwxCalleeDiagrams } from './calleeDiagrams';
 import { TwxConversion } from './context';
+
+/** The export each converted package was read from (see twxFileOf). */
+const sources = new WeakMap<ProcessPackage, TwxFile>();
+
+/**
+ * The opened export a package was converted from by twxToProcessPackage (the
+ * same object, not a copy of it); undefined for any other package. Lanescope
+ * compares two such packages with twx-diff, which works on the export.
+ */
+export function twxFileOf(pkg: ProcessPackage): TwxFile | undefined {
+  return sources.get(pkg);
+}
 
 /** Reads the bytes of a .twx into the shared model; `path` is the label kept in source.path (default "memory.twx"). */
 export async function readTwxBytes(bytes: Uint8Array, options: { path?: string; limits?: Partial<TwxLimits> } = {}): Promise<ProcessPackage> {
@@ -72,7 +85,7 @@ export async function twxToProcessPackage(file: TwxFile): Promise<ProcessPackage
     ? `${info.format.buildVersion}${info.format.fixPack ? `.${info.format.fixPack}` : ''}`
     : undefined;
 
-  return {
+  const pkg: ProcessPackage = {
     source: {
       path: file.archive.path,
       format: 'twx',
@@ -92,6 +105,8 @@ export async function twxToProcessPackage(file: TwxFile): Promise<ProcessPackage
     warnings,
     calleeDiagrams: new TwxCalleeDiagrams(ctx),
   };
+  sources.set(pkg, file);
+  return pkg;
 }
 
 /** A toolkit dependency as the viewer shows it, e.g. "System Data 8.6.0.0". */

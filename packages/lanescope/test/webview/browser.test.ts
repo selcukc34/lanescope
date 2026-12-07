@@ -28,6 +28,7 @@ import { readTwxPackage } from '../../src/twx/twxFile';
 import { hasLocalTwx, localTwx } from '../localFixtures';
 import { NOTIFY_TASK_ID, V1_ZIP, V2_ZIP } from '../bobV2';
 import { BPD_ID, DISCOUNT_SERVICE_ID, KIT_ENTRY, NOTIFY_SERVICE_ID, PRICE_SERVICE_ID, SEND_NOTICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { BPD_ENTRY, editedTwxPackage, renameInBpd } from '../twxPairs';
 
 const DESCRIPTION_MD = BOB_DESCRIPTION_MD;
 
@@ -316,8 +317,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     const v1 = await readProcessPackage(await readBpmnPackage(V1_ZIP));
     const v2 = await readProcessPackage(await readBpmnPackage(V2_ZIP));
     ({ withShow: render, again: renderAgain } = await renderOf(v2, v1));
-    const renamed = await syntheticTwxPackage({ subProcess: true });
-    renamed.processes[0].nodes.find((n) => n.name === 'Count Items')!.name = 'Count All Items';
+    // Renamed in the export itself: two TWX exports are compared by twx-diff.
+    const renamed = await editedTwxPackage({ subProcess: true }, { [BPD_ENTRY]: renameInBpd('Count Items', 'Count All Items') });
     drillRender = await plainRender(
       await readProcessPackage({ path: '/work/order.bpmn', format: 'bpmn', bpmnFileName: 'order.bpmn', bpmnText: SUB_BPMN, xsdFiles: {} }),
     );
@@ -423,7 +424,7 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     const checkId = Object.values(subRender.elements).find((e) => e.name === 'Check Stock')!.id;
     await page.open(url, subRender);
     expect(await page.eval<string[]>(`[...document.querySelectorAll('.djs-element.ls-diff-changed')].map((e) => e.getAttribute('data-element-id'))`)).toEqual([checkId]);
-    await page.clickButton('Script task "Count All Items"');
+    await page.clickButton('Script task "Count All Items" in Check Stock');
     const after = await page.eval<{ selected: string[]; details: string; errors: string[] }>(`({
       selected: [...document.querySelectorAll('.djs-element.selected')].map((e) => e.getAttribute('data-element-id')),
       details: document.querySelector('[aria-labelledby="tab-details"] h2').textContent,

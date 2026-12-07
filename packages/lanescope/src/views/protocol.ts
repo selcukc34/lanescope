@@ -7,6 +7,7 @@ import type { RawSearchResult } from 'lanescope-core/raw-search';
 import { MAX_QUERY_LENGTH, type SearchResult, type SearchScope } from 'lanescope-core/search';
 import type { RevealTarget } from 'lanescope-core/tree-data';
 import type { DiffEntry, DiffMark } from '../diff/diff';
+import type { OtherObjects } from '../diff/twxDiffView';
 import type { TraceCounts, TraceRow } from '../trace/trace';
 
 /** Display options the user can toggle in the webview toolbar. */
@@ -267,9 +268,13 @@ export interface ProcessChoice {
 
 /**
  * The comparison of the drawn process with another version (src/diff). Only
- * names, labels and change lines: never script text or mapped values.
+ * names, labels and change lines; mapped values and script text only in the
+ * entries' `code` (two TWX exports; script text only while
+ * lanescope.showScripts is on).
  */
 export interface DiffView {
+  /** "twx-diff" for two TWX exports (src/diff/compare); left out for Lanescope's own comparison. */
+  engine?: 'twx-diff';
   /** A file the user picked, or the version read before the latest reload. */
   baseKind: 'file' | 'previous';
   /** File name of the base. */
@@ -290,6 +295,14 @@ export interface DiffView {
   enclosing?: Record<string, string[]>;
   /** Why there is nothing to list, e.g. a service diagram is drawn or no process matches. */
   note?: string;
+  /** twx-diff: the app's other changed objects and toolkits, and what it only counts. */
+  other?: OtherObjects;
+  /** twx-diff: listed elements that have no diagram element to mark. */
+  unmapped?: string[];
+  /** twx-diff: 'Layout only (moved or resized): …' for the drawn process. */
+  layout?: string;
+  /** Why two TWX exports were compared by Lanescope's comparison and not by twx-diff. */
+  fallback?: string;
 }
 
 /**

@@ -12,6 +12,7 @@ import { parseWebviewMessage, type HostMessage, type RenderMessage } from '../..
 import { PROCESSES_ONLY_NOTE, ViewerSession, type CompareHost, type ExportHost, type Timers } from '../../src/views/viewerSession';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
 import { PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { packageOf, syntheticPair } from '../twxPairs';
 
 let v1: ProcessPackage;
 let v2: ProcessPackage;
@@ -42,6 +43,7 @@ class ManualTimers implements Timers {
 
 interface Options {
   content: ProcessPackage;
+  settings?: { showScripts: boolean };
   /** What the open dialog gives back, and what reading it gives. */
   bases?: Record<string, ProcessPackage | Error>;
   exporter?: ExportHost;
@@ -77,6 +79,7 @@ function session(options: Options) {
     now: () => (clock += 60_000),
     comparer,
     ...(options.exporter ? { exporter: options.exporter } : {}),
+    ...(options.settings ? { settings: options.settings } : {}),
   });
   return {
     s,
@@ -330,6 +333,57 @@ describe('comparison and the chosen process', () => {
     const inside = t.last();
     expect(inside.path).toHaveLength(2);
     expect(inside.diff).toMatchObject({ note: PROCESSES_ONLY_NOTE, marks: {}, added: [], removed: [], changed: [] });
+  });
+});
+
+describe('comparison of two TWX exports (twx-diff)', () => {
+  let base: ProcessPackage;
+  let head: ProcessPackage;
+  beforeAll(async () => {
+    const pair = await syntheticPair();
+    base = await packageOf(pair.base, '/work/Synthetic App - 1.0.twx');
+    head = await packageOf(pair.head, '/work/Synthetic App - 1.1.twx');
+  });
+  const order = (pkg: ProcessPackage) => pkg.processes.find((p) => p.name === 'Synthetic Order')!.id;
+
+  it('Compare With…: the shown export against the picked one, with the other objects', async () => {
+    const t = await opened({ content: head, bases: { '/work/Synthetic App - 1.0.twx': base }, settings: { showScripts: false } });
+    await t.s.handleMessage({ type: 'selectProcess', processId: order(head) });
+    t.pick('/work/Synthetic App - 1.0.twx');
+    await t.s.requestCompare();
+    const diff = t.last().diff!;
+    expect(diff).toMatchObject({ engine: 'twx-diff', baseKind: 'file', baseLabel: 'Synthetic App - 1.0.twx', counts: { added: 3, removed: 2, changed: 3 } });
+    expect(diff.marks).toMatchObject({ node_score: 'added', node_done: 'changed' });
+    expect(diff.other!.rows).toHaveLength(9);
+    expect(diff.layout).toBe('Layout only (moved or resized): Start');
+    expect(diff.unmapped).toBeUndefined();
+    expect(t.last().showChanges).toBe(true);
+    // The mapped expression, as the Details tab shows mappings.
+    expect(diff.added[0].code).toEqual([{ title: 'Input mapping added: amount', hunks: [{ header: '', lines: [{ op: 'added', text: 'tw.local.total' }] }] }]);
+    // The other objects never carry code: the changed script of Price Order is in twx-diff's result, not in a message.
+    expect(diff.other!.rows.find((r) => r.label === 'Price Order')!.lines[0]).toBe('Script task "Compute Total": Script: changed (+2 −1 lines)');
+    expect(JSON.stringify(t.posted)).not.toContain('var rate');
+    await t.s.updateSettings({ showScripts: true });
+    expect(JSON.stringify(t.posted)).not.toContain('var rate');
+  });
+
+  it('live refresh: the previous export is the base, and stays it while a reload brings the same content', async () => {
+    const t = await opened({ content: base });
+    await t.s.handleMessage({ type: 'selectProcess', processId: order(base) });
+    await t.changed(head);
+    const first = t.last().diff!;
+    expect(first).toMatchObject({ engine: 'twx-diff', baseKind: 'previous', counts: { added: 3, removed: 2, changed: 3 } });
+
+    // The same export read again: nothing differs, so the base stays.
+    const pair = await syntheticPair();
+    await t.changed(await packageOf(pair.head, '/work/Synthetic App - 1.1.twx'));
+    expect(t.last().diff!.loadedAt).toBe(first.loadedAt);
+    expect(t.last().diff!.counts).toEqual(first.counts);
+
+    // Back to the base: compared with the head, mirrored.
+    await t.changed(await packageOf(pair.base, '/work/Synthetic App - 1.0.twx'));
+    expect(t.last().diff!.loadedAt).toBeGreaterThan(first.loadedAt);
+    expect(t.last().diff!.counts).toEqual({ added: 2, removed: 3, changed: 3 });
   });
 });
 
