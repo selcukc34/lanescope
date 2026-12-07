@@ -15,7 +15,7 @@ const PACKAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(PACKAGE, 'dist');
 
 /** The files a release zip holds; anything else in dist/ fails the packaging. */
-export const EXPECTED = /^(manifest\.json|panel\.html|panel\.css|panel\.js|worker\.js|background\.js|icons\/icon(16|32|48|128)\.png)$/;
+export const EXPECTED = /^(manifest\.json|panel\.html|panel\.css|panel\.js|report\.html|report\.css|report\.js|worker\.js|background\.js|icons\/icon(16|32|48|128)\.png)$/;
 
 function findRepoRoot(start) {
   for (let dir = start; ; dir = path.dirname(dir)) {

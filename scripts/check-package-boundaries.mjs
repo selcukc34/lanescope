@@ -15,7 +15,8 @@
 // lanescope-core (the report builds on twx-diff, not the other way round).
 // lanescope-action builds on twx-diff and twx-diff-report; nothing imports it.
 // Lanescope compares two TWX exports with twx-diff (its root entry) and
-// shows twx-diff-report's page in a panel (its Node-free entries).
+// shows twx-diff-report's page in a panel (its Node-free entries); so does
+// lanescope-browser (its Changes tab and its report page).
 //
 //   node scripts/check-package-boundaries.mjs [--root <dir>]
 //
@@ -35,7 +36,7 @@ export const ALLOWED_DEPENDENCIES = {
   'twx-kit': [],
   'lanescope-core': ['twx-kit'],
   lanescope: ['lanescope-core', 'twx-diff', 'twx-diff-report', 'twx-kit'],
-  'lanescope-browser': ['lanescope-core', 'twx-kit'],
+  'lanescope-browser': ['lanescope-core', 'twx-diff', 'twx-diff-report', 'twx-kit'],
   'twx-diff': ['twx-kit'],
   'twx-diff-report': ['twx-diff', 'lanescope-core', 'twx-kit'],
   'lanescope-action': ['twx-diff', 'twx-diff-report', 'twx-kit'],
@@ -48,7 +49,11 @@ export const ENTRY_RULES = {
     { dirs: ['src', 'webview'], dependency: 'twx-diff-report', entries: ['twx-diff-report', 'twx-diff-report/ui', 'twx-diff-report/ui.css'], why: "twx-diff-report's Node-free entries" },
   ],
   'lanescope-core': [{ dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" }],
-  'lanescope-browser': [{ dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" }],
+  'lanescope-browser': [
+    { dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" },
+    { dirs: ['src'], dependency: 'twx-diff', entries: ['twx-diff'], why: "twx-diff's Node-free root entry" },
+    { dirs: ['src'], dependency: 'twx-diff-report', entries: ['twx-diff-report', 'twx-diff-report/ui', 'twx-diff-report/ui.css'], why: "twx-diff-report's Node-free entries" },
+  ],
   'twx-diff': [{ dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" }],
   'twx-diff-report': [
     { dirs: ['src'], dependency: 'twx-kit', entries: ['twx-kit/core'], why: "twx-kit's Node-free entry" },

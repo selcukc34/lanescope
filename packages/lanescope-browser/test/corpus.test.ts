@@ -13,7 +13,7 @@ describe('CorpusHolder', () => {
   it('reads the export, packed toolkits included, and what its package.xml says', async () => {
     const holder = new CorpusHolder();
     const summary = await holder.load(await syntheticTwxBytes({ toolkits: true }));
-    expect(summary.identity).toEqual({ projectId: SYN_APP_ID, projectName: 'Synthetic App', projectShortName: 'SYN', branchId: SYN_BRANCH_ID, branchName: 'Main', isToolkit: false });
+    expect(summary.identity).toEqual({ projectId: SYN_APP_ID, projectName: 'Synthetic App', projectShortName: 'SYN', branchId: SYN_BRANCH_ID, branchName: 'Main', snapshotId: '2064.syn', snapshotName: '1.0', isToolkit: false });
     expect(summary.toolkits).toBe(2);
     expect(summary.files).toBeGreaterThan(10);
     expect(summary.chars).toBeGreaterThan(1000);

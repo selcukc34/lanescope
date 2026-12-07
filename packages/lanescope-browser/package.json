@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "lanescope-core": "0.0.0",
+    "twx-diff": "0.0.0",
+    "twx-diff-report": "0.0.0",
     "twx-kit": "0.0.0"
   },
   "devDependencies": {

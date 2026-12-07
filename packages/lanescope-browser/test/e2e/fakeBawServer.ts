@@ -1,7 +1,10 @@
 // A fake BAW for the end-to-end test, over HTTPS with a certificate made for
 // the run (openssl, in a temporary folder): a Process Designer page, the
-// assets of a branch, the processApps list and the export of a branch
-// (twx-kit's synthetic export), all only with the session cookie (else
+// assets of a branch, the processApps list, the app's tracks (branches), the
+// export of a branch (twx-kit's synthetic export, or the head of twx-diff's
+// synthetic pair) and of a snapshot (the pair's base; for one snapshot id
+// another snapshot, as BAW sends another app's snapshot without an error),
+// all only with the session cookie (else
 // 401), as BAW sets it: HttpOnly, Secure, SameSite=Strict. Every request is
 // recorded. `options` change the answers between tests: assets failing (the
 // panel then asks processApps) and a slow export (the quick list stays in view).
@@ -12,7 +15,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
-import { assetsResponse, processAppsResponse, SYN_APP_ID, SYN_BRANCH_ID } from '../fakeBaw';
+import { assetsResponse, branchesResponse, processAppsResponse, SYN_APP_ID, SYN_BRANCH_ID } from '../fakeBaw';
 
 export const SESSION_COOKIE = { name: 'LtpaToken2', value: 'synthetic-session' };
 
@@ -48,7 +51,11 @@ export function makeCertificate(dir: string): { key: string; cert: string } {
   return { key: readFileSync(key, 'utf8'), cert: readFileSync(cert, 'utf8') };
 }
 
-export async function startFakeBaw(tls: { key: string; cert: string }, exportBytes: Uint8Array): Promise<FakeBaw> {
+/**
+ * `exportBytes`: the tip of the synthetic branch; `snapshots`: the export of
+ * each snapshot id (a snapshot id it does not know answers 404, as BAW does).
+ */
+export async function startFakeBaw(tls: { key: string; cert: string }, exportBytes: Uint8Array, snapshots: Record<string, Uint8Array> = {}): Promise<FakeBaw> {
   const requests: Recorded[] = [];
   const options: FakeBawOptions = { assetsFails: false, exportDelayMs: 20 };
   const server: Server = createServer(tls, (req: IncomingMessage, res: ServerResponse) => {
@@ -80,27 +87,43 @@ export async function startFakeBaw(tls: { key: string; cert: string }, exportByt
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(processAppsResponse()));
       return;
     }
+    const branches = /^\/bpm\/repo\/projects\/([^/]+)\/branches$/.exec(url.pathname);
+    if (branches) {
+      const body = branchesResponse(decodeURIComponent(branches[1]));
+      if (body === undefined) res.writeHead(404, { 'content-type': 'text/plain' }).end('CWLLG3036E: synthetic: not found');
+      else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      return;
+    }
     if (url.pathname === `/bpm/repo/projects/${SYN_APP_ID}/export`) {
       const accept = String(req.headers.accept ?? '');
       if (!accept.includes('application/zip') && !accept.includes('*/*')) {
         res.writeHead(406).end();
         return;
       }
-      // BAW would send the app's default branch for a branch of another app; the extension must never ask for one.
-      if (url.searchParams.get('branch') !== SYN_BRANCH_ID) {
+      const snapshot = url.searchParams.get('snapshot');
+      let body = exportBytes;
+      if (snapshot !== null) {
+        const found = snapshots[snapshot];
+        if (!found) {
+          res.writeHead(404, { 'content-type': 'text/plain' }).end(`CWLLG3038E: The Snapshot with the id of ''${snapshot}'' does not exist.`);
+          return;
+        }
+        body = found;
+      } else if (url.searchParams.get('branch') !== SYN_BRANCH_ID) {
+        // BAW would send the app's default branch for a branch of another app; the extension must never ask for one.
         res.writeHead(500, { 'content-type': 'text/plain' }).end('the test server serves the synthetic branch only');
         return;
       }
-      res.writeHead(200, { 'content-type': 'application/zip', 'content-length': String(exportBytes.length) });
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-length': String(body.length) });
       // In pieces, so the panel shows progress.
       let at = 0;
-      const step = Math.ceil(exportBytes.length / 5);
+      const step = Math.ceil(body.length / 5);
       const next = () => {
-        if (at >= exportBytes.length) {
+        if (at >= body.length) {
           res.end();
           return;
         }
-        res.write(exportBytes.subarray(at, at + step));
+        res.write(body.subarray(at, at + step));
         at += step;
         setTimeout(next, options.exportDelayMs);
       };

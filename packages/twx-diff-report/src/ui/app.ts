@@ -10,6 +10,8 @@
 // tables and code diffs), and the selected element on the right.
 
 import { formatDeepLink, type DeepLink, type DiagramView } from '../deepLink';
+// For hosts that keep the selection in a URL (the HTML file, the browser extension's report page) without the root entry's builder.
+export { formatDeepLink, parseDeepLink, type DeepLink } from '../deepLink';
 import { GROUP_LABELS, OBJECT_GROUPS, type DiagramLevel, type DiagramSide, type ObjectGroup, type ReportData, type ReportObject } from '../types';
 import type { CodeMode } from './codeView';
 import { nodePanel, objectSections, type DetailActions } from './details';

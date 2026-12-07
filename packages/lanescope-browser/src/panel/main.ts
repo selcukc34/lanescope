@@ -1,7 +1,8 @@
 // The side panel (panel.html): the source of the data (the branch open in
-// Process Designer, or a .twx file), its state, and two tabs: Search
-// (Keyword or Raw XML) and Explorer (Contents, Calls, Called by). A result
-// or an Explorer item opens Details or the XML view over the tab; Back
+// Process Designer, or a .twx file), its state, and three tabs: Search
+// (Keyword or Raw XML), Explorer (Contents, Calls, Called by) and Changes
+// (the branch compared with a snapshot). A result, an Explorer item or a
+// changed object opens Details or the XML view over the tab; Back
 // returns (./navigator). Works in the side panel, in a tab of the
 // extension, and as a plain page (then only "Open a .twx file…").
 
@@ -12,6 +13,8 @@ import { MAX_EXPORT_BYTES } from '../limits';
 import { chromePlatform, isExtension } from '../platform/chrome';
 import { pagePlatform } from '../platform/page';
 import type { ItemDetails, ItemRef, LoadSummary, XmlTarget } from '../protocol';
+import { ChangesController, type Head } from './changes';
+import { ChangesView } from './changesView';
 import { Connection, type ConnectionState, type Source } from './connection';
 import { DetailsView } from './detailsView';
 import { h, replace } from './dom';
@@ -31,6 +34,8 @@ const connection = new Connection({
   maxBytes: MAX_EXPORT_BYTES,
 });
 
+const changes = new ChangesController({ fetch: (url, init) => fetch(url, init), worker, platform, maxBytes: MAX_EXPORT_BYTES });
+
 // --- Layout -----------------------------------------------------------------
 
 const header = h('header', { class: 'source' });
@@ -41,7 +46,8 @@ const openFileButton = h('button', { type: 'button', class: 'secondary' }, 'Open
 const toolbar = h('div', { class: 'toolbar' }, openFileButton, fileInput);
 const empty = h('p', { class: 'empty muted' }, 'Lanescope downloads the branch open in Process Designer with your BAW session and searches it here. Nothing leaves your browser.');
 
-type Tab = 'search' | 'explorer';
+type Tab = 'search' | 'explorer' | 'changes';
+const TABS: readonly Tab[] = ['search', 'explorer', 'changes'];
 /** What is shown over the tab: Details of an item, or a file in the XML view. `from` takes the focus back on Back. */
 type View =
   | { kind: 'details'; ref: ItemRef; query?: string; details?: ItemDetails; callers: SearchCaller[]; from?: HTMLElement }
@@ -76,16 +82,28 @@ const detailsView = new DetailsView({
   showXml: (ref) => void showXml(ref),
 });
 const xmlView = new XmlView(() => back());
+const changesView = new ChangesView({
+  choose: (b) => void changes.choose(b),
+  chooseFile: (name, bytes) => void changes.chooseFile(name, bytes),
+  relist: () => void changes.listChoices(),
+  includeToolkits: (v) => void changes.setIncludeToolkits(v),
+  cancel: () => changes.cancel(),
+  clearCache: () => void changes.clearCache(),
+  openReport: (link) => void changes.openReport(link),
+  details: (ref) => void openDetails(ref),
+});
+changes.onChange((s) => changesView.render(s));
+changesView.render(changes.current);
 
 const tabButtons = new Map<Tab, HTMLButtonElement>();
 const tabList = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Lanescope' });
-for (const [name, label] of [['search', 'Search'], ['explorer', 'Explorer']] as const) {
+for (const [name, label] of [['search', 'Search'], ['explorer', 'Explorer'], ['changes', 'Changes']] as const) {
   const b = h('button', { type: 'button', role: 'tab', class: 'tab', id: `tab-${name}`, 'aria-controls': `panel-${name}`, 'aria-selected': String(name === tab), tabindex: name === tab ? 0 : -1 }, label);
   b.addEventListener('click', () => void selectTab(name));
   b.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
-    const other: Tab = name === 'search' ? 'explorer' : 'search';
+    const other = TABS[(TABS.indexOf(name) + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
     void selectTab(other).then(() => tabButtons.get(other)?.focus());
   });
   tabButtons.set(name, b);
@@ -98,7 +116,11 @@ explorerView.element.id = 'panel-explorer';
 explorerView.element.setAttribute('role', 'tabpanel');
 explorerView.element.setAttribute('aria-labelledby', 'tab-explorer');
 explorerView.element.hidden = true;
-const main = h('main', { class: 'work' }, tabList, searchView.element, explorerView.element, detailsView.element, xmlView.element);
+changesView.element.id = 'panel-changes';
+changesView.element.setAttribute('role', 'tabpanel');
+changesView.element.setAttribute('aria-labelledby', 'tab-changes');
+changesView.element.hidden = true;
+const main = h('main', { class: 'work' }, tabList, searchView.element, explorerView.element, changesView.element, detailsView.element, xmlView.element);
 
 document.body.append(h('div', { class: 'app' }, header, status, quickList.element, toolbar, empty, main));
 
@@ -133,6 +155,7 @@ function render(s: ConnectionState): void {
     model = s.source?.summary.model;
     searchView.setModel(model);
     explorerView.reset(model?.unavailable);
+    void changes.setHead(headOf(s.source));
     if (s.source) {
       if (tab === 'explorer') void explorerView.show();
       // New data: the last query runs again on it.
@@ -143,6 +166,24 @@ function render(s: ConnectionState): void {
       searchView.clear();
     }
   }
+}
+
+/** The open export, for Changes. */
+function headOf(src: Source | undefined): Head | undefined {
+  if (!src) return undefined;
+  if (src.kind === 'baw') {
+    return {
+      kind: 'baw',
+      origin: src.target.origin,
+      base: src.target.base,
+      appId: src.app.id,
+      appName: src.app.name,
+      trackId: src.target.containerRef,
+      ...(src.branchName ? { trackName: src.branchName } : {}),
+    };
+  }
+  const appId = src.summary.identity.projectId;
+  return { kind: 'file', name: src.name, ...(appId ? { appId } : {}) };
 }
 
 function renderHeader(s: ConnectionState): void {
@@ -250,6 +291,8 @@ async function selectTab(next: Tab): Promise<void> {
     b.tabIndex = name === next ? 0 : -1;
   }
   showView(undefined);
+  if (next === 'changes') await changes.show();
+  else changes.hide();
   if (next === 'explorer') await explorerView.show();
 }
 
@@ -259,6 +302,7 @@ function showView(view: View | undefined): void {
   tabList.hidden = overlay;
   searchView.element.hidden = overlay || tab !== 'search';
   explorerView.element.hidden = overlay || tab !== 'explorer';
+  changesView.element.hidden = overlay || tab !== 'changes';
   if (view?.kind !== 'details') detailsView.hide();
   if (view?.kind !== 'xml') xmlView.hide();
   if (view?.kind === 'details') {
@@ -315,6 +359,7 @@ function back(): void {
   showView(view);
   if (from?.isConnected && from.offsetParent !== null) from.focus({ preventScroll: false });
   else if (!view && tab === 'search') searchView.focusResults();
+  else if (!view && tab === 'changes') changesView.focus();
   else if (!view) explorerView.focus();
 }
 

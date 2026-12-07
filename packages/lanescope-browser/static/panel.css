@@ -784,3 +784,241 @@ button.link {
   padding-left: 1.6em;
   font-size: 12px;
 }
+
+/* Changes: what the branch is compared with, and the summary of the comparison. */
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.changes-bar,
+.changes-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.changes-options .spacer {
+  flex: 1;
+}
+
+.baseline-button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.baseline-button[aria-expanded='true'] .twisty::before,
+.twisty-button[aria-expanded='true'] .twisty::before {
+  content: '▾';
+}
+
+.chooser {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.chooser .track summary {
+  cursor: pointer;
+  padding: 2px 0;
+  font-weight: 600;
+}
+
+.choices {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0 0 0 1em;
+}
+
+.choice {
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  padding: 2px 4px;
+  border-radius: 4px;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.choice:hover {
+  background: var(--hover);
+}
+
+.choice[aria-pressed='true'] {
+  background: var(--target-bg);
+}
+
+.chooser-file {
+  margin: 4px 0 2px;
+}
+
+.changes-status:empty {
+  display: none;
+}
+
+.changes-status progress {
+  width: 100%;
+}
+
+.changes-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 12px;
+}
+
+.changes-body h2 {
+  font-size: 14px;
+  margin: 4px 0 2px;
+}
+
+.changes-body h3 {
+  font-size: 12px;
+  margin: 10px 0 2px;
+}
+
+.changes-sides {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.changes-info,
+.counts-note {
+  font-size: 11px;
+  margin: 2px 0;
+}
+
+.summary-table {
+  border-collapse: collapse;
+  margin: 6px 0 2px;
+  font-size: 12px;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 1px 8px 1px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: normal;
+}
+
+.summary-table .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.changes-toolkits ul,
+.change-list {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.changes-toolkits ul {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.change-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.twisty-button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  flex: none;
+}
+
+.change-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 1px 2px;
+  border-radius: 4px;
+}
+
+.change-row:hover {
+  background: var(--hover);
+}
+
+.change-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-kind {
+  flex: none;
+  font-size: 11px;
+}
+
+.status-badge {
+  flex: none;
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+}
+
+.status-badge[data-status='added'] {
+  color: #1e7e34;
+}
+
+.status-badge[data-status='removed'] {
+  color: var(--error);
+}
+
+.status-badge[data-status='changed'],
+.status-badge[data-status='renamed'] {
+  color: #9a6700;
+}
+
+@media (prefers-color-scheme: dark) {
+  .status-badge[data-status='added'] {
+    color: #81c995;
+  }
+
+  .status-badge[data-status='changed'],
+  .status-badge[data-status='renamed'] {
+    color: #fdd663;
+  }
+}
+
+.in-report {
+  flex: none;
+  font-size: 11px;
+}
+
+.change-lines {
+  margin: 0 0 4px 1.6em;
+  padding-left: 1em;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.change-lines .link {
+  padding: 0;
+}
+
+.no-changes {
+  font-weight: 600;
+}

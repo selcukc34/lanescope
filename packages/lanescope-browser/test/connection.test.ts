@@ -33,6 +33,9 @@ class FakePlatform implements Platform {
   };
   loadSettings = async () => ({});
   saveSettings = async () => undefined;
+  loadStored = async () => undefined;
+  saveStored = async () => undefined;
+  openPage = async () => undefined;
 }
 
 interface Setup {

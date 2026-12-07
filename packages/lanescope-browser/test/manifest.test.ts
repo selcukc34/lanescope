@@ -21,6 +21,20 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(out, { recursive: true, force: true }));
 
+/** The http(s) texts the bundles may hold: XML namespace names and the links above, never loaded. */
+const ALLOWED_URL = [
+  /^http:\/\/www\.omg\.org\/spec\//,
+  /^http:\/\/www\.w3\.org\//,
+  /^http:\/\/bpmn\.io\/schema\//,
+  /^http:\/\/www\.eclipse\.org\/(elk|emf)\//,
+  // ELK (the report's layout, in the worker) names EMF's metadata so.
+  /^http:\/\/\/org\/eclipse\/emf\/ecore\/util\/ExtendedMetaData$/,
+  /^http:\/\/www\.ibm\.com\/xmlns\/prod\/websphere\/ibmbpm\/pal\/bpmnextension$/,
+  /^https?:\/\/bpmn\.io$/,
+  /^https:\/\/github\.com\/bpmn-io\/diagram-js\/issues\/661$/,
+  /^https:\/\/stuk\.github\.io\/jszip\/documentation\/howto\/read_zip\.html$/,
+];
+
 describe('manifest.json', () => {
   it('is Manifest V3, named Lanescope, with the version of package.json', () => {
     expect(manifest.manifest_version).toBe(3);
@@ -66,13 +80,29 @@ describe('manifest.json', () => {
       .filter((e) => e.isFile())
       .map((e) => path.relative(out, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
       .sort();
-    expect(files).toEqual(['background.js', 'icons/icon128.png', 'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'manifest.json', 'panel.css', 'panel.html', 'panel.js', 'worker.js']);
-    for (const f of ['panel.js', 'worker.js', 'background.js']) {
-      const js = readFileSync(path.join(out, f), 'utf8');
-      expect(js).not.toContain('sourceMappingURL');
-      // No remote code or service: the only URL in the bundles is a link in one of jszip's error messages.
-      const urls = [...new Set(js.match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}\/[^"'`\s)]*/gi) ?? [])];
-      expect(urls.filter((u) => u !== 'https://stuk.github.io/jszip/documentation/howto/read_zip.html'), f).toEqual([]);
+    expect(files).toEqual([
+      'background.js',
+      'icons/icon128.png',
+      'icons/icon16.png',
+      'icons/icon32.png',
+      'icons/icon48.png',
+      'manifest.json',
+      'panel.css',
+      'panel.html',
+      'panel.js',
+      'report.css',
+      'report.html',
+      'report.js',
+      'worker.js',
+    ]);
+    for (const f of ['panel.js', 'worker.js', 'background.js', 'report.js', 'report.css']) {
+      const text = readFileSync(path.join(out, f), 'utf8');
+      expect(text).not.toContain('sourceMappingURL');
+      // No remote code or service: the URLs in the bundles are names only (XML namespaces), a link in one of
+      // jszip's error messages, a GitHub issue named in a diagram-js message and bpmn.io (its watermark, a link).
+      const urls = [...new Set(text.match(/https?:\/\/[^\s"'`)<>\\]*/gi) ?? [])];
+      expect(urls.filter((u) => !ALLOWED_URL.some((a) => a.test(u))), f).toEqual([]);
     }
+    expect(readFileSync(path.join(out, 'panel.js'), 'utf8')).not.toMatch(/https?:\/\//);
   });
 });

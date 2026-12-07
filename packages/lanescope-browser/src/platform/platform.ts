@@ -23,6 +23,11 @@ export interface Platform {
   /** Small settings (search options): read and written as plain JSON values. */
   loadSettings(): Promise<Record<string, unknown>>;
   saveSettings(values: Record<string, unknown>): Promise<void>;
+  /** A value kept under `name` apart from the settings (Changes: the baseline chosen per app); undefined when none. */
+  loadStored(name: string): Promise<unknown>;
+  saveStored(name: string, value: unknown): Promise<void>;
+  /** Opens a page of the extension (e.g. "report.html#…") in a new tab. */
+  openPage(path: string): Promise<void>;
 }
 
 /** The host permission pattern of an origin, e.g. "https://baw.example.com/*". */

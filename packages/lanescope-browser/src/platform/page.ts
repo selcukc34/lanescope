@@ -28,5 +28,23 @@ export function pagePlatform(): Platform {
         // Storage unavailable (e.g. a file:// page): settings are not kept.
       }
     },
+    async loadStored(name) {
+      try {
+        const v = localStorage.getItem(`lanescope.${name}`);
+        return v === null ? undefined : (JSON.parse(v) as unknown);
+      } catch {
+        return undefined;
+      }
+    },
+    async saveStored(name, value) {
+      try {
+        localStorage.setItem(`lanescope.${name}`, JSON.stringify(value));
+      } catch {
+        // Not kept.
+      }
+    },
+    async openPage(path) {
+      window.open(new URL(path, location.href).href, '_blank', 'noopener');
+    },
   };
 }

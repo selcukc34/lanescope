@@ -210,16 +210,17 @@ export default tseslint.config(
           paths: [
             { name: 'vscode', message: 'lanescope-browser is a browser extension.' },
             { name: 'lanescope', message: 'lanescope-browser uses lanescope-core, not Lanescope.' },
-            { name: 'bpmn-js', message: 'lanescope-browser draws no diagrams (yet).' },
-            { name: 'bpmn-moddle', message: 'lanescope-browser draws no diagrams (yet).' },
-            { name: 'elkjs', message: 'lanescope-browser draws no diagrams (yet).' },
+            { name: 'bpmn-js', message: "lanescope-browser draws diagrams only in twx-diff-report's page (report.html, twx-diff-report/ui)." },
+            { name: 'bpmn-moddle', message: "lanescope-browser draws diagrams only in twx-diff-report's page (report.html, twx-diff-report/ui)." },
+            { name: 'elkjs', message: "lanescope-browser draws diagrams only in twx-diff-report's page (report.html, twx-diff-report/ui)." },
             { name: 'twx-kit', message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
             ...NODE_BUILTINS.map((name) => ({ name, message: 'lanescope-browser runs in a browser.' })),
           ],
           patterns: [
             { group: ['node:*'], message: 'lanescope-browser runs in a browser.' },
             { group: ['twx-kit/*', '!twx-kit/core'], message: "Import twx-kit's Node-free entry: 'twx-kit/core'." },
-            { group: ['bpmn-js/*', 'elkjs/*', 'lanescope/*'], message: 'lanescope-browser has no diagram, layout or Lanescope code.' },
+            // The report page imports bpmn-js's styles only (twx-diff-report/ui draws).
+            { regex: '^(bpmn-js/(?!dist/assets/[\\w-]+\\.css$)|elkjs/|lanescope/)', message: 'lanescope-browser has no diagram, layout or Lanescope code of its own.' },
           ],
         },
       ],

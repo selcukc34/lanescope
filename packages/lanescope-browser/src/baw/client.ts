@@ -1,4 +1,4 @@
-// The two BAW REST calls, with the browser session only: every request is
+// The BAW REST calls, with the browser session only: every request is
 // fetch(url, { credentials: "include" }), so the browser adds the session
 // cookies of the user's BAW sign-in. Lanescope never asks for, stores or
 // sends a password or token of its own, and sends requests to the BAW
@@ -6,7 +6,14 @@
 //
 //   GET {base}/rest/bpm/wle/pd/v1/assets?containerRef={branchId}    the branch's app and objects (Process Designer's own call)
 //   GET {base}/rest/bpm/wle/v1/processApps                          the process apps (when assets does not answer)
+//   GET {base}/bpm/repo/projects/{appId}/branches                   the app's tracks (Changes: a track's tip as the baseline)
 //   GET {base}/bpm/repo/projects/{appId}/export?branch={branchId}   the branch tip as a .twx
+//   GET {base}/bpm/repo/projects/{appId}/export?snapshot={snapId}   a snapshot as a .twx (Changes: the baseline)
+//
+// The export does not check that the branch or the snapshot belongs to the
+// app: BAW sends the app's default branch for a branch of another app, and
+// the other app's snapshot for a snapshot id of another app (BAW 8.6.6). The
+// caller checks package.xml of what came.
 //
 // `fetch` is passed in, so the tests use a fake one.
 
@@ -61,8 +68,16 @@ export function assetsUrl(base: string, branchId: string): string {
   return `${base}/rest/bpm/wle/pd/v1/assets?containerRef=${encodeURIComponent(branchId)}`;
 }
 
-export function exportUrl(base: string, appId: string, branchId: string): string {
-  return `${base}/bpm/repo/projects/${encodeURIComponent(appId)}/export?branch=${encodeURIComponent(branchId)}`;
+/** What an export holds: a branch's tip (what Designer edits) or a snapshot. */
+export type ExportOf = { branch: string } | { snapshot: string };
+
+export function exportUrl(base: string, appId: string, of: ExportOf): string {
+  const query = 'branch' in of ? `branch=${encodeURIComponent(of.branch)}` : `snapshot=${encodeURIComponent(of.snapshot)}`;
+  return `${base}/bpm/repo/projects/${encodeURIComponent(appId)}/export?${query}`;
+}
+
+export function branchesUrl(base: string, appId: string): string {
+  return `${base}/bpm/repo/projects/${encodeURIComponent(appId)}/branches`;
 }
 
 /** GET processApps: the parsed JSON. */
@@ -85,17 +100,22 @@ async function getJson(fetchFn: FetchLike, url: string, signal?: AbortSignal): P
   }
 }
 
-/** GET export?branch=: the bytes of the .twx, read as they come (progress), at most `maxBytes`. */
+/** GET branches: the parsed JSON. */
+export function getBranches(fetchFn: FetchLike, base: string, appId: string, signal?: AbortSignal): Promise<unknown> {
+  return getJson(fetchFn, branchesUrl(base, appId), signal);
+}
+
+/** GET export?branch= or ?snapshot=: the bytes of the .twx, read as they come (progress), at most `maxBytes`. */
 export async function downloadExport(
   fetchFn: FetchLike,
   base: string,
   appId: string,
-  branchId: string,
+  of: ExportOf,
   options: { signal?: AbortSignal; onProgress?: (p: DownloadProgress) => void; maxBytes: number; now?: () => number },
 ): Promise<Download> {
   const now = options.now ?? (() => performance.now());
   const started = now();
-  const url = exportUrl(base, appId, branchId);
+  const url = exportUrl(base, appId, of);
   // application/zip or */*: BAW answers 406 to application/octet-stream alone.
   const res = await send(fetchFn, url, { headers: { Accept: 'application/zip, */*;q=0.1' }, ...(options.signal ? { signal: options.signal } : {}) });
   const length = Number(res.headers.get('content-length'));

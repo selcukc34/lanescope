@@ -30,6 +30,8 @@ declare namespace chrome {
     }
     /** `url` is set only for a tab Lanescope may see: an origin it holds, or the tab its toolbar button was clicked on (activeTab). */
     function query(query: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
+    /** Opens a tab (no permission needed); Lanescope opens its own pages only. */
+    function create(properties: { url: string }): Promise<Tab>;
     const onActivated: { addListener(cb: (info: { tabId: number; windowId: number }) => void): void };
     const onUpdated: { addListener(cb: (tabId: number, change: TabChangeInfo, tab: Tab) => void): void };
     const onRemoved: { addListener(cb: (tabId: number) => void): void };
