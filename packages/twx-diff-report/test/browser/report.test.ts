@@ -96,7 +96,8 @@ describe.skipIf(!CHROME)('the report in headless Chrome', { timeout: 60_000 }, (
     } catch (err) {
       console.warn(`twx-diff-report browser test: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
     }
-  });
+    // Chrome's exit (up to 10 s) and the retries above.
+  }, 30_000);
 
   it('opens on the first object with its diagram and marks', async () => {
     await open(urls.synthetic);
