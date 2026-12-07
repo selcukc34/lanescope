@@ -5,6 +5,7 @@
 
 import 'bpmn-js/dist/assets/diagram-js.css';
 import 'bpmn-js/dist/assets/bpmn-js.css';
+import 'lanescope-core/diff-marks.css';
 import './report.css';
 import { formatDeepLink, parseDeepLink, type DeepLink } from '../deepLink';
 import { DATA_ELEMENT_ID } from '../html';

@@ -684,28 +684,10 @@ table.grid td {
 /* ---- Comparison ------------------------------------------------------- */
 
 /*
- * Added and changed elements. The git decoration colours of the theme are
- * green and amber in light and dark themes alike (and follow high-contrast
- * themes); the fallbacks are VS Code's dark-theme defaults.
+ * Added and changed elements: the colour tokens (--ls-diff-*) and the
+ * ls-diff-* markers are lanescope-core/diff-marks.css (imported before this
+ * file by main.ts), shared with the twx-diff report.
  */
-:root {
-  --ls-diff-added: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
-  --ls-diff-changed: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d);
-  --ls-diff-removed: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
-}
-
-/* bpmn-js sets stroke colours inline, so the markers need !important. */
-.djs-shape.ls-diff-added .djs-visual > :first-child,
-.djs-connection.ls-diff-added .djs-visual > path {
-  stroke: var(--ls-diff-added) !important;
-  stroke-width: 3px !important;
-}
-
-.djs-shape.ls-diff-changed .djs-visual > :first-child,
-.djs-connection.ls-diff-changed .djs-visual > path {
-  stroke: var(--ls-diff-changed) !important;
-  stroke-width: 3px !important;
-}
 
 .tab.has-changes {
   color: var(--ls-diff-changed);

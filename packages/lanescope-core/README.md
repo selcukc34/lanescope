@@ -22,6 +22,7 @@ Private: not published, version `0.0.0`. It is used inside this workspace only, 
 | `lanescope-core/tree-data` | The items of the Explorer trees: `ContentsTree`, `CallsTree` (Calls / Called by). |
 | `lanescope-core/search-text` | Small texts of search results shared by both UIs: a Raw XML file's title and location (`rawFileTitle`, `rawFileInfoText`, `splitRawPath`), `callerWhere`, `calledByText`, `pillCategory`, `objectIcon`, `groupIcon`. |
 | `lanescope-core/navigation`, `labels`, `sub-process`, `ids`, `node-size`, `doctype-messages` | Small helpers the above share. |
+| `lanescope-core/diff-marks.css` | The marks of a comparison on a bpmn-js diagram (`ls-diff-added`, `-changed`, `-removed`, `-inside`) and their colours (`--ls-diff-*`: VS Code's git decoration colours, light and dark), for Lanescope's webview and the twx-diff report. Imported by their bundles. |
 
 ## Node-free
 

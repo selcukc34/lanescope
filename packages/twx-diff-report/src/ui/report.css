@@ -1,10 +1,9 @@
 /*
  * The report page. Colours are tokens on :root, redefined for dark mode
- * (prefers-color-scheme). The comparison marks use Lanescope's classes and
- * colours (packages/lanescope/webview/main.css: ls-diff-added,
- * ls-diff-changed; VS Code's git decoration colours, light and dark), with
- * ls-diff-removed for the base side and ls-diff-inside for a sub-process
- * with changes inside.
+ * (prefers-color-scheme). The comparison marks and their colours
+ * (ls-diff-added, -changed, -removed, -inside and the --ls-diff-* tokens)
+ * are Lanescope's, from lanescope-core/diff-marks.css (imported before this
+ * file by standalone.ts).
  */
 
 :root {
@@ -20,10 +19,6 @@
   --canvas-bg: #ffffff;
   --canvas-fg: #1f2328;
   --ls-selection: #0969da;
-  /* VS Code's git decoration colours, light theme (Lanescope's marks in a light theme). */
-  --ls-diff-added: #587c0c;
-  --ls-diff-changed: #895503;
-  --ls-diff-removed: #ad0707;
   --code-added-bg: #dafbe1;
   --code-removed-bg: #ffebe9;
   --code-fold-bg: #ddf4ff;
@@ -43,10 +38,6 @@
     --canvas-bg: #0d1117;
     --canvas-fg: #d4d4d4;
     --ls-selection: #4493f8;
-    /* VS Code's dark-theme defaults (Lanescope's fallbacks). */
-    --ls-diff-added: #81b88b;
-    --ls-diff-changed: #e2c08d;
-    --ls-diff-removed: #c74e39;
     --code-added-bg: #1b3a24;
     --code-removed-bg: #4a1f1d;
     --code-fold-bg: #12263f;
@@ -507,31 +498,7 @@ th.n {
   border-style: dashed;
 }
 
-/* ---- Diagram marks (bpmn-js sets stroke colours inline: !important) ------ */
-
-.djs-shape.ls-diff-added .djs-visual > :first-child,
-.djs-connection.ls-diff-added .djs-visual > path {
-  stroke: var(--ls-diff-added) !important;
-  stroke-width: 3px !important;
-}
-
-.djs-shape.ls-diff-changed .djs-visual > :first-child,
-.djs-connection.ls-diff-changed .djs-visual > path {
-  stroke: var(--ls-diff-changed) !important;
-  stroke-width: 3px !important;
-}
-
-.djs-shape.ls-diff-removed .djs-visual > :first-child,
-.djs-connection.ls-diff-removed .djs-visual > path {
-  stroke: var(--ls-diff-removed) !important;
-  stroke-width: 3px !important;
-}
-
-.djs-shape.ls-diff-inside .djs-visual > :first-child {
-  stroke: var(--ls-diff-changed) !important;
-  stroke-width: 2px !important;
-  stroke-dasharray: 6 3;
-}
+/* ---- Diagram selection (the marks are lanescope-core/diff-marks.css) ---- */
 
 .djs-shape.ls-selected .djs-visual > :first-child,
 .djs-connection.ls-selected .djs-visual > path {

@@ -31,6 +31,7 @@
     "./tree-data": "./src/views/treeData.ts",
     "./search-text": "./src/views/searchText.ts",
     "./navigation": "./src/views/navigation.ts",
+    "./diff-marks.css": "./src/views/diffMarks.css",
     "./diagram": "./src/diagram/index.ts",
     "./diagram-elk": "./src/diagram/elkInThread.ts"
   },

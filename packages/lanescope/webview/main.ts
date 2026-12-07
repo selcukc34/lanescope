@@ -4,6 +4,7 @@
 
 import 'bpmn-js/dist/assets/diagram-js.css';
 import 'bpmn-js/dist/assets/bpmn-js.css';
+import 'lanescope-core/diff-marks.css';
 import './main.css';
 
 import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
