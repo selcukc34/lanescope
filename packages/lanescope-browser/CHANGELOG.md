@@ -13,6 +13,7 @@
 - **Explorer**: Contents and Calls / Called by from lanescope-core, opened on demand, with keyboard navigation and tree roles.
 - The worker reads the `.twx` once into the Raw XML text and the model (call graph, search index; the toolkits' index on first use).
 - The app of the branch comes from BAW's `assets` call (`processApps` when it does not answer), and the branch's objects are listed while the export downloads.
+- **Changes**: the branch compared with a snapshot (twx-diff). The app's snapshots by track (the open track first; each track's tip too) from `processApps` and `branches`, the choice remembered per app, or a `.twx` file; the export's `package.xml` must name the app and the snapshot or track chosen (BAW sends another app's snapshot for a wrong id without an error). The summary has the pull request comment's structure (table, counts, toolkits, objects by group with their lines and Called by; no code); a row opens Details, Back returns. **Include toolkit contents**. Choosing an item (the chosen one too) or **Compare** always loads it again and compares. Snapshot exports are cached in IndexedDB (200 MB, least recently used first; **Clear cache** also lets go of the baseline held in memory, shown as "not loaded"); the tip is never cached. **Open full report**: twx-diff-report's page in `report.html` (a new tab), its data from IndexedDB, deep links `#report=…&object=…&node=…`. No new permission.
 
 ### Changed
 

@@ -85,5 +85,15 @@ export function chromePlatform(): Platform {
     async saveSettings(values) {
       await chrome.storage.local.set({ [SETTINGS_KEY]: values });
     },
+    async loadStored(name) {
+      return (await chrome.storage.local.get([name]))[name];
+    },
+    async saveStored(name, value) {
+      await chrome.storage.local.set({ [name]: value });
+    },
+    async openPage(path) {
+      // tabs.create needs no permission (only reading other tabs' URLs does).
+      await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
+    },
   };
 }

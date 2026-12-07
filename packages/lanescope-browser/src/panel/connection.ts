@@ -210,7 +210,7 @@ export class Connection {
       }
       const { app } = match;
       this.set({ activity: { kind: 'downloading', target, app, received: 0 }, ...(match.quickList ? { quickList: match.quickList } : {}) });
-      const download = await downloadExport(this.deps.fetch, target.base, app.id, target.containerRef, {
+      const download = await downloadExport(this.deps.fetch, target.base, app.id, { branch: target.containerRef }, {
         signal: abort.signal,
         maxBytes: this.deps.maxBytes,
         now: this.clock,

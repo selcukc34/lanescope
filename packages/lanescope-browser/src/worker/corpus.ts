@@ -7,7 +7,7 @@
 
 import { RawCorpus, searchRaw, type RawFileInfo, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
 import { readRawArchive, TWX_RAW_LIMITS } from 'lanescope-core/raw-text';
-import { readPackageXml } from 'twx-kit/core';
+import { readPackageXml, type TwxPackageInfo } from 'twx-kit/core';
 import type { ExportIdentity, LoadSummary } from '../protocol';
 import type { CorpusView } from './model';
 
@@ -67,18 +67,28 @@ export class CorpusHolder implements CorpusView {
 /** What the export's own META-INF/package.xml says (not a toolkit's). */
 function identityOf(corpus: RawCorpus): ExportIdentity {
   const xml = corpus.find('META-INF/package.xml')?.text;
-  if (xml === undefined) return {};
+  return xml === undefined ? {} : identityOfPackageXml(xml);
+}
+
+/** What a package.xml names: the app, the branch and the snapshot. */
+export function identityOfPackageXml(xml: string): ExportIdentity {
   try {
-    const info = readPackageXml(xml);
-    return {
-      ...(info.project.id ? { projectId: info.project.id } : {}),
-      ...(info.project.name ? { projectName: info.project.name } : {}),
-      ...(info.project.shortName ? { projectShortName: info.project.shortName } : {}),
-      ...(info.branch?.id ? { branchId: info.branch.id } : {}),
-      ...(info.branch?.name ? { branchName: info.branch.name } : {}),
-      isToolkit: info.project.isToolkit,
-    };
+    return identityOfPackage(readPackageXml(xml));
   } catch {
     return {};
   }
+}
+
+/** What a read package.xml names. */
+export function identityOfPackage(info: TwxPackageInfo): ExportIdentity {
+  return {
+    ...(info.project.id ? { projectId: info.project.id } : {}),
+    ...(info.project.name ? { projectName: info.project.name } : {}),
+    ...(info.project.shortName ? { projectShortName: info.project.shortName } : {}),
+    ...(info.branch?.id ? { branchId: info.branch.id } : {}),
+    ...(info.branch?.name ? { branchName: info.branch.name } : {}),
+    ...(info.snapshot?.id ? { snapshotId: info.snapshot.id } : {}),
+    ...(info.snapshot?.name ? { snapshotName: info.snapshot.name } : {}),
+    isToolkit: info.project.isToolkit,
+  };
 }

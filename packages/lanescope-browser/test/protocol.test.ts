@@ -4,6 +4,22 @@ import { describe, expect, it } from 'vitest';
 import { isItemRef, isPanelRequest, isWorkerReply } from '../src/protocol';
 
 const REF = { kind: 'process', id: 'p1', target: { type: 'node', id: 'n1', levels: ['sub:a'] } };
+const SNAP = { kind: 'snapshot', appId: '2066.a', snapshotId: '2064.s', name: '1.0', trackId: '2063.b', trackName: 'Main' };
+const SUMMARY = {
+  app: 'A',
+  snapshots: '1.0',
+  base: 'b',
+  head: 'h',
+  status: 'changed',
+  rows: [],
+  countsNote: '',
+  objectsLine: '',
+  toolkits: [],
+  issues: 0,
+  groups: [{ label: 'Services', objects: [{ id: '1.x', kind: 'Service flow', name: 'S', status: 'changed', lines: [{ text: 'l', link: { objectId: '1.y', ref: REF } }], calledBy: [], ref: REF }] }],
+  hasChanges: true,
+  includeToolkits: false,
+};
 
 describe('isPanelRequest', () => {
   it('takes every request the panel sends', () => {
@@ -17,6 +33,15 @@ describe('isPanelRequest', () => {
     expect(isPanelRequest({ type: 'treeRoots', id: 7, tree: 'calledBy' })).toBe(true);
     expect(isPanelRequest({ type: 'treeChildren', id: 8, tree: 'contents', node: 'contents/processes' })).toBe(true);
     expect(isPanelRequest({ type: 'showXml', id: 9, ref: { kind: 'process', id: 'p1', target: { type: 'root' } } })).toBe(true);
+    expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: SNAP, cache: true })).toBe(true);
+    expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: SNAP, cache: true, bytes: new ArrayBuffer(1), headAppId: '2066.a' })).toBe(true);
+    expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: SNAP, cache: true, fresh: true })).toBe(true);
+    expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: { kind: 'track', appId: 'a', trackId: 't', trackName: 'T' }, cache: false })).toBe(true);
+    expect(isPanelRequest({ type: 'baseline', id: 10, key: 'k', baseline: { kind: 'file', name: 'a.twx' }, cache: false })).toBe(true);
+    expect(isPanelRequest({ type: 'compare', id: 11, includeToolkits: false })).toBe(true);
+    expect(isPanelRequest({ type: 'report', id: 12 })).toBe(true);
+    expect(isPanelRequest({ type: 'clearCache', id: 13 })).toBe(true);
+    expect(isPanelRequest({ type: 'cacheInfo', id: 14 })).toBe(true);
   });
 
   it.each([
@@ -38,6 +63,12 @@ describe('isPanelRequest', () => {
     [{ type: 'treeChildren', id: 1, tree: 'calls' }],
     [{ type: 'showXml', id: 1, ref: { kind: 'process', id: 'x'.repeat(3000) } }],
     [{ type: 'eval', id: 1, code: '1' }],
+    [{ type: 'baseline', id: 1, key: 'k', baseline: SNAP }],
+    [{ type: 'baseline', id: 1, key: 'k', baseline: { ...SNAP, snapshotId: 1 }, cache: true }],
+    [{ type: 'baseline', id: 1, key: 'k', baseline: { kind: 'url', url: 'https://x' }, cache: true }],
+    [{ type: 'baseline', id: 1, key: 'k', baseline: SNAP, cache: true, bytes: [1] }],
+    [{ type: 'compare', id: 1 }],
+    [{ type: 'baseline', id: 1, key: 'k', baseline: SNAP, cache: true, fresh: 'yes' }],
   ])('drops %j', (m) => {
     expect(isPanelRequest(m)).toBe(false);
   });
@@ -66,6 +97,10 @@ describe('isWorkerReply', () => {
     expect(isWorkerReply({ type: 'xml', id: 1 })).toBe(true);
     expect(isWorkerReply({ type: 'xml', id: 1, target: { info: { path: 'a' }, line: 2, column: 0, length: 1 }, text: 'x' })).toBe(true);
     expect(isWorkerReply({ type: 'failed', id: 1, message: 'm' })).toBe(true);
+    expect(isWorkerReply({ type: 'baseline', id: 1, ready: true, fromCache: false, ms: 1 })).toBe(true);
+    expect(isWorkerReply({ type: 'compared', id: 1, summary: SUMMARY, ms: 1 })).toBe(true);
+    expect(isWorkerReply({ type: 'report', id: 1, reportId: 'r', ms: 1 })).toBe(true);
+    expect(isWorkerReply({ type: 'cache', id: 1, entries: 0, bytes: 0 })).toBe(true);
   });
 
   it.each([
@@ -81,6 +116,11 @@ describe('isWorkerReply', () => {
     [{ type: 'xml', id: 1, target: { info: { path: 'a' }, line: 2 } }],
     [{ type: 'failed', id: 'x', message: 'm' }],
     [{ type: 'other', id: 1 }],
+    [{ type: 'baseline', id: 1, ready: 'yes', fromCache: false, ms: 1 }],
+    [{ type: 'compared', id: 1, summary: { ...SUMMARY, groups: [{ label: 'S', objects: [{ id: 1 }] }] }, ms: 1 }],
+    [{ type: 'compared', id: 1, summary: { ...SUMMARY, groups: [{ label: 'S', objects: [{ ...SUMMARY.groups[0].objects[0], lines: [{ text: 1 }] }] }] }, ms: 1 }],
+    [{ type: 'report', id: 1, ms: 1 }],
+    [{ type: 'cache', id: 1, entries: '1', bytes: 0 }],
   ])('drops %j', (m) => {
     expect(isWorkerReply(m)).toBe(false);
   });

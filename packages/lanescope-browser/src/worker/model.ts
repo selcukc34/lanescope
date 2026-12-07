@@ -17,7 +17,8 @@ import { findObject, foldCase, MIN_QUERY_LENGTH, search, type SearchCaller, type
 import { buildSearchIndex } from 'lanescope-core/search-index';
 import { calledByText, groupIcon, pillCategory, type IconKind, type PillCategory } from 'lanescope-core/search-text';
 import { CallsTree, ContentsTree, type RevealTarget, type TreeItemData } from 'lanescope-core/tree-data';
-import { readTwxBytes } from 'lanescope-core/twx';
+import { twxToProcessPackage } from 'lanescope-core/twx';
+import { openTwx, type TwxFile } from 'twx-kit/core';
 import type { DetailField, ItemDetails, ItemRef, ModelSummary, TreeName, TreeNode, XmlTarget } from '../protocol';
 
 /** Longest text of one field in Details; a longer script is cut (the XML view shows all of it). */
@@ -31,6 +32,8 @@ export interface CorpusView {
 
 export class ModelHolder {
   private pkg: ProcessPackage | undefined;
+  /** The export as twx-kit opened it (kept when the model cannot be made): Changes compares it as the head. */
+  private file: { fileName: string; file: TwxFile } | undefined;
   private graph: CallGraph | undefined;
   private appIndex: SearchIndex | undefined;
   private toolkitIndex: Promise<SearchIndex> | undefined;
@@ -47,7 +50,9 @@ export class ModelHolder {
     const started = this.now();
     let pkg: ProcessPackage;
     try {
-      pkg = await readTwxBytes(bytes, { path: fileName });
+      const file = await openTwx(bytes, { path: fileName });
+      this.file = { fileName, file };
+      pkg = await twxToProcessPackage(file);
     } catch (err) {
       this.unavailable = err instanceof Error ? err.message : String(err);
       return { unavailable: this.unavailable, ms: this.now() - started };
@@ -69,11 +74,34 @@ export class ModelHolder {
 
   clear(): void {
     this.pkg = undefined;
+    this.file = undefined;
     this.graph = undefined;
     this.appIndex = undefined;
     this.toolkitIndex = undefined;
     this.trees.clear();
     this.unavailable = undefined;
+  }
+
+  /** The open export as twx-kit opened it, for Changes; undefined when none is open or twx-kit could not open it. */
+  get twx(): { fileName: string; file: TwxFile } | undefined {
+    return this.file;
+  }
+
+  /**
+   * What Details shows of an object of the app (twx-diff's kind, id and
+   * name): a process by its BPD's id, a service by its id, a business object
+   * by its name; undefined for another kind or one the model does not hold.
+   */
+  refOfObject(o: { kind: string; id: string; name: string }): ItemRef | undefined {
+    const index = this.appIndex;
+    if (!index || !this.pkg) return undefined;
+    if (o.kind === 'bpd') {
+      const p = this.pkg.processes.find((x) => (x.originalId ?? x.id) === o.id);
+      return p && findObject(index, 'process', p.id) !== undefined ? { kind: 'process', id: p.id } : undefined;
+    }
+    if (o.kind === 'service') return findObject(index, 'service', o.id) !== undefined ? { kind: 'service', id: o.id } : undefined;
+    if (o.kind === 'businessObject') return findObject(index, 'dataType', o.name) !== undefined ? { kind: 'dataType', id: o.name, target: { type: 'dataType', name: o.name } } : undefined;
+    return undefined;
   }
 
   /** Keyword search, as Lanescope's over the whole file; with the toolkits once asked for (their index is made then). */

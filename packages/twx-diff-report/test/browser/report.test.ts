@@ -90,9 +90,14 @@ describe.skipIf(!CHROME)('the report in headless Chrome', { timeout: 60_000 }, (
 
   afterAll(async () => {
     await browser?.close();
-    // Chrome may still be writing its profile as it exits: retry, as Lanescope's browser test does.
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  });
+    // Chrome may still be writing its profile as it exits: retry, and a folder left behind in the OS temp folder does not fail the test.
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (err) {
+      console.warn(`twx-diff-report browser test: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    // Chrome's exit (up to 10 s) and the retries above.
+  }, 30_000);
 
   it('opens on the first object with its diagram and marks', async () => {
     await open(urls.synthetic);

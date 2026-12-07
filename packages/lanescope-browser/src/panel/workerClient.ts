@@ -3,7 +3,19 @@
 
 import type { RawSearchOptions, RawSearchResult } from 'lanescope-core/raw-search';
 import type { SearchCaller, SearchResult } from 'lanescope-core/search';
-import { isWorkerReply, type ItemDetails, type ItemRef, type LoadSummary, type PanelRequest, type TreeName, type TreeNode, type WorkerReply, type XmlTarget } from '../protocol';
+import {
+  isWorkerReply,
+  type BaselineRequest,
+  type ChangesSummary,
+  type ItemDetails,
+  type ItemRef,
+  type LoadSummary,
+  type PanelRequest,
+  type TreeName,
+  type TreeNode,
+  type WorkerReply,
+  type XmlTarget,
+} from '../protocol';
 
 type Pending = { resolve: (r: WorkerReply) => void; reject: (e: Error) => void };
 
@@ -89,6 +101,38 @@ export class WorkerClient {
     const r = await this.request({ type: 'showXml', id: this.next(), ref });
     if (r.type !== 'xml') throw new Error('Unexpected reply');
     return r.target && r.text !== undefined ? { target: r.target, text: r.text } : undefined;
+  }
+
+  /** Sets the baseline of Changes; its bytes, when given, are transferred. */
+  async baseline(req: BaselineRequest): Promise<{ ready: boolean; fromCache: boolean; ms: number }> {
+    const transfer = req.bytes ? [req.bytes] : [];
+    const r = await this.request({ type: 'baseline', id: this.next(), ...req }, transfer);
+    if (r.type !== 'baseline') throw new Error('Unexpected reply');
+    return { ready: r.ready, fromCache: r.fromCache, ms: r.ms };
+  }
+
+  async compare(includeToolkits: boolean): Promise<{ summary: ChangesSummary; ms: number }> {
+    const r = await this.request({ type: 'compare', id: this.next(), includeToolkits });
+    if (r.type !== 'compared') throw new Error('Unexpected reply');
+    return { summary: r.summary, ms: r.ms };
+  }
+
+  async report(): Promise<{ reportId: string; ms: number }> {
+    const r = await this.request({ type: 'report', id: this.next() });
+    if (r.type !== 'report') throw new Error('Unexpected reply');
+    return { reportId: r.reportId, ms: r.ms };
+  }
+
+  async clearCache(): Promise<{ entries: number; bytes: number }> {
+    const r = await this.request({ type: 'clearCache', id: this.next() });
+    if (r.type !== 'cache') throw new Error('Unexpected reply');
+    return { entries: r.entries, bytes: r.bytes };
+  }
+
+  async cacheInfo(): Promise<{ entries: number; bytes: number }> {
+    const r = await this.request({ type: 'cacheInfo', id: this.next() });
+    if (r.type !== 'cache') throw new Error('Unexpected reply');
+    return { entries: r.entries, bytes: r.bytes };
   }
 
   private next(): number {

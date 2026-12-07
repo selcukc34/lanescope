@@ -17,3 +17,4 @@
 - `renderMarkdown`'s `linkFor` option: object titles, element lines, calls and callers link to another page (the HTML report's deep links) instead of the sections inside the markdown; `escapeMarkdown` exported.
 - `twx-diff/node` (`diffPaths`, `openExport`) and the `twx-diff` command line (`--format text|markdown|json`, `--include-toolkits`, `--include-code`; exit code 0, 1 or 2).
 - The renderers' labels exported for other views of the result (`objectLabel`, `generatedLabels`, `kindLabel`, `summaryRows`, `COUNTS_NOTE`, `toolkitText`, `snapshotText`, `locationText`, `fieldText`, `itemText`, `elementTitle`, `elementChangesText`, `mappingTitle`, `layoutText`, `scriptKindLabel`), `VERSION`, and the synthetic pair as `twx-diff/testing`.
+- `regeneratedText` exported with the other labels (lanescope-browser's Changes summary writes the comment's object counts with it).

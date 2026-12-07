@@ -27,6 +27,7 @@ export {
   objectLabel,
   placeMappings,
   placeScripts,
+  regeneratedText,
   snapshotText,
   summaryRows,
   toolkitText,

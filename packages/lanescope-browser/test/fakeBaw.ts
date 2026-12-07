@@ -12,6 +12,12 @@ export const SYN_FEATURE_BRANCH_ID = '2063.00000000-0000-4000-8000-00000000f001'
 /** An app whose installedSnapshots is null (BAW writes that). */
 export const OTHER_APP_ID = '2066.00000000-0000-4000-8000-00000000a002';
 export const OTHER_BRANCH_ID = '2063.00000000-0000-4000-8000-00000000b002';
+/** The snapshot of twx-kit's synthetic export (package.xml: 2064.syn, "1.0"). */
+export const SYN_SNAPSHOT_ID = '2064.syn';
+/** A snapshot of the synthetic app whose export the fake servers answer with another snapshot (as BAW does for another app's snapshot id). */
+export const SYN_WRONG_SNAPSHOT_ID = '2064.00000000-0000-4000-8000-00000000e009';
+/** The snapshot of the Feature track. */
+export const SYN_FEATURE_SNAPSHOT_ID = '2064.00000000-0000-4000-8000-00000000f011';
 /** A branch no app holds (a toolkit's, say). */
 export const UNKNOWN_BRANCH_ID = '2063.00000000-0000-4000-8000-00000000c003';
 
@@ -31,8 +37,9 @@ export function processAppsResponse(): unknown {
           defaultVersion: 'Main',
           defaultBranchID: SYN_BRANCH_ID,
           installedSnapshots: [
-            { name: '1.0', ID: '2064.syn', acronym: 'S10', active: false, activeSince: null, createdOn: '2026-01-01T00:00:00Z', snapshotTip: false, branchID: SYN_BRANCH_ID, branchName: 'Main' },
-            { name: 'F1', ID: '2064.00000000-0000-4000-8000-00000000f011', acronym: 'F1', active: false, activeSince: null, createdOn: '2026-01-02T00:00:00Z', snapshotTip: true, branchID: SYN_FEATURE_BRANCH_ID, branchName: 'Feature' },
+            { name: '0.9', ID: SYN_WRONG_SNAPSHOT_ID, acronym: 'S09', active: false, activeSince: null, createdOn: '2025-12-01T00:00:00Z', snapshotTip: false, branchID: SYN_BRANCH_ID, branchName: 'Main' },
+            { name: '1.0', ID: SYN_SNAPSHOT_ID, acronym: 'S10', active: false, activeSince: null, createdOn: '2026-01-01T00:00:00Z', snapshotTip: false, branchID: SYN_BRANCH_ID, branchName: 'Main' },
+            { name: 'F1', ID: SYN_FEATURE_SNAPSHOT_ID, acronym: 'F1', active: false, activeSince: null, createdOn: '2026-01-02T00:00:00Z', snapshotTip: true, branchID: SYN_FEATURE_BRANCH_ID, branchName: 'Feature' },
           ],
         },
         {
@@ -50,6 +57,20 @@ export function processAppsResponse(): unknown {
       ],
     },
   };
+}
+
+/** A branches answer (GET /bpm/repo/projects/{app}/branches) of the synthetic apps; undefined for an app it does not know. */
+export function branchesResponse(appId: string): unknown {
+  if (appId === SYN_APP_ID) {
+    return {
+      branches: [
+        { id: SYN_BRANCH_ID, lastModified: 1767225600000, name: 'Main', acronym: 'Main', projectId: SYN_APP_ID, default: true },
+        { id: SYN_FEATURE_BRANCH_ID, lastModified: 1767312000000, name: 'Feature', acronym: 'F', projectId: SYN_APP_ID, default: false },
+      ],
+    };
+  }
+  if (appId === OTHER_APP_ID) return { branches: [{ id: OTHER_BRANCH_ID, lastModified: 1767225600000, name: 'Main', acronym: 'Main', projectId: OTHER_APP_ID, default: true }] };
+  return undefined;
 }
 
 /** A Process Designer URL of a branch (the parameters Designer adds, made up). */
