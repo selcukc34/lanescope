@@ -55,7 +55,7 @@ function reportLinks(state: PrepareState, urls: ReportUrls): { byApp: Map<string
   const moreUrl = safeLink(urls.more);
   if (more > 0 && moreUrl !== undefined) named.push(`[${more} more app${more === 1 ? '' : 's'} (zip)](${moreUrl})`);
   if (named.length === 0) return { byApp, line: '' };
-  const hint = '<sub>Diagrams and code diffs; opening a workflow artifact needs a GitHub login.</sub>';
+  const hint = '<sub>Diagrams and code diffs; opening a workflow artifact needs a GitHub login. Tip: Cmd/Ctrl+click a link to open the report in a new tab.</sub>';
   if (byApp.size === 1 && more === 0) return { byApp, line: `**[Open the interactive report](${[...byApp.values()][0]})**\n${hint}` };
   return { byApp, line: `**Open the interactive report:** ${named.join(' · ')}\n${hint}` };
 }

@@ -86,7 +86,7 @@ Both inputs together are an error. The comment's last line names the baseline: `
 ## The comment
 
 - One comment, found again by the hidden marker `<!-- lanescope-action -->` at its start and updated on every push (a bot's comment with the marker first). Several apps are sections of the same comment.
-- First the report links ("Open the interactive report"), then twx-diff's markdown, then the versions and the baseline.
+- First the report links ("Open the interactive report"), then twx-diff's markdown, then the versions and the baseline. GitHub removes `target="_blank"` from links in comments, so a link cannot be made to open a new tab; the line under the report links suggests Cmd/Ctrl+click.
 - **No code.** Scripts and mappings appear by their location and line counts only ("Script: changed (+2 −1 lines)"); the code is in the HTML report. A comment is easy to copy, quote and notify about, and a script can hold endpoints, credentials or customer data that the reviewers of a pull request should open deliberately, not get in their notifications; it also keeps the comment short.
 - Object titles, element lines, calls and callers link into the report: `<report url>#object=<object id>&node=<element id>` (twx-diff-report's deep links). Without a report (`report: false`, or an app past the fifth) they link to the sections inside the comment.
 - At most 65,536 characters (GitHub's limit): object sections are dropped from the end, in their stable order, and a line says how many ("12 more objects, see the full report").

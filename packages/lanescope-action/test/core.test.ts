@@ -85,7 +85,7 @@ describe('the comment', () => {
     expect(body.split('\n').slice(0, 3)).toEqual([
       COMMENT_MARKER,
       '**[Open the interactive report](https://github.com/o/r/actions/runs/1/artifacts/11)**',
-      '<sub>Diagrams and code diffs; opening a workflow artifact needs a GitHub login.</sub>',
+      '<sub>Diagrams and code diffs; opening a workflow artifact needs a GitHub login. Tip: Cmd/Ctrl+click a link to open the report in a new tab.</sub>',
     ]);
     expect(body.trimEnd().split('\n').pop()).toBe('<sub>Compared by twx-diff 0.0.0 · baseline: branch main (aaaaaaa) · head: bbbbbbb</sub>');
   });
