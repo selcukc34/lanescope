@@ -41,6 +41,7 @@ import {
 } from 'lanescope-core/search';
 import { rawMatchesSummary, rawTruncatedNote, type RawFileResult, type RawLineHit, type RawNameHit, type RawSearchOptions, type RawSearchResult } from 'lanescope-core/raw-search';
 import type { DiffEntry } from '../src/diff/diff';
+import type { ChangeLink } from '../src/diff/twxDiffView';
 import type { TraceRow, TraceTarget } from '../src/trace/trace';
 import { clear, h } from './dom';
 import {
@@ -95,6 +96,8 @@ export interface ChangesActions {
   clearComparison(): void;
   /** Open the diff report of the two TWX exports compared. */
   openReport(): void;
+  /** A row or line of Other objects: open the object's diagram, or the report at it. */
+  openChange(link: ChangeLink): void;
   /** Select a node or flow of the chosen process, opening the sub-processes around it. */
   revealTrace(target: Extract<TraceTarget, { type: 'node' | 'flow' }>): void;
   /** Stop checking against the description. */
@@ -764,14 +767,20 @@ export class SidePanel {
 
   /** The other changed objects of two TWX exports (twx-diff's lines), folded until opened; kept open over redraws. */
   private otherObjects(other: NonNullable<DiffView['other']>): HTMLElement {
-    const rows = other.rows.map((r) =>
-      h(
+    const rows = other.rows.map((r) => {
+      const lines = [
+        ...r.lines.map((l) => h('li', {}, l.link ? this.changeLink(l.text, l.link) : l.text)),
+        ...(r.callers.length > 0
+          ? [h('li', { class: 'callers' }, 'Called by: ', ...r.callers.flatMap((c, i) => [i > 0 ? '; ' : null, c.link ? this.changeLink(c.text, c.link) : c.text]))]
+          : []),
+      ];
+      return h(
         'li',
         { class: `change ${r.status === 'renamed' ? 'changed' : r.status}` },
-        h('div', { class: 'change-line' }, h('span', { class: `badge kind diff-${r.status === 'renamed' ? 'changed' : r.status}` }, r.kind), h('span', { class: 'change-label' }, r.label)),
-        r.lines.length > 0 ? h('ul', { class: 'change-details' }, ...r.lines.map((l) => h('li', {}, l))) : null,
-      ),
-    );
+        h('div', { class: 'change-line' }, h('span', { class: `badge kind diff-${r.status === 'renamed' ? 'changed' : r.status}` }, r.kind), this.changeLink(r.label, r.link)),
+        lines.length > 0 ? h('ul', { class: 'change-details' }, ...lines) : null,
+      );
+    });
     const details = h('details', { class: 'changes other-objects' }, h('summary', {}, `Other objects (${other.rows.length})`), h('ul', { class: 'change-list' }, ...rows));
     if (this.otherObjectsOpen) details.open = true;
     details.addEventListener('toggle', () => (this.otherObjectsOpen = details.open));
@@ -792,6 +801,14 @@ export class SidePanel {
       reportButton.addEventListener('click', () => this.changes.openReport());
     }
     return h('div', { class: 'compared-with' }, text, reportButton, clearButton);
+  }
+
+  /** A row or line of Other objects: a button (mouse, Enter, Space) to the object's diagram or to the report. */
+  private changeLink(text: string, link: ChangeLink): HTMLButtonElement {
+    const title = link.open === 'diagram' ? 'Open its diagram and select it' : 'Open it in the diff report';
+    const button = h('button', { class: 'link', type: 'button', title }, text);
+    button.addEventListener('click', () => this.changes.openChange(link));
+    return button;
   }
 
   /** One entry: its label (a button that selects the element, when it is drawn) and its change lines. */

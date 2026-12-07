@@ -11,7 +11,7 @@ import type { ProcessPackage } from 'lanescope-core/model';
 import { parseWebviewMessage, type HostMessage, type RenderMessage } from '../../src/views/protocol';
 import { PROCESSES_ONLY_NOTE, ViewerSession, type CompareHost, type ExportHost, type ReportHost, type Timers } from '../../src/views/viewerSession';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
-import { PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
+import { NOTIFY_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 import { packageOf, syntheticPair } from '../twxPairs';
 
 let v1: ProcessPackage;
@@ -323,7 +323,7 @@ describe('comparison and the chosen process', () => {
     expect(t.last().diff!.marks).toEqual({});
   });
 
-  it('shows no comparison inside a service diagram', async () => {
+  it('two TWX exports: compares a service diagram on its own (twx-diff)', async () => {
     const twx = await syntheticTwxPackage();
     const t = await opened({ content: twx, bases: { '/work/other.twx': await syntheticTwxPackage({ otherIds: true }) } });
     t.pick('/work/other.twx');
@@ -334,7 +334,17 @@ describe('comparison and the chosen process', () => {
     await t.s.handleMessage({ type: 'openCallee', calleeId: PRICE_SERVICE_ID, path: t.s.currentPath });
     const inside = t.last();
     expect(inside.path).toHaveLength(2);
-    expect(inside.diff).toMatchObject({ note: PROCESSES_ONLY_NOTE, marks: {}, added: [], removed: [], changed: [] });
+    expect(inside.diff).toMatchObject({ engine: 'twx-diff', marks: {}, added: [], removed: [], changed: [], other: { rows: [] } });
+    expect(inside.diff!.note).toBeUndefined();
+  });
+
+  it('Bob output against a TWX export: no comparison inside a service diagram', async () => {
+    const twx = await syntheticTwxPackage();
+    const t = await opened({ content: twx, bases: { '/work/v1.zip': v1 } });
+    t.pick('/work/v1.zip');
+    await t.s.requestCompare();
+    await t.s.handleMessage({ type: 'openCallee', calleeId: PRICE_SERVICE_ID, path: t.s.currentPath });
+    expect(t.last().diff).toMatchObject({ note: PROCESSES_ONLY_NOTE, marks: {}, added: [], removed: [], changed: [] });
   });
 });
 
@@ -363,7 +373,7 @@ describe('comparison of two TWX exports (twx-diff)', () => {
     // The mapped expression, as the Details tab shows mappings.
     expect(diff.added[0].code).toEqual([{ title: 'Input mapping added: amount', hunks: [{ header: '', lines: [{ op: 'added', text: 'tw.local.total' }] }] }]);
     // The other objects never carry code: the changed script of Price Order is in twx-diff's result, not in a message.
-    expect(diff.other!.rows.find((r) => r.label === 'Price Order')!.lines[0]).toBe('Script task "Compute Total": Script: changed (+2 −1 lines)');
+    expect(diff.other!.rows.find((r) => r.label === 'Price Order')!.lines[0].text).toBe('Script task "Compute Total": Script: changed (+2 −1 lines)');
     expect(JSON.stringify(t.posted)).not.toContain('var rate');
     await t.s.updateSettings({ showScripts: true });
     expect(JSON.stringify(t.posted)).not.toContain('var rate');
@@ -400,7 +410,13 @@ describe('Open report: the diff report of two TWX exports', () => {
   const host = () => {
     const shown: Array<{ data: { app: { name: string }; objects: unknown[]; generator: unknown }; title: string }> = [];
     const failed: string[] = [];
-    const reports: ReportHost = { show: (data, title) => void shown.push({ data, title }), failed: (m) => void failed.push(m) };
+    const reports: ReportHost = {
+      show: (data, title) => {
+        shown.push({ data, title });
+        return { open: true, show: () => undefined };
+      },
+      failed: (m) => void failed.push(m),
+    };
     return { reports, shown, failed };
   };
 
@@ -417,6 +433,41 @@ describe('Open report: the diff report of two TWX exports', () => {
     expect(r.shown[0].title).toBe('Changes: Synthetic App - 1.0.twx → order-delivery-process.zip');
     expect(r.shown[0].data.app.name).toBe('Synthetic App');
     expect(r.shown[0].data.objects.length).toBeGreaterThan(0);
+  });
+
+  it('opens at an object, and goes there in the panel already open', async () => {
+    const panels: unknown[] = [];
+    const r: ReportHost = {
+      show: (_data, _title, link) => {
+        panels.push(['open', link]);
+        return { open: true, show: (next) => void panels.push(['show', next]) };
+      },
+      failed: () => undefined,
+    };
+    const t = await opened({ content: head, bases: { '/work/Synthetic App - 1.0.twx': base }, reports: r });
+    t.pick('/work/Synthetic App - 1.0.twx');
+    await t.s.requestCompare();
+    await t.s.handleMessage({ type: 'openReport', objectId: PRICE_SERVICE_ID, nodeId: 'svc:script' });
+    await t.s.handleMessage({ type: 'openReport', objectId: PRICE_SERVICE_ID });
+    expect(panels).toEqual([['open', { object: PRICE_SERVICE_ID, node: 'svc:script' }], ['show', { object: PRICE_SERVICE_ID }]]);
+  });
+
+  it('openChange: a process, a service (its node by its diagram id), and what cannot be drawn to the report', async () => {
+    const r = host();
+    const t = await opened({ content: head, bases: { '/work/Synthetic App - 1.0.twx': base }, reports: r.reports });
+    t.pick('/work/Synthetic App - 1.0.twx');
+    await t.s.requestCompare();
+    const reveals = () => t.posted.filter((m) => m.type === 'revealChange');
+    const order = head.processes.find((p) => p.name === 'Synthetic Order')!;
+    await t.s.handleMessage({ type: 'openChange', objectId: order.originalId!, nodeId: 'node:review' });
+    expect(reveals().at(-1)).toEqual({ type: 'revealChange', target: { kind: 'level', processId: order.id, levelId: order.originalId, below: [], nodeId: 'node_review' } });
+    await t.s.handleMessage({ type: 'openChange', objectId: PRICE_SERVICE_ID, nodeId: 'svc:script' });
+    const script = (await head.calleeDiagrams!.read(PRICE_SERVICE_ID))!.process.nodes.find((n) => n.originalId === 'svc:script')!.id;
+    expect(reveals().at(-1)).toEqual({ type: 'revealChange', target: { kind: 'level', serviceId: PRICE_SERVICE_ID, levelId: PRICE_SERVICE_ID, below: [], nodeId: script } });
+    // Not in the shown export (a removed service): the report at it.
+    await t.s.handleMessage({ type: 'openChange', objectId: NOTIFY_SERVICE_ID });
+    expect(reveals()).toHaveLength(2);
+    expect(r.shown).toHaveLength(1);
   });
 
   it('is not offered for Bob output, nor without a report host', async () => {
@@ -483,6 +534,22 @@ describe('parseWebviewMessage: comparison', () => {
     expect(parseWebviewMessage({ type: 'compareRequest' })).toEqual({ type: 'compareRequest' });
     expect(parseWebviewMessage({ type: 'clearComparison' })).toEqual({ type: 'clearComparison' });
     expect(parseWebviewMessage({ type: 'openReport' })).toEqual({ type: 'openReport' });
+  });
+
+  it('accepts openReport and openChange at an object (and an element of it), with nothing else', () => {
+    expect(parseWebviewMessage({ type: 'openReport', objectId: '1.a', nodeId: 'n' })).toEqual({ type: 'openReport', objectId: '1.a', nodeId: 'n' });
+    expect(parseWebviewMessage({ type: 'openChange', objectId: '1.a' })).toEqual({ type: 'openChange', objectId: '1.a' });
+    expect(parseWebviewMessage({ type: 'openChange', objectId: '1.a', nodeId: 'n' })).toEqual({ type: 'openChange', objectId: '1.a', nodeId: 'n' });
+    for (const value of [
+      { type: 'openChange' },
+      { type: 'openChange', nodeId: 'n' },
+      { type: 'openChange', objectId: '' },
+      { type: 'openChange', objectId: 'x'.repeat(257) },
+      { type: 'openChange', objectId: '1.a', path: '/etc/passwd' },
+      { type: 'openReport', objectId: 3 },
+    ]) {
+      expect(parseWebviewMessage(value)).toBeUndefined();
+    }
   });
 
   it('refuses them with any other field', () => {

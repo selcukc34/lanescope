@@ -9,7 +9,7 @@ import type { Flow, FlowNode, Process, ProcessPackage } from 'lanescope-core/mod
 import { childCounts, findSubProcess, subProcessDiagram, subProcessLevelId } from 'lanescope-core/sub-process';
 import type { HostMessage, LaneDetails, NodeDetails, RenderMessage } from '../../src/views/protocol';
 import { validateProcess } from '../../src/validate/validate';
-import { PROCESSES_ONLY_NOTE, ViewerSession } from '../../src/views/viewerSession';
+import { ViewerSession } from '../../src/views/viewerSession';
 import { readTwxPackage } from '../../src/twx/twxFile';
 import { changeGroups } from '../../webview/panelText';
 import { hasLocalTwx, localTwx } from '../localFixtures';
@@ -371,7 +371,7 @@ describe('synthetic TWX: sub-processes and event sub-processes', () => {
     expect(check.elements[countId]).toMatchObject({ name: 'Count All Items' });
   });
 
-  it('keeps the note for service flows', async () => {
+  it('compares a called service flow on its own (twx-diff): unchanged, the changed process among the other objects', async () => {
     let renamed = false;
     // Renamed in the export itself: two TWX exports are compared by twx-diff.
     const load = async () => (renamed ? editedTwxPackage({ subProcess: true }, { [BPD_ENTRY]: renameInBpd('Count Items', 'Count All Items') }) : syntheticTwxPackage({ subProcess: true }));
@@ -381,8 +381,9 @@ describe('synthetic TWX: sub-processes and event sub-processes', () => {
     await s.reload();
     const service = await open(named(last(), 'Review Order').openCallee!);
     expect(service.path[1].kind).toBe('Service flow');
-    expect(service.diff!.note).toBe(PROCESSES_ONLY_NOTE);
+    expect(service.diff!.note).toBeUndefined();
     expect(service.diff!.changed).toEqual([]);
+    expect(service.diff!.other!.rows.map((r) => `${r.kind}: ${r.label}`)).toEqual(['Process: Synthetic Order']);
   });
 });
 

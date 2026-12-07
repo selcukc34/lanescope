@@ -141,9 +141,11 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
   private reportHost(): ReportHost {
     const webviewRoot = vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview');
     return {
-      show: (data, title) => {
+      show: (data, title, link) => {
         const panel = vscode.window.createWebviewPanel(REPORT_VIEW_TYPE, title, vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [webviewRoot] });
         const webview = panel.webview;
+        let open = true;
+        panel.onDidDispose(() => (open = false));
         webview.html = buildReportHtml({
           cspSource: webview.cspSource,
           scriptUri: webview.asWebviewUri(vscode.Uri.joinPath(webviewRoot, 'report.js')).toString(),
@@ -151,7 +153,18 @@ export class ProcessEditorProvider implements vscode.CustomReadonlyEditorProvide
           nonce: createNonce((n) => randomBytes(n)),
           title,
           data,
+          link,
         });
+        return {
+          get open() {
+            return open;
+          },
+          // The page follows the link it is sent (webview/report.ts), as the HTML file follows its hash.
+          show: (next) => {
+            panel.reveal(vscode.ViewColumn.Beside);
+            void webview.postMessage({ type: 'reportLink', link: next });
+          },
+        };
       },
       failed: (message) => void vscode.window.showErrorMessage(message),
     };

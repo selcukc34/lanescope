@@ -14,6 +14,7 @@ import { compareEngine, comparedProcess, compareVersions, versionsDiffer, type P
 import type { DiffEntry } from '../../src/diff/diff';
 import { V1_ZIP, V2_ZIP } from '../bobV2';
 import { CHECK_STOCK_ID, otherAppHead, packageOf, subProcessPair, syntheticPair } from '../twxPairs';
+import { BPD_ID, NOTIFY_SERVICE_ID, PARCEL_BO_ID, PRICE_SERVICE_ID, SCORE_SERVICE_ID, SHIPPING_EPV_ID, TRACK_BPD_ID } from 'twx-diff/testing';
 
 let bob1: ProcessPackage;
 let bob2: ProcessPackage;
@@ -116,12 +117,36 @@ describe('twx-diff → the Changes tab and the diagram (synthetic pair)', () => 
       'changed Environment variables: Environment Variables',
       'changed Toolkit: Synthetic Kit (SYNKIT): 1.0 → 1.1',
     ]);
-    const row = (label: string) => d.other!.rows.find((r) => r.label === label)!.lines;
-    expect(row('Price Order')).toEqual(['Script task "Compute Total": Script: changed (+2 −1 lines)', 'Called by: Route Shipment › Call Price']);
-    expect(row('Parcel')).toEqual(['Field added: insured (Boolean)']);
-    expect(row('Shipping Settings')).toEqual(['EPV variable changed: maxParcels: Default: "10" → "12"']);
+    const row = (label: string) => d.other!.rows.find((r) => r.label === label)!;
+    expect(row('Price Order').lines.map((l) => l.text)).toEqual(['Script task "Compute Total": Script: changed (+2 −1 lines)']);
+    expect(row('Price Order').callers.map((l) => l.text)).toEqual(['Route Shipment › Call Price']);
+    expect(row('Parcel').lines).toEqual([{ text: 'Field added: insured (Boolean)' }]);
+    expect(row('Shipping Settings').lines.map((l) => l.text)).toEqual(['EPV variable changed: maxParcels: Default: "10" → "12"']);
     expect(d.other!.regenerated).toBe(1);
     expect(d.other!.layoutOnly).toBe(1);
+  });
+
+  it('says where each row and line leads: a diagram in the head and the element in it, else the report', () => {
+    const row = (label: string) => d.other!.rows.find((r) => r.label === label)!;
+    // A changed service: its diagram, its first changed node selected; the line of that node too.
+    expect(row('Price Order').link).toEqual({ open: 'diagram', objectId: PRICE_SERVICE_ID, nodeId: 'svc:script' });
+    expect(row('Price Order').lines[0].link).toEqual({ open: 'diagram', objectId: PRICE_SERVICE_ID, nodeId: 'svc:script' });
+    // Each caller on its own: the calling element in its diagram; a UCA (no diagram) in the report.
+    expect(row('Route Shipment').callers.map((c) => [c.text, c.link])).toEqual([
+      ['Nightly Check', { open: 'report', objectId: '4.00000000-0000-4000-8000-00000000000e' }],
+      ['On Carrier Update', { open: 'report', objectId: '4.00000000-0000-4000-8000-00000000000d' }],
+      ['Synthetic Order › Review Order', { open: 'diagram', objectId: BPD_ID, nodeId: 'node:review' }],
+      ['Track Shipment › Rate Parcels', { open: 'diagram', objectId: TRACK_BPD_ID, nodeId: 'track:rate' }],
+    ]);
+    // An added service: its diagram, nothing selected; its script line at the script task.
+    expect(row('Score Order').link).toEqual({ open: 'diagram', objectId: SCORE_SERVICE_ID });
+    expect(row('Score Order').lines.find((l) => l.link)).toEqual({ text: 'Script added (+4 −0 lines): Score Order › Compute Score › script', link: { open: 'diagram', objectId: SCORE_SERVICE_ID, nodeId: 'score:compute' } });
+    // Removed, or without a diagram: the report (a business object in the Data tab too); a toolkit: the report's top.
+    expect(row('Notify Customer').link).toEqual({ open: 'report', objectId: NOTIFY_SERVICE_ID });
+    expect(row('Notify Customer').lines.every((l) => l.link === undefined)).toBe(true);
+    expect(row('Parcel').link).toEqual({ open: 'report', objectId: PARCEL_BO_ID, dataType: 'Parcel' });
+    expect(row('Shipping Settings').link).toEqual({ open: 'report', objectId: SHIPPING_EPV_ID });
+    expect(row('Synthetic Kit (SYNKIT): 1.0 → 1.1').link).toEqual({ open: 'report' });
   });
 
   it('gives the mapped expressions of an entry, as the Details tab shows mappings', () => {
@@ -135,7 +160,7 @@ describe('twx-diff → the Changes tab and the diagram (synthetic pair)', () => 
     const other = comparedProcess(versions, base, head, processNamed(head, 'Handle Returns'), { showScripts: false })!;
     expect(other.counts).toEqual({ added: 0, removed: 0, changed: 0 });
     expect(other.other!.rows[0]).toMatchObject({ status: 'changed', kind: 'Process', label: 'Synthetic Order' });
-    expect(other.other!.rows[0].lines).toContain('Removed End event "Rejected"');
+    expect(other.other!.rows[0].lines).toContainEqual({ text: 'Removed End event "Rejected"', link: { open: 'report', objectId: BPD_ID, nodeId: 'node:rejected' } });
   });
 
   it('a process the base does not hold: no comparison of it', async () => {

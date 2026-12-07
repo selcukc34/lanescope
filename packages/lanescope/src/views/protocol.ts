@@ -329,6 +329,15 @@ export interface TraceView {
 /** Id of the JSON block that holds the data of a diff report panel (webviewHtml.buildReportHtml, webview/report.ts). */
 export const REPORT_DATA_ELEMENT_ID = 'lanescope-report-data';
 
+/** Id of the JSON block that holds the selection a diff report panel opens with (a deep link). */
+export const REPORT_LINK_ELEMENT_ID = 'lanescope-report-link';
+
+/** Host -> diff report panel: go to an object and an element of it (twx-diff's ids). */
+export interface ReportLinkMessage {
+  type: 'reportLink';
+  link: { object?: string; node?: string };
+}
+
 /** Host -> webview: draw a diagram. */
 export interface RenderMessage {
   type: 'render';
@@ -456,7 +465,18 @@ export type HostMessage =
   | DescriptionStatusMessage
   | SearchResultMessage
   | RawSearchResultMessage
-  | RevealMessage;
+  | RevealMessage
+  | RevealChangeMessage;
+
+/**
+ * Host -> webview: a row of Other objects leads to a diagram (openChange):
+ * a process becomes the shown one; a service opens below the shown process
+ * (its breadcrumb leads back); the node is selected and its Details shown.
+ */
+export interface RevealChangeMessage {
+  type: 'revealChange';
+  target: Extract<RevealTarget, { kind: 'level' }>;
+}
 
 /** Webview -> host: the webview script is loaded and listening. */
 export interface ReadyMessage {
@@ -553,9 +573,18 @@ export interface SelectionChangedMessage {
   nodeId?: string;
 }
 
-/** Webview -> host: open the diff report of the two TWX exports compared (Open report). */
+/** Webview -> host: open the diff report of the two TWX exports compared (Open report), at an object and an element of it (twx-diff's ids). */
 export interface OpenReportMessage {
   type: 'openReport';
+  objectId?: string;
+  nodeId?: string;
+}
+
+/** Webview -> host: a row of Other objects leads to the diagram of an object (twx-diff's ids: the export's object and element ids). */
+export interface OpenChangeMessage {
+  type: 'openChange';
+  objectId: string;
+  nodeId?: string;
 }
 
 /** Webview -> host: the user asked to compare the diagram with another file (Compare…). */
@@ -623,6 +652,7 @@ export type WebviewMessage =
   | ExportDataMessage
   | CompareRequestMessage
   | OpenReportMessage
+  | OpenChangeMessage
   | ClearComparisonMessage
   | ClearDescriptionMessage
   | CheckDescriptionMessage
@@ -658,7 +688,13 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
   const msg = value as Record<string, unknown>;
   if (msg.type === 'ready') return { type: 'ready' };
   // Messages without a payload: anything besides the type is refused.
-  if ((msg.type === 'compareRequest' || msg.type === 'openReport' || msg.type === 'clearComparison' || msg.type === 'clearDescription' || msg.type === 'checkDescription' || msg.type === 'newDescription' || msg.type === 'descriptionStatus') && onlyKeys(msg, ['type'])) return { type: msg.type };
+  if ((msg.type === 'openReport' || msg.type === 'openChange') && onlyKeys(msg, ['type', 'objectId', 'nodeId']) && (msg.objectId === undefined || isId(msg.objectId)) && (msg.nodeId === undefined || isId(msg.nodeId))) {
+    const at = { ...(msg.objectId !== undefined ? { objectId: msg.objectId as string } : {}), ...(msg.nodeId !== undefined ? { nodeId: msg.nodeId as string } : {}) };
+    if (msg.type === 'openReport') return { type: 'openReport', ...at };
+    if (at.objectId !== undefined) return { type: 'openChange', ...at, objectId: at.objectId };
+    return undefined;
+  }
+  if ((msg.type === 'compareRequest' || msg.type === 'clearComparison' || msg.type === 'clearDescription' || msg.type === 'checkDescription' || msg.type === 'newDescription' || msg.type === 'descriptionStatus') && onlyKeys(msg, ['type'])) return { type: msg.type };
   if (msg.type === 'exportRequest' && isExportFormat(msg.format)) return { type: 'exportRequest', format: msg.format };
   if (msg.type === 'exportData') return parseExportData(msg, expected);
   if (msg.type === 'selectProcess' && typeof msg.processId === 'string' && msg.processId.length > 0) {
@@ -755,6 +791,13 @@ export function parseWebviewMessage(value: unknown, expected?: ExpectedExport): 
  * Checks a reveal message from the host in the webview: the host is trusted,
  * but a message of another shape is dropped rather than half handled.
  */
+/** A revealChange message from the host (its target is checked as a reveal's is). */
+export function isRevealChangeMessage(value: unknown): value is RevealChangeMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const msg = value as Record<string, unknown>;
+  return msg.type === 'revealChange' && isRevealMessage({ type: 'reveal', target: msg.target }) && (msg.target as { kind?: unknown }).kind === 'level';
+}
+
 export function isRevealMessage(value: unknown): value is RevealMessage {
   if (typeof value !== 'object' || value === null) return false;
   const msg = value as Record<string, unknown>;

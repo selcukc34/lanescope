@@ -44,7 +44,11 @@ function commentSections(markdown: string): Map<string, string[]> {
 /** What the Changes tab lists, as sections: the other objects, and the shown process when it changed. */
 function changesSections(d: ProcessComparison, processName: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const r of d.other!.rows) if (r.kind !== 'Toolkit') out.set(`${r.kind}|${r.label}|${r.status}`, r.lines.map(text));
+  for (const r of d.other!.rows) {
+    if (r.kind === 'Toolkit') continue;
+    const callers = r.callers.length > 0 ? [`Called by: ${r.callers.map((c) => c.text).join('; ')}`] : [];
+    out.set(`${r.kind}|${r.label}|${r.status}`, [...r.lines.map((l) => l.text), ...callers].map(text));
+  }
   const process = d.changed.find((e) => e.elementType === 'process');
   const elements = [
     ...d.changed.filter((e) => e.elementType !== 'process').map((e) => `${e.label}: ${e.changes.filter((c) => !c.startsWith('Inner changes: ')).join('; ')}`),
@@ -88,6 +92,25 @@ describe.skipIf(!REAL)('a real pair: Lanescope\'s Changes tab and the pull reque
       const words = { added: 'Added', removed: 'Removed', changed: 'Snapshot changed', renamed: 'Snapshot changed' } as const;
       expect(d.other!.rows.filter((r) => r.kind === 'Toolkit').map((r) => `${words[r.status]}: ${text(r.label)}`)).toEqual(toolkits);
     }
+  });
+
+  it('leads every diagram link of Other objects to a diagram the shown export draws, and to the element in it', async () => {
+    const exported = (x: { id: string; originalId?: string }) => x.originalId ?? x.id;
+    let checked = 0;
+    for (const p of head.processes) {
+      const d = comparedProcess(versions, base, head, p, { showScripts: false })!;
+      for (const r of d.other!.rows) {
+        for (const link of [r.link, ...r.lines.map((l) => l.link), ...r.callers.map((c) => c.link)]) {
+          if (link?.open !== 'diagram') continue;
+          const process = head.processes.find((x) => exported(x) === link.objectId);
+          const diagram = process ?? (head.calleeDiagrams!.openability(link.objectId!).openable ? (await head.calleeDiagrams!.read(link.objectId!))?.process : undefined);
+          expect(diagram, `${p.name}: ${r.label}`).toBeDefined();
+          if (link.nodeId !== undefined) expect([...diagram!.nodes, ...diagram!.flows].some((x) => exported(x) === link.nodeId), `${r.label}: ${link.nodeId}`).toBe(true);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it('gives the same counts', () => {

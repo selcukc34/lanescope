@@ -48,7 +48,7 @@ describe('Changes tab text', () => {
     expect(changesTabTitle({ counts: { added: 0, removed: 0, changed: 0 } })).toBe('Changes (0)');
     expect(changesTabTitle({ counts: { added: 0, removed: 0, changed: 0 }, note: 'Comparison covers processes only.' })).toBe('Changes');
     // Two TWX exports: the app's other changed objects count too.
-    const other = { rows: [{ status: 'changed' as const, kind: 'Service flow', label: 'Price Order', lines: [] }], regenerated: 0, layoutOnly: 0 };
+    const other = { rows: [{ status: 'changed' as const, kind: 'Service flow', label: 'Price Order', link: { open: 'diagram' as const, objectId: '1.x' }, lines: [], callers: [] }], regenerated: 0, layoutOnly: 0 };
     expect(changesTabTitle({ counts: { added: 1, removed: 0, changed: 0 }, other })).toBe('Changes (2)');
   });
 

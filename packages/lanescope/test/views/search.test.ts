@@ -8,7 +8,7 @@ import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import type { ProcessPackage } from 'lanescope-core/model';
 import { MAX_HITS, truncatedNote } from 'lanescope-core/search';
 import { parseWebviewMessage, type HostMessage, type RenderMessage, type SearchResultMessage } from '../../src/views/protocol';
-import { PROCESSES_ONLY_NOTE, ViewerSession, type Timers } from '../../src/views/viewerSession';
+import { ViewerSession, type Timers } from '../../src/views/viewerSession';
 import { DISCOUNT_SERVICE_ID, PRICE_SERVICE_ID, syntheticTwxPackage } from '../syntheticPackage';
 import { BPD_ENTRY, editedTwxPackage, renameInBpd } from '../twxPairs';
 
@@ -187,7 +187,7 @@ describe('levels a search result opens', () => {
     expect(v.last().note).toMatch(/cannot be opened$/);
   });
 
-  it('a Changes tab while a service is the root says that only processes are compared', async () => {
+  it('a Changes tab while a service is the root: the service compared on its own (twx-diff), the changed process among the other objects', async () => {
     const timers = new ManualTimers();
     let n = 0;
     const v = await session(async () => (n++ > 0 ? editedTwxPackage({}, { [BPD_ENTRY]: renameInBpd('Approved?', 'Approved now?') }) : syntheticTwxPackage()), timers);
@@ -195,6 +195,8 @@ describe('levels a search result opens', () => {
     v.s.fileChanged();
     timers.fire();
     await v.s.idle;
-    expect(v.last().diff?.note).toBe(PROCESSES_ONLY_NOTE);
+    expect(v.last().diff?.note).toBeUndefined();
+    expect(v.last().diff?.counts).toEqual({ added: 0, removed: 0, changed: 0 });
+    expect(v.last().diff?.other?.rows.map((r) => r.label)).toEqual(['Synthetic Order']);
   });
 });

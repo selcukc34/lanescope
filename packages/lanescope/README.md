@@ -192,7 +192,7 @@ How elements are paired: by id first (Bob keeps its ids when it generates a proc
 
 - Positions, sizes, label positions and ids are not compared: a different layout or a new id alone is not a change.
 - Script code is never shown: a changed script is listed as "Script changed", whatever `lanescope.showScripts` says. Changed mappings list the parameter names only, not the mapped values. Long documentation and conditions are cut to 80 characters.
-- Only processes are compared. Inside an opened service flow or linked process, the Changes tab says so.
+- Only processes are compared. Inside an opened service flow or linked process, the Changes tab says so (between two `.twx` exports these are compared on their own, see below).
 - Sub-processes are part of their process. The lanes of a sub-process's own diagram pair like the process lanes (by id, else by name) within each pair of sub-processes. A collapsed sub-process with added, changed or removed elements inside it (its lanes included) is marked changed, and its row says **Inner changes: N**. Inside an opened sub-process the Changes tab lists the comparison of the process, and the elements drawn there are marked. A row of an element that is not drawn at the shown level selects the sub-process that holds it.
 - Exports never hold the change marks.
 
@@ -202,8 +202,14 @@ When the shown file and the base are both `.twx` exports of one app, the compari
 
 - The shown process: its added, changed and removed activities, events, gateways, flows and lanes, marked and listed as above, with twx-diff's names and change lines ('Service task "Review Order": Called: "Price Order" → "Route Shipment"', 'End event "Completed": Renamed from "Done"', 'Script task "Compute": Script: changed (+2 −1 lines)'); an element inside a sub-process says where ("in Check Stock"). Elements that only moved are named in one line ("Layout only (moved or resized): …").
 - **Other objects (N)** (folded): every other changed object of the app (processes, services, business objects, EPVs, environment variables, managed files, …) and every toolkit whose snapshot changed, with twx-diff's lines. Under it, what twx-diff counts but does not list: objects BAW regenerated with no visible change, and objects that only moved.
+- Everything in Other objects that has a place to go is a link (click, or Enter on it):
+  - An object's name: a process becomes the shown one; a service (service flow, client-side human service, …) opens below the shown process, so the breadcrumb leads back. Its diagram is compared on its own (its changes marked, the shown process now among the other objects) and its first added or changed element is selected, with its Details.
+  - A line about an element (a changed activity, a script or mapping it holds): that element in its diagram.
+  - **Called by:** each caller is a link to the calling activity or step in its diagram.
+  - A removed object, an element that is gone, or an object without a diagram (business object, EPV, environment variables, managed file, toolkit): the diff report at it (**Open report**, opened at that object and element; a report already open goes there). A business object is also shown in the Data tab.
 - **Details** of an added or changed element add a **Changes** section: its change lines, its mapped expressions before and after, and with `lanescope.showScripts` on its changed scripts line by line (`-` removed, `+` added). With the setting off no script text leaves the extension: only "+N −M lines".
 - **Open report** (and **Lanescope: Open Diff Report**) opens the HTML diff report of the two exports in a panel beside the viewer: every changed object with its diagrams (head, base or side by side), code diffs and tables. It is made from the exports in memory, never written to a file, and the panel loads nothing from the network.
+- A service or linked process opened any other way (drill-down, a search result) is compared on its own too; a toolkit's diagram is not compared.
 - Live refresh moves on to a new previous version only when twx-diff finds a change in the app (layout alone, or a new versionId alone, is none).
 - Two exports of different apps are compared by Lanescope's own comparison instead, with a note.
 

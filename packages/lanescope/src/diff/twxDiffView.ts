@@ -1,7 +1,8 @@
 // Lanescope's view of twx-diff's result (packages/twx-diff) for two TWX
 // exports of one app: what the Changes tab and the diagram take from a
 // comparison (./diff's entries, marks and enclosing sub-processes) for the
-// shown process, and the app's other changed objects. Pure and Node-free:
+// drawn process or service, and the app's other changed objects, each with
+// where it leads (ChangeLink). Pure and Node-free:
 // no vscode, no file access.
 //
 // Ids. twx-diff names elements by their ids in the export (ElementChange.id,
@@ -64,6 +65,28 @@ export interface TwxProcessView extends ProcessEntries {
   layout?: string;
 }
 
+/**
+ * Where a row or a line of Other objects leads, by twx-diff's ids (the
+ * export's object and element ids): `diagram`, the object's diagram in
+ * Lanescope with that element selected (the host maps the ids to the
+ * diagram's, and opens the report when the head has no such diagram);
+ * `report`, the diff report at that object and element (#object=…&node=…),
+ * at its top without an object (a toolkit). `dataType`: a business object,
+ * shown in the Data tab too.
+ */
+export interface ChangeLink {
+  open: 'diagram' | 'report';
+  objectId?: string;
+  nodeId?: string;
+  dataType?: string;
+}
+
+/** A line of an object in Other objects, and where it leads (none: plain text). */
+export interface OtherLine {
+  text: string;
+  link?: ChangeLink;
+}
+
 /** One changed object of the app other than the shown process, or a toolkit dependency. */
 export interface OtherObjectRow {
   status: Exclude<ObjectStatus, 'unchanged'>;
@@ -71,8 +94,12 @@ export interface OtherObjectRow {
   kind: string;
   /** Its name ("Generated UI of …" for one BAW names after its id), or the toolkit with its snapshots. */
   label: string;
-  /** twx-diff's lines for it, as its renderers write them (without code). */
-  lines: string[];
+  /** Where its title leads. */
+  link: ChangeLink;
+  /** twx-diff's lines for it, as its renderers write them (without code), but its callers. */
+  lines: OtherLine[];
+  /** Who calls it ("Called by:"), each with a link to the calling element. */
+  callers: OtherLine[];
 }
 
 export interface OtherObjects {
@@ -90,6 +117,12 @@ const exportId = (x: { id: string; originalId?: string }): string => x.originalI
 export function processObject(app: AppDiff, root: Process): ObjectDiff | undefined {
   const id = exportId(root);
   return app.objects.find((o) => o.kind === 'bpd' && o.id === id && o.status !== 'removed');
+}
+
+/** The object of the app a drawn process or service diagram of the current version was read from. */
+export function drawnObject(app: AppDiff, drawn: Process): ObjectDiff | undefined {
+  const id = exportId(drawn);
+  return app.objects.find((o) => (o.kind === 'bpd' || o.kind === 'service') && o.id === id && o.status !== 'removed');
 }
 
 /** The process of the base version that `object` (paired by twx-diff) was read from. */
@@ -171,7 +204,7 @@ export function twxProcessView(object: ObjectDiff, base: Process | undefined, cu
     ...mappings.own.map((m) => `${mappingTitle(m)} at ${locationText(m.location, m.objectId, labels)}`),
   ];
   if (processLines.length > 0) {
-    out.changed.push({ elementType: 'process', currentId: current.id, ...(base ? { baseId: base.id } : {}), label: `Process "${current.name || current.id}"`, changes: processLines });
+    out.changed.push({ elementType: 'process', currentId: current.id, ...(base ? { baseId: base.id } : {}), label: `${kindLabel(object)} "${current.name || current.id}"`, changes: processLines });
   }
 
   for (const e of object.elements) {
@@ -252,57 +285,97 @@ function subProcessLabel(current: Process): (node: FlowNode) => string {
 }
 
 /**
- * The app's other changes: every listed object but `shownId` (the shown
- * process), then the toolkit dependencies, with twx-diff's lines. Objects BAW
- * regenerated and layout-only ones are only counted, as twx-diff counts them.
+ * The app's other changes: every listed object but `shownId` (the object
+ * drawn), then the toolkit dependencies, with twx-diff's lines and where each
+ * leads (see ChangeLink). Objects BAW regenerated and layout-only ones are
+ * only counted, as twx-diff counts them.
  */
 export function otherObjects(app: AppDiff, shownId: string | undefined): OtherObjects {
   const labels = generatedLabels(app.objects);
   const rows: OtherObjectRow[] = listedObjects(app)
     .filter((o) => o.id !== shownId)
-    .map((o) => ({ status: o.status as OtherObjectRow['status'], kind: kindLabel(o), label: labels.get(o.id) ?? objectLabel(o), lines: objectLines(o, labels) }));
+    .map((o) => {
+      const { lines, callers } = objectLines(o, labels);
+      return { status: o.status as OtherObjectRow['status'], kind: kindLabel(o), label: labels.get(o.id) ?? objectLabel(o), link: objectLink(o), lines, callers };
+    });
   for (const t of app.toolkits) {
     if (t.status === 'unchanged') continue;
-    rows.push({ status: t.status, kind: 'Toolkit', label: `${toolkitText(t)}${t.direct ? '' : ' (packed only)'}`, lines: [] });
+    rows.push({ status: t.status, kind: 'Toolkit', label: `${toolkitText(t)}${t.direct ? '' : ' (packed only)'}`, link: { open: 'report' }, lines: [], callers: [] });
   }
   return { rows, regenerated: app.counts.objects.regenerated, layoutOnly: app.counts.objects.layoutOnly };
 }
 
+/** Objects with a diagram of their own in Lanescope (when the head holds them). */
+const DRAWN_KINDS: ReadonlySet<string> = new Set(['bpd', 'service']);
+
+/** In the head, with a diagram Lanescope can draw: its diagram is opened, else the report. */
+const drawnInHead = (o: ObjectDiff) => o.status !== 'removed' && DRAWN_KINDS.has(o.kind);
+
+/**
+ * Where an object's title leads: its diagram in the head, with its first
+ * added or changed node or flow selected; the report for a removed object or
+ * one without a diagram (a business object also shows its type in the Data
+ * tab).
+ */
+function objectLink(o: ObjectDiff): ChangeLink {
+  if (!drawnInHead(o)) return { open: 'report', objectId: o.id, ...(o.kind === 'businessObject' ? { dataType: o.name } : {}) };
+  const first = o.elements.find((e) => e.status !== 'removed' && e.element !== 'lane');
+  return { open: 'diagram', objectId: o.id, ...(first ? { nodeId: first.id } : {}) };
+}
+
+/** Where a line about an element (or a script or mapping it holds) of `o` leads: the element in the diagram, or in the report when it is gone. */
+function elementLink(o: ObjectDiff, elementId: string | undefined, removed: boolean): ChangeLink {
+  if (drawnInHead(o) && !removed) return { open: 'diagram', objectId: o.id, ...(elementId !== undefined ? { nodeId: elementId } : {}) };
+  return { open: 'report', objectId: o.id, ...(elementId !== undefined ? { nodeId: elementId } : {}) };
+}
+
 /**
  * An object's lines, as twx-diff's renderers write them without code (the
- * pull request comment's items, without its links and markdown escaping).
+ * pull request comment's items, without its links and markdown escaping),
+ * and its callers (the comment's "Called by:" line, one link each).
  */
-function objectLines(o: ObjectDiff, labels: Map<string, string>): string[] {
-  const out: string[] = [];
-  if (o.previousName !== undefined) out.push(`Renamed from "${o.previousName}"`);
+function objectLines(o: ObjectDiff, labels: Map<string, string>): { lines: OtherLine[]; callers: OtherLine[] } {
+  const out: OtherLine[] = [];
+  const text = (t: string) => out.push({ text: t });
+  if (o.previousName !== undefined) text(`Renamed from "${o.previousName}"`);
   const s = o.summary;
   if (s) {
-    if (s.inputs) out.push(`Inputs: ${s.inputs.join(', ')}`);
-    if (s.outputs) out.push(`Outputs: ${s.outputs.join(', ')}`);
-    if (s.activities !== undefined) out.push(`Activities: ${s.activities}${s.activityNames ? ` (${s.activityNames.join(', ')})` : ''}`);
-    if (s.lanes) out.push(`Lanes: ${s.lanes.join(', ')}`);
-    if (s.flows !== undefined) out.push(`Flows: ${s.flows}`);
-    if (s.scripts !== undefined) out.push(`Scripts: ${s.scripts} (${s.scriptLines ?? 0} lines); mappings: ${s.mappings ?? 0}`);
-    if (s.calls) out.push(`Calls: ${s.calls.join(', ')}`);
-    if (s.fields) out.push(`Fields: ${s.fields.join(', ')}`);
+    if (s.inputs) text(`Inputs: ${s.inputs.join(', ')}`);
+    if (s.outputs) text(`Outputs: ${s.outputs.join(', ')}`);
+    if (s.activities !== undefined) text(`Activities: ${s.activities}${s.activityNames ? ` (${s.activityNames.join(', ')})` : ''}`);
+    if (s.lanes) text(`Lanes: ${s.lanes.join(', ')}`);
+    if (s.flows !== undefined) text(`Flows: ${s.flows}`);
+    if (s.scripts !== undefined) text(`Scripts: ${s.scripts} (${s.scriptLines ?? 0} lines); mappings: ${s.mappings ?? 0}`);
+    if (s.calls) text(`Calls: ${s.calls.join(', ')}`);
+    if (s.fields) text(`Fields: ${s.fields.join(', ')}`);
   }
-  out.push(...o.changes.map(fieldText), ...o.items.map(itemText));
+  for (const c of o.changes) text(fieldText(c));
+  for (const i of o.items) text(itemText(i));
   const scripts = placeScripts(o);
   const mappings = placeMappings(o);
   for (const e of o.elements) {
+    const link = e.element === 'lane' ? undefined : elementLink(o, e.id, e.status === 'removed');
+    const line = (t: string) => out.push({ text: t, ...(link ? { link } : {}) });
     if (e.status === 'changed') {
-      out.push(`${elementTitle(e)}: ${elementLines(e).join('; ')}`);
+      line(`${elementTitle(e)}: ${elementLines(e).join('; ')}`);
       continue;
     }
     const calls = e.calls ? ` → calls ${e.calls.scope === 'app' ? (labels.get(e.calls.id) ?? e.calls.name) : `${e.calls.name} (${e.calls.scope})`}` : '';
-    out.push(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(scripts.byElement.get(e) ?? [])}${wholeMappingsNote(mappings.byElement.get(e) ?? [])}${calls}`);
+    line(`${e.status === 'added' ? 'Added' : 'Removed'} ${elementTitle(e)}${wholeScriptsNote(scripts.byElement.get(e) ?? [])}${wholeMappingsNote(mappings.byElement.get(e) ?? [])}${calls}`);
   }
   for (const sc of scripts.own) {
-    out.push(`${sc.status === 'changed' ? 'Script changed' : sc.status === 'added' ? 'Script added' : 'Script removed'} (${linesNote(sc.linesAdded, sc.linesRemoved)}): ${locationText(sc.location, sc.objectId, labels)}`);
+    out.push({
+      text: `${sc.status === 'changed' ? 'Script changed' : sc.status === 'added' ? 'Script added' : 'Script removed'} (${linesNote(sc.linesAdded, sc.linesRemoved)}): ${locationText(sc.location, sc.objectId, labels)}`,
+      link: elementLink(o, sc.holderId, sc.status === 'removed'),
+    });
   }
-  for (const m of mappings.own) out.push(`${mappingTitle(m)} at ${locationText(m.location, m.objectId, labels)}`);
+  for (const m of mappings.own) out.push({ text: `${mappingTitle(m)} at ${locationText(m.location, m.objectId, labels)}`, link: elementLink(o, m.holderId, m.status === 'removed') });
   const layout = layoutText(o);
-  if (layout !== undefined) out.push(layout);
-  if (o.callers.length > 0) out.push(`Called by: ${o.callers.map((c) => locationText(c.location, c.objectId, labels)).join('; ')}`);
-  return out;
+  if (layout !== undefined) text(layout);
+  // A caller of a removed object is in the base: its diagram is opened if the head still has it (the host falls back to the report).
+  const callers = o.callers.map((c) => ({
+    text: locationText(c.location, c.objectId, labels),
+    link: DRAWN_KINDS.has(c.objectKind) ? { open: 'diagram' as const, objectId: c.objectId, ...(c.elementId !== undefined ? { nodeId: c.elementId } : {}) } : { open: 'report' as const, objectId: c.objectId },
+  }));
+  return { lines: out, callers };
 }

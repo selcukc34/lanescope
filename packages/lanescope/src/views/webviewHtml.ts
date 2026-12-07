@@ -2,7 +2,7 @@
 // the CSP can be unit-tested.
 
 import { jsonForScript } from 'twx-diff-report';
-import { REPORT_DATA_ELEMENT_ID } from './protocol';
+import { REPORT_DATA_ELEMENT_ID, REPORT_LINK_ELEMENT_ID } from './protocol';
 
 export interface WebviewHtmlParams {
   /** webview.cspSource */
@@ -52,12 +52,14 @@ export function buildWebviewHtml(p: WebviewHtmlParams): string {
 export interface ReportHtmlParams extends WebviewHtmlParams {
   /** The data of the report (twx-diff-report's ReportData). */
   data: unknown;
+  /** The selection to open with (a deep link: object, node). */
+  link?: unknown;
 }
 
 /**
  * HTML of a diff report panel (webview/report.ts): the viewer's CSP (only
  * the bundled script by nonce, the bundled styles, no network), the report's
- * data as a JSON block, which is data and never runs: twx-diff-report's
+ * data and the selection to open with as JSON blocks, which are data and never run: twx-diff-report's
  * jsonForScript writes it so that nothing in it can end the block.
  */
 export function buildReportHtml(p: ReportHtmlParams): string {
@@ -72,6 +74,7 @@ export function buildReportHtml(p: ReportHtmlParams): string {
 </head>
 <body>
   <script type="application/json" id="${REPORT_DATA_ELEMENT_ID}">${jsonForScript(p.data)}</script>
+  <script type="application/json" id="${REPORT_LINK_ELEMENT_ID}">${jsonForScript(p.link ?? {})}</script>
   <script nonce="${escapeAttr(p.nonce)}" src="${escapeAttr(p.scriptUri)}"></script>
 </body>
 </html>`;

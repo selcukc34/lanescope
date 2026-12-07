@@ -73,6 +73,7 @@ const NO_CHANGES: ChangesActions = {
   reveal: () => undefined,
   clearComparison: () => undefined,
   openReport: () => undefined,
+  openChange: () => undefined,
   revealTrace: () => undefined,
   clearDescription: () => undefined,
   revealSearch: () => undefined,

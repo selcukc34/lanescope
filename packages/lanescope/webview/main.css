@@ -743,7 +743,8 @@ table.grid td {
   word-break: break-word;
 }
 
-.change-line .link {
+.change-line .link,
+.change-details .link {
   text-align: left;
   word-break: break-word;
 }

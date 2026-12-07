@@ -21,7 +21,7 @@ import { diffApps, generatedLabels, type AppDiff } from 'twx-diff';
 import type { Process, ProcessPackage } from 'lanescope-core/model';
 import { twxFileOf } from 'lanescope-core/twx';
 import { diffProcess, matchProcess } from './diff';
-import { baseProcess, otherObjects, processObject, twxProcessView, type OtherObjects, type ProcessEntries } from './twxDiffView';
+import { baseProcess, drawnObject, otherObjects, processObject, twxProcessView, type OtherObjects, type ProcessEntries } from './twxDiffView';
 
 export type CompareEngine = 'twx-diff' | 'lanescope';
 
@@ -99,6 +99,30 @@ export function comparedProcess(
     enclosing: d.enclosing,
     ...(versions.fallback !== undefined ? { fallback: versions.fallback } : {}),
   };
+}
+
+/**
+ * twx-diff: the comparison of a process or service of `current` drawn as a
+ * diagram of its own (a called service, a linked process, a service shown on
+ * its own), as comparedProcess gives that of the chosen process; its
+ * elements are marked, and the other objects are the app's others (the
+ * chosen process among them). Undefined for Lanescope's comparison, a
+ * toolkit's diagram, or one twx-diff did not compare.
+ */
+export async function comparedLevel(
+  versions: VersionComparison,
+  base: ProcessPackage,
+  drawn: Process,
+  options: { showScripts: boolean },
+): Promise<ProcessComparison | undefined> {
+  if (versions.engine !== 'twx-diff' || drawn.toolkit !== undefined) return undefined;
+  const object = drawnObject(versions.app, drawn);
+  if (!object) return undefined;
+  const baseId = object.baseId ?? object.id;
+  const before =
+    object.status === 'added' ? undefined : object.kind === 'bpd' ? baseProcess(object, base.processes) : (await base.calleeDiagrams?.read(baseId))?.process;
+  const view = twxProcessView(object, before, drawn, generatedLabels(versions.app.objects), options);
+  return { engine: 'twx-diff', ...view, other: otherObjects(versions.app, object.id) };
 }
 
 /**
