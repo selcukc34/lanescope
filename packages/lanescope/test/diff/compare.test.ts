@@ -143,6 +143,18 @@ describe('twx-diff → the Changes tab and the diagram (synthetic pair)', () => 
     expect(comparedProcess(versions, base, head, added, { showScripts: false })).toBeUndefined();
   });
 
+  it('the same export with other ids (an import): twx-diff pairs everything by name, nothing differs', async () => {
+    const a = await packageOf(await syntheticTwxBytes(), 'a.twx');
+    const b = await packageOf(await syntheticTwxBytes({ otherIds: true }), 'b.twx');
+    expect(b.processes[0].originalId).not.toBe(a.processes[0].originalId);
+    const v = await compareVersions(a, b, { base: 'a.twx', current: 'b.twx' });
+    expect(v.engine === 'twx-diff' && v.app.matching.elements.byName).toBeGreaterThan(0);
+    for (const p of b.processes) {
+      expect(versionsDiffer(v, a, b, p), p.name).toBe(false);
+      expect(comparedProcess(v, a, b, p, { showScripts: false })!.counts, p.name).toEqual({ added: 0, removed: 0, changed: 0 });
+    }
+  });
+
   it('a version and itself: nothing differs', async () => {
     const same = await compareVersions(head, head, { base: NAMES.current, current: NAMES.current });
     expect(versionsDiffer(same, head, head, head.processes[0])).toBe(false);

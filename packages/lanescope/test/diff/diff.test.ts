@@ -1,6 +1,8 @@
-// The comparison engine (src/diff): Bob's order-delivery process against
-// its v2 (../bobV2), the three node matching passes, what is not compared,
-// and that scripts and mapped values never reach the result.
+// Lanescope's own comparison engine (src/diff/diff.ts, for Bob output and
+// Bob/TWX pairs; two TWX exports go to twx-diff, see ./compare.test): Bob's
+// order-delivery process against its v2 (../bobV2), the three node matching
+// passes, what is not compared, and that scripts and mapped values never
+// reach the result.
 
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -9,7 +11,6 @@ import { readProcessPackage } from '../../src/bpmn/bpmnReader';
 import { diffProcess, matchProcess, type DiffEntry, type ProcessDiff } from '../../src/diff/diff';
 import type { Flow, FlowNode, Lane, Process, ProcessPackage } from 'lanescope-core/model';
 import { AUTO_APPROVE_CONDITION_V2, NOTIFY_FLOW_ID, NOTIFY_TASK_ID, V1_ZIP, V2_ZIP, orderDeliveryV2 } from '../bobV2';
-import { syntheticTwxPackage } from '../syntheticPackage';
 
 let v1: ProcessPackage;
 let v2: ProcessPackage;
@@ -230,22 +231,6 @@ describe('matchProcess', () => {
     expect(matchProcess(renamed, p, v1)).toBe(renamed.processes[0]);
     const two: ProcessPackage = { ...renamed, processes: [renamed.processes[0], { ...renamed.processes[0], id: 'third' }] };
     expect(matchProcess(two, p, v1)).toBeUndefined();
-  });
-});
-
-describe('synthetic TWX: the same process with other ids', () => {
-  it('pairs everything by name and finds no change', async () => {
-    const a = await syntheticTwxPackage();
-    const b = await syntheticTwxPackage({ otherIds: true });
-    const base = a.processes[0];
-    const current = b.processes[0];
-    expect(current.id).not.toBe(base.id);
-    expect(current.nodes.map((n) => n.id).filter((id) => base.nodes.some((n) => n.id === id))).toEqual([]);
-    const matched = matchProcess(a, current, b);
-    expect(matched).toBe(base);
-    const d = diffProcess(matched!, current, a.dataTypes, b.dataTypes);
-    expect(d.counts).toEqual({ added: 0, removed: 0, changed: 0 });
-    expect(d.nodeMatches).toEqual({ byId: 0, byName: base.nodes.length, byNeighbors: 0 });
   });
 });
 
