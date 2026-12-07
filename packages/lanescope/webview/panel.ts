@@ -139,6 +139,9 @@ interface NodeContext {
 
 const STATUS_LABELS = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const;
 
+/** The tooltip of a link of Other objects that opens the diff report. */
+const REPORT_LINK_TITLE = 'Opens in the diff report';
+
 /** Scripts longer than this are folded to their first lines. */
 const SCRIPT_FOLD_LINES = 20;
 
@@ -769,15 +772,15 @@ export class SidePanel {
   private otherObjects(other: NonNullable<DiffView['other']>): HTMLElement {
     const rows = other.rows.map((r) => {
       const lines = [
-        ...r.lines.map((l) => h('li', {}, l.link ? this.changeLink(l.text, l.link) : l.text)),
+        ...r.lines.map((l) => h('li', {}, ...(l.link ? this.changeLink(l.text, l.link) : [l.text]))),
         ...(r.callers.length > 0
-          ? [h('li', { class: 'callers' }, 'Called by: ', ...r.callers.flatMap((c, i) => [i > 0 ? '; ' : null, c.link ? this.changeLink(c.text, c.link) : c.text]))]
+          ? [h('li', { class: 'callers' }, 'Called by: ', ...r.callers.flatMap((c, i) => [i > 0 ? '; ' : null, ...(c.link ? this.changeLink(c.text, c.link) : [c.text])]))]
           : []),
       ];
       return h(
         'li',
         { class: `change ${r.status === 'renamed' ? 'changed' : r.status}` },
-        h('div', { class: 'change-line' }, h('span', { class: `badge kind diff-${r.status === 'renamed' ? 'changed' : r.status}` }, r.kind), this.changeLink(r.label, r.link)),
+        h('div', { class: 'change-line' }, h('span', { class: `badge kind diff-${r.status === 'renamed' ? 'changed' : r.status}` }, r.kind), ...this.changeLink(r.label, r.link)),
         lines.length > 0 ? h('ul', { class: 'change-details' }, ...lines) : null,
       );
     });
@@ -803,13 +806,22 @@ export class SidePanel {
     return h('div', { class: 'compared-with' }, text, reportButton, clearButton);
   }
 
-  /** A row or line of Other objects: a button (mouse, Enter, Space) to the object's diagram or to the report. */
-  private changeLink(text: string, link: ChangeLink): HTMLButtonElement {
-    const title = link.open === 'diagram' ? 'Open its diagram and select it' : 'Open it in the diff report';
-    const button = h('button', { class: 'link', type: 'button', title }, text);
+  /**
+   * A row or line of Other objects: a button (mouse, Enter, Space) to the
+   * object's diagram, or to the diff report. One to the report is followed by
+   * a small "↗ report" (text; its button says so to a screen reader).
+   */
+  private changeLink(text: string, link: ChangeLink): HTMLElement[] {
+    if (link.open === 'diagram') {
+      const button = h('button', { class: 'link', type: 'button', title: 'Open its diagram and select it' }, text);
+      button.addEventListener('click', () => this.changes.openChange(link));
+      return [button];
+    }
+    const button = h('button', { class: 'link', type: 'button', title: REPORT_LINK_TITLE, 'aria-label': `${text}, opens in the diff report` }, text);
     button.addEventListener('click', () => this.changes.openChange(link));
-    return button;
+    return [button, h('span', { class: 'report-mark', title: REPORT_LINK_TITLE, 'aria-hidden': 'true' }, '↗ report')];
   }
+
 
   /** One entry: its label (a button that selects the element, when it is drawn) and its change lines. */
   private changeRow(r: ChangeRow, badge: boolean): HTMLElement {

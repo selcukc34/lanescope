@@ -538,7 +538,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       rows: [...document.querySelectorAll('.other-objects .change-line')].map((r) => r.textContent),
     })`);
     expect(other.open).toBe(true);
-    expect(other.rows.slice(0, 3)).toEqual(['Client-side human serviceUnnamed client-side human service 00000000', 'Service flowNotify Customer', 'Service flowPrice Order']);
+    // The removed service leads to the report: its row says so ("↗ report").
+    expect(other.rows.slice(0, 3)).toEqual(['Client-side human serviceUnnamed client-side human service 00000000', 'Service flowNotify Customer↗ report', 'Service flowPrice Order']);
     expect(other.rows).toHaveLength(9);
     expect(await page.eval<string[]>('window.__errors')).toEqual([]);
   });
@@ -1158,6 +1159,21 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
       // A line of a removed element: the report at that element.
       const other = await page.eval<string[]>(`[...document.querySelectorAll('.other-objects .change-details button.link')].map((b) => b.textContent)`);
       expect(other).not.toContain('Activities: 2 (Send, Lost)');
+    });
+
+    it('marks every link to the report with "↗ report" (text, a tooltip, and its button\'s label says so); links to a diagram have none', async () => {
+      await openCompared();
+      const links = await page.eval<Record<string, { mark: string | null; title: string; label: string | null }>>(`Object.fromEntries([...document.querySelectorAll('.other-objects button.link')].map((b) => {
+        const next = b.nextElementSibling;
+        return [b.textContent, { mark: next && next.classList.contains('report-mark') ? next.textContent : null, title: b.title, label: b.getAttribute('aria-label') }];
+      }))`);
+      const report = (text: string) => ({ mark: '↗ report', title: 'Opens in the diff report', label: `${text}, opens in the diff report` });
+      const diagram = { mark: null, title: 'Open its diagram and select it', label: null };
+      // Removed object, objects without a diagram, a toolkit, a caller without a diagram (a UCA).
+      for (const text of ['Notify Customer', 'Parcel', 'Shipping Settings', 'Environment Variables', 'Synthetic Kit (SYNKIT): 1.0 → 1.1', 'Nightly Check']) expect(links[text], text).toEqual(report(text));
+      // Diagrams: a changed and an added service, an element line, a caller in a process and in a service.
+      for (const text of ['Price Order', 'Score Order', 'Script task "Compute Total": Script: changed (+2 −1 lines)', 'Synthetic Order › Review Order', 'Route Shipment › Call Price']) expect(links[text], text).toEqual(diagram);
+      expect(await page.eval<string>(`document.querySelector('.report-mark').getAttribute('aria-hidden')`)).toBe('true');
     });
 
     it('works from the keyboard: Enter on a focused title', async () => {
