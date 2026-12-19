@@ -3,10 +3,13 @@
 # updated on each push) and attaches an interactive HTML report per app as a
 # workflow artifact. See README.md.
 #
-# A composite action: the bundle (dist/lanescope-action.cjs, built by
-# `npm run build`) runs twice, around actions/upload-artifact, because only
-# that action can upload an artifact as a single file (archive: false), and
-# its URL is what the comment links to.
+# Source: packages/lanescope-action in https://github.com/selcukc34/lanescope,
+# where dist/lanescope-action.cjs is built (npm run build); the release
+# repository holds this file and the built bundle only.
+#
+# A composite action: the bundle runs twice, around actions/upload-artifact,
+# because only that action can upload an artifact as a single file
+# (archive: false), and its URL is what the comment links to.
 #   prepare  compare, write the reports and the JSON result (work folder)
 #   upload   one artifact per report (archive: false takes one file each)
 #   finish   the comment and the job summary with the reports' URLs, the outputs
@@ -22,33 +25,33 @@ branding:
 
 inputs:
   github-token:
-    description: Token for the REST API (the pull request's files and comment) and for git fetch. Needs contents read and pull-requests write.
+    description: Token for the REST API (the pull request's files and its comment) and for git fetch. Needs contents read and pull-requests write.
     default: ${{ github.token }}
   paths:
-    description: Glob patterns of the exports, one per line or comma-separated ("**" any folders, "*" any characters but "/").
+    description: 'Glob patterns of the exports, one per line or comma-separated: `**/` any folders (none too), `*` any characters but `/`, `?` one character. Case-sensitive.'
     default: '**/*.twx'
   baseline-branch:
     description: Compare with the tip of this branch instead of the pull request's target branch.
     default: ''
   baseline-tag:
-    description: Compare with the newest tag matching this pattern (for example prod-*), newest in version order of the names. Not with baseline-branch.
+    description: Compare with the newest tag matching this pattern (for example `prod-*`), newest in version order of the tag names. Not together with `baseline-branch`.
     default: ''
   include-toolkits:
     description: Also compare the objects inside toolkits whose snapshot changed.
     default: 'false'
   report:
-    description: Attach the interactive HTML report (one workflow artifact per app).
+    description: Attach the interactive HTML report (one workflow artifact per app, unzipped).
     default: 'true'
   comment:
     description: Write (and update) the pull request comment. The job summary is written either way.
     default: 'true'
   fail-on-error:
-    description: Fail the job when an export cannot be read or compared. When false, the error is a warning and in the comment.
+    description: Fail the job when an export cannot be read or compared. When `false`, the error is a warning and in the comment.
     default: 'true'
 
 outputs:
   has-changes:
-    description: '"true" when a compared app differs.'
+    description: '`true` when a compared app differs.'
     value: ${{ steps.finish.outputs.has-changes }}
   report-path:
     description: The report file (one app) or the folder of the reports (several apps); empty without reports.
@@ -60,7 +63,7 @@ outputs:
     description: The URL of the pull request comment; empty when none was written.
     value: ${{ steps.finish.outputs.comment-url }}
   result-json:
-    description: The path of twx-diff's JSON result; empty when nothing was compared.
+    description: The path of twx-diff's JSON result (`schemaVersion` 1); empty when nothing was compared.
     value: ${{ steps.finish.outputs.result-json }}
 
 runs:
@@ -95,7 +98,7 @@ runs:
         INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
       run: node "$GITHUB_ACTION_PATH/dist/lanescope-action.cjs" prepare
 
-    # One step per report slot (src/core/types.ts REPORT_SLOTS): archive: false
+    # One step per report slot (REPORT_SLOTS in the source's src/core/types.ts): archive: false
     # uploads a single file, named after it, viewable in the browser.
     - name: Upload report 1
       id: upload-1
