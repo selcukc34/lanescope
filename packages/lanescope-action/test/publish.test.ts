@@ -21,8 +21,9 @@ const PACKAGE = path.join(__dirname, '..');
 const ASSEMBLE = path.join(PACKAGE, 'scripts', 'assemble-publish.mjs');
 const VERSION = JSON.parse(readFileSync(path.join(PACKAGE, 'package.json'), 'utf8')).version as string;
 
-/** The files of every release tree today (docs/images/ adds screenshots once they exist). */
-const EXPECTED_FILES = ['CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.txt', 'action.yml', 'dist/lanescope-action.cjs'];
+/** The files of the release tree: TREE_FILES and the screenshots in publish/docs/images/. */
+const IMAGES = ['docs/images/pr-comment.png', 'docs/images/report.png'];
+const EXPECTED_FILES = ['CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.txt', 'action.yml', 'dist/lanescope-action.cjs', ...IMAGES];
 
 interface TreeFile {
   path: string;
@@ -64,7 +65,8 @@ describe('the release tree', () => {
   it('holds exactly the allowed files: one action.yml, no source map, workflow, source or test', () => {
     const { files } = assembleInto('tree-list', path.join(tmp, 'dist1'));
     expect(files.map((f) => f.path).sort()).toEqual([...EXPECTED_FILES].sort());
-    expect(TREE_FILES.map(([to]: [string, string]) => to).sort()).toEqual([...EXPECTED_FILES].sort());
+    expect([...TREE_FILES.map(([to]: [string, string]) => to), ...IMAGES].sort()).toEqual([...EXPECTED_FILES].sort());
+    expect(files.some((f) => f.path.endsWith('.gitkeep'))).toBe(false);
     expect(files.filter((f) => /action\.ya?ml$/.test(f.path))).toHaveLength(1);
     expect(files.some((f) => /\.map$|^\.github\/|^src\/|^test\/|node_modules/.test(f.path))).toBe(false);
     const bundle = readFileSync(path.join(tmp, 'tree-list', 'dist', 'lanescope-action.cjs'), 'utf8');
@@ -129,22 +131,52 @@ describe('the release tree', () => {
     expect(readFileSync(path.join(foreign, 'notes.txt'), 'utf8')).toBe('mine');
   });
 
-  it('refuses a README that shows a missing screenshot, and takes the ones in publish/docs/images', () => {
+  it('refuses a README that shows a missing screenshot or one at another tag, and leaves .gitkeep out', () => {
     const pkg = path.join(tmp, 'pkg-images');
     for (const f of ['package.json', 'CHANGELOG.md', 'action.yml', 'LICENSE', 'publish']) cpSync(path.join(PACKAGE, f), path.join(pkg, f), { recursive: true });
+    writeFileSync(path.join(pkg, 'publish', 'docs', 'images', '.gitkeep'), '');
     const readme = path.join(pkg, 'publish', 'README.md');
-    writeFileSync(readme, `${readFileSync(readme, 'utf8')}\n![The comment](docs/images/pr-comment.png)\n`);
+    const original = readFileSync(readme, 'utf8');
     const script = `import { assemble } from ${JSON.stringify(ASSEMBLE)};
       try { const r = assemble({ version: ${JSON.stringify(VERSION)}, packageDir: ${JSON.stringify(pkg)}, dist: ${JSON.stringify(path.join(tmp, 'dist1'))}, out: ${JSON.stringify(path.join(tmp, 'tree-images'))} });
         console.log(JSON.stringify(r.files.map((f) => f.path))); } catch (e) { console.error(e.message); process.exitCode = 1; }`;
-    const missing = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
-    expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain('shows docs/images/pr-comment.png, which is not in publish/docs/images/');
+    const assembleCopy = () => spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
 
-    writeFileSync(path.join(pkg, 'publish', 'docs', 'images', 'pr-comment.png'), 'png');
-    const ok = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+    writeFileSync(readme, `${original}\n![A missing one](docs/images/missing.png)\n`);
+    const missing = assembleCopy();
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('shows docs/images/missing.png, which is not in publish/docs/images/');
+
+    writeFileSync(readme, `${original}\n![Old](https://raw.githubusercontent.com/selcukc34/lanescope-action/v0.9.0/docs/images/report.png)\n`);
+    const otherTag = assembleCopy();
+    expect(otherTag.status).toBe(1);
+    expect(otherTag.stderr).toContain(`at v0.9.0; this release is v${VERSION}`);
+
+    writeFileSync(readme, `${original}\n![New](docs/images/new-one.png)\n`);
+    writeFileSync(path.join(pkg, 'publish', 'docs', 'images', 'new-one.png'), 'png');
+    const ok = assembleCopy();
     expect(ok.status, ok.stderr).toBe(0);
-    expect(JSON.parse(ok.stdout)).toContain('docs/images/pr-comment.png');
+    expect(JSON.parse(ok.stdout)).toEqual(expect.arrayContaining([...IMAGES, 'docs/images/new-one.png']));
+    expect(JSON.parse(ok.stdout)).not.toContain('docs/images/.gitkeep');
+  });
+
+  it('shows the screenshots at this version, from the release repository', () => {
+    const readme = readFileSync(path.join(PACKAGE, 'publish', 'README.md'), 'utf8');
+    for (const image of IMAGES) expect(readme).toContain(`](https://raw.githubusercontent.com/selcukc34/lanescope-action/v${VERSION}/${image})`);
+  });
+
+  it('keeps the screenshots small and without metadata (only image chunks)', () => {
+    for (const image of IMAGES) {
+      const bytes = readFileSync(path.join(PACKAGE, 'publish', image));
+      expect(bytes.length).toBeLessThan(400 * 1024);
+      const chunks: string[] = [];
+      for (let i = 8; i < bytes.length; ) {
+        const n = bytes.readUInt32BE(i);
+        chunks.push(bytes.toString('latin1', i + 4, i + 8));
+        i += 12 + n;
+      }
+      expect([...new Set(chunks)].sort(), image).toEqual(['IDAT', 'IEND', 'IHDR', 'sRGB']);
+    }
   });
 
   it('writes the release note: the CHANGELOG section, the source commit and the bundle sha256', () => {

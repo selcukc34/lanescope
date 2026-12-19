@@ -19,7 +19,8 @@
 // Checks, each an error: the version (X.Y.Z, package.json, a non-empty
 // CHANGELOG section; --release: a dated heading), the README's inputs and
 // outputs tables against action.yml (npm run docs -w lanescope-action updates
-// them), the README's images, action.yml's Marketplace metadata (name,
+// them), the README's images (in the tree; an absolute raw.githubusercontent.com
+// URL at this version's tag), action.yml's Marketplace metadata (name,
 // description length, branding), no source map in the bundle.
 //
 // --out (default <repo>/local/output/lanescope-action/publish) is emptied
@@ -35,6 +36,7 @@ import {
   IMAGE_DIR,
   IMAGE_FILE,
   PACKAGE_DIR,
+  PUBLISH_REPOSITORY,
   releaseNotes,
   ReleaseError,
   REPO_ROOT,
@@ -102,8 +104,19 @@ export function assemble({ version, release = false, out = DEFAULT_OUT, dist = p
     throw new ReleaseError("publish/README.md's inputs or outputs table differs from action.yml: run npm run docs -w lanescope-action.");
   }
   const tree = new Set(sources.map(([to]) => to));
-  for (const m of readme.matchAll(/\]\((docs\/images\/[^)\s]+)\)|src="(docs\/images\/[^"]+)"/g)) {
-    const ref = m[1] ?? m[2];
+  // Screenshots: relative (docs/images/...) or, as the Marketplace page needs (it is not
+  // documented to resolve relative images), absolute at this version's tag of the release
+  // repository. Either way the file must be in the tree, and the tag must be this version's.
+  const rawPrefix = `https://raw.githubusercontent.com/${PUBLISH_REPOSITORY}/`;
+  for (const m of readme.matchAll(/\]\(([^)\s]+)\)|src="([^"]+)"/g)) {
+    const url = m[1] ?? m[2];
+    let ref;
+    if (url.startsWith(`${IMAGE_DIR}/`)) ref = url;
+    else if (url.startsWith(rawPrefix)) {
+      const [tag, ...rest] = url.slice(rawPrefix.length).split('/');
+      if (tag !== v.tag) throw new ReleaseError(`publish/README.md shows ${url} at ${tag}; this release is ${v.tag}.`);
+      ref = rest.join('/');
+    } else continue;
     if (!tree.has(ref)) throw new ReleaseError(`publish/README.md shows ${ref}, which is not in publish/${IMAGE_DIR}/.`);
   }
   if (/sourceMappingURL/.test(readFileSync(sources.find(([to]) => to === 'dist/lanescope-action.cjs')[1], 'utf8'))) {
