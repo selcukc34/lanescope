@@ -4,8 +4,9 @@ A GitHub Action for repositories that keep IBM Business Automation Workflow `.tw
 
 > This repository is a release mirror of [`packages/lanescope-action`](https://github.com/selcukc34/lanescope/tree/main/packages/lanescope-action) in [selcukc34/lanescope](https://github.com/selcukc34/lanescope); issues and pull requests go there.
 
-<!-- screenshot: docs/images/pr-comment.png (the pull request comment) goes here once added -->
-<!-- screenshot: docs/images/report.png (the HTML report, a diagram with changes marked) goes here once added -->
+![The pull request comment: the report link, a table of added, removed and changed objects per kind, the toolkits, and one collapsible section per changed object](https://raw.githubusercontent.com/selcukc34/lanescope-action/v1.0.0/docs/images/pr-comment.png)
+
+![The HTML report: the summary of an app's changes, the list of changed objects, and a process diagram with the changed activity marked](https://raw.githubusercontent.com/selcukc34/lanescope-action/v1.0.0/docs/images/report.png)
 
 ## Usage
 

@@ -52,7 +52,7 @@ The logic is in `scripts/mirror.mjs` and is tested against bare repositories (`t
 
 No GitHub Release is created in the private repository: once immutable releases are on, a release is locked, and the documentation does not describe ticking the Marketplace checkbox on a release made earlier. The release is created on the publication day, from the tag pushed now.
 
-1. Screenshots in `publish/docs/images/` and shown by `publish/README.md`; `CHANGELOG.md` heading `## 1.0.0 - YYYY-MM-DD`; merged to `main`. (The tree of `v1.0.0` is fixed once pushed.)
+1. Screenshots in `publish/docs/images/` and shown by `publish/README.md` (absolute URLs at `v1.0.0`: the Marketplace page is not documented to resolve relative images; they show once the repository is public); `CHANGELOG.md` heading `## 1.0.0 - YYYY-MM-DD`; merged to `main`. (The tree of `v1.0.0` is fixed once pushed.)
 2. Run the workflow on `main`: `version` 1.0.0, mode `dry-run`. Read the job summary (release note draft) and, if wanted, the tree artifact.
 3. Run it with mode `release`; approve the `action-publish` deployment. The release repository gets its first commit "lanescope-action 1.0.0 from selcukc34/lanescope@&lt;sha&gt;" and the tag `v1.0.0`; this repository gets `lanescope-action-v1.0.0`. **Keep the release note** of this run (job summary, or `release-notes.md` in the tree artifact, kept 90 days): it is pasted on the publication day.
 4. Run it with mode `promote`, version 1.0.0; approve. `v1` points to `v1.0.0`. (The repository is private, so the workflow does not check for a release.)
@@ -72,7 +72,7 @@ No GitHub Release is created in the private repository: once immutable releases 
 
 ## Later versions (public repository)
 
-1. In a pull request: `package.json` version `X.Y.Z`, `CHANGELOG.md` heading `## X.Y.Z - YYYY-MM-DD`; merge it.
+1. In a pull request: `package.json` version `X.Y.Z`, `CHANGELOG.md` heading `## X.Y.Z - YYYY-MM-DD`, and the screenshot URLs in `publish/README.md` at `vX.Y.Z` (`raw.githubusercontent.com/selcukc34/lanescope-action/vX.Y.Z/docs/images/...`; assemble refuses another tag); merge it.
 2. Run the workflow on `main` with mode `dry-run`, then `release` (approve).
 3. In the release repository: Releases > Draft a new release > tag `vX.Y.Z`, title `vX.Y.Z`, paste the release note from the build job's summary, tick **Publish this Action to the GitHub Marketplace** (each listed release needs it), **Publish release** (2FA).
 4. Run the workflow with mode `promote`, version X.Y.Z (approve): `v1` moves to `vX.Y.Z`. Run it after step 3: on a public repository, promote warns when the version has no release yet.
