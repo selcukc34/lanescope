@@ -13,10 +13,13 @@ import * as esbuild from 'esbuild';
 
 const PACKAGE = path.dirname(fileURLToPath(import.meta.url));
 
-/** Builds the report page into `outdir` (report-ui.js, report-ui.css); returns their texts. */
+/**
+ * Builds the report page into `outdir` (report-ui.js, report-ui.css); returns their texts and
+ * esbuild's metafile (its input paths relative to this package), which lists the bundled packages.
+ */
 export async function buildUi({ outdir = path.join(PACKAGE, 'dist', 'ui') } = {}) {
   mkdirSync(outdir, { recursive: true });
-  await esbuild.build({
+  const result = await esbuild.build({
     absWorkingDir: PACKAGE,
     entryPoints: { 'report-ui': 'src/ui/standalone.ts' },
     outdir,
@@ -29,11 +32,13 @@ export async function buildUi({ outdir = path.join(PACKAGE, 'dist', 'ui') } = {}
     // Licence comments of bpmn-js and its libraries stay, at the end of the file.
     legalComments: 'eof',
     charset: 'utf8',
+    metafile: true,
     logLevel: 'warning',
   });
   return {
     script: readFileSync(path.join(outdir, 'report-ui.js'), 'utf8'),
     style: readFileSync(path.join(outdir, 'report-ui.css'), 'utf8'),
+    metafile: { workingDir: PACKAGE, inputs: Object.keys(result.metafile.inputs) },
   };
 }
 
@@ -49,7 +54,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     format: 'cjs',
     target: 'node18',
     banner: { js: '#!/usr/bin/env node' },
-    define: { __TWX_DIFF_REPORT_UI__: JSON.stringify(ui) },
+    define: { __TWX_DIFF_REPORT_UI__: JSON.stringify({ script: ui.script, style: ui.style }) },
     sourcesContent: false,
     logLevel: 'warning',
   });

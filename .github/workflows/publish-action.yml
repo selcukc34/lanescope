@@ -1,0 +1,320 @@
+name: Publish lanescope-action
+
+# Publishes packages/lanescope-action to its release repository
+# (selcukc34/lanescope-action), from which users run `uses: ...@v1` and which
+# is listed on GitHub Marketplace. Run by hand: Actions > Publish
+# lanescope-action > Run workflow, with the version (package.json) and a mode.
+# See packages/lanescope-action/docs/RELEASING.md.
+#
+#   dry-run  (default) version checks, the CI checks (ci.yml), build,
+#            assemble the release tree, privacy check and gitleaks on it, the
+#            tree as a workflow artifact and the release note in the job
+#            summary. No secret, no environment, nothing pushed.
+#   release  the same, then (environment action-publish, manual approval)
+#            push the tree to the release repository's main with the tag
+#            vX.Y.Z (never forced; an existing tag is an error), then tag the
+#            source commit here lanescope-action-vX.Y.Z. The GitHub Release
+#            and the Marketplace checkbox stay manual (2FA).
+#   promote  (environment action-publish) move the major tag (v1) of the
+#            release repository to vX.Y.Z. The one forced push, of that tag
+#            only.
+#
+# The deploy key (ACTION_PUBLISH_DEPLOY_KEY, write access to the release
+# repository only) is a secret of the action-publish environment: only the
+# publish and promote jobs can read it, after the approval. The bytes pushed
+# are the artifact the build job made and checked in the same run.
+# Tags lanescope-action-v* do not start release.yml (it runs on v* tags).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (X.Y.Z, the version in packages/lanescope-action/package.json)
+        required: true
+        type: string
+      mode:
+        description: dry-run (nothing pushed), release (push vX.Y.Z), promote (move the major tag)
+        required: true
+        type: choice
+        default: dry-run
+        options: [dry-run, release, promote]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-action
+  cancel-in-progress: false
+
+env:
+  PUBLISH_REPOSITORY: selcukc34/lanescope-action
+  VERSION: ${{ inputs.version }}
+  MODE: ${{ inputs.mode }}
+
+jobs:
+  check:
+    name: Check version and branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # release and promote write to the release repository: from main only.
+      - name: Check branch
+        if: inputs.mode != 'dry-run'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Mode $MODE runs from main only (this run is on $GITHUB_REF)."
+            exit 1
+          fi
+
+      # package.json version, a non-empty CHANGELOG section; release: a dated heading.
+      - name: Check version
+        run: |
+          flag=""
+          if [ "$MODE" = "release" ]; then flag="--release"; fi
+          node --input-type=module -e '
+            import { checkVersion } from "./packages/lanescope-action/scripts/release-lib.mjs";
+            const v = checkVersion({ version: process.env.VERSION, release: process.argv[1] === "--release" });
+            console.log(`lanescope-action ${v.version}: tag ${v.tag}, major ${v.major}, source tag ${v.sourceTag}${v.unreleased ? " (CHANGELOG: unreleased)" : ""}`);
+          ' -- "$flag"
+
+  ci:
+    name: CI
+    needs: check
+    if: inputs.mode != 'promote'
+    # The secret scan job in ci.yml reads the pull request commits; a called
+    # workflow gets no more permissions than this job gives it.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build, assemble and check the release tree
+    needs: [check, ci]
+    if: inputs.mode != 'promote'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      bundle-sha256: ${{ steps.assemble.outputs.bundle-sha256 }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and assemble
+        id: assemble
+        run: |
+          flag=""
+          if [ "$MODE" = "release" ]; then flag="--release"; fi
+          npm run assemble -w lanescope-action -- --version "$VERSION" $flag \
+            --out "$RUNNER_TEMP/tree" --manifest "$RUNNER_TEMP/manifest.json" \
+            --notes "$RUNNER_TEMP/release-notes.md" --source-sha "$GITHUB_SHA"
+          sha=$(sha256sum "$RUNNER_TEMP/tree/dist/lanescope-action.cjs" | cut -d' ' -f1)
+          echo "bundle-sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      # The CI form of the privacy check (the maintainer runs it locally with
+      # the deny list of real app names, which is not in this repository).
+      - name: Privacy check of the tree
+        run: node packages/lanescope-action/scripts/audit-tree.mjs "$RUNNER_TEMP/tree"
+
+      - name: Gitleaks on the tree
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks dir "$RUNNER_TEMP/tree" --no-banner --redact --exit-code 1
+
+      - name: Release note
+        run: |
+          {
+            echo "## lanescope-action $VERSION ($MODE)"
+            echo
+            echo "Release note draft: paste it into the release of v$VERSION in $PUBLISH_REPOSITORY and tick **Publish this Action to the GitHub Marketplace** (public repository only)."
+            echo
+            echo '````markdown'
+            cat "$RUNNER_TEMP/release-notes.md"
+            echo '````'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the tree
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lanescope-action-${{ inputs.version }}-tree
+          path: |
+            ${{ runner.temp }}/tree
+            ${{ runner.temp }}/manifest.json
+            ${{ runner.temp }}/release-notes.md
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Push vX.Y.Z to the release repository
+    needs: [check, build]
+    if: inputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Manual approval; holds ACTION_PUBLISH_DEPLOY_KEY.
+    environment: action-publish
+    steps:
+      - name: Check out (scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            packages/lanescope-action/scripts
+          sparse-checkout-cone-mode: true
+
+      # scripts/mirror.mjs needs Node.js and git only (no npm install).
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Download the tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lanescope-action-${{ inputs.version }}-tree
+          path: ${{ runner.temp }}/artifact
+
+      # The bundle pushed is the one built and checked above.
+      - name: Check the bundle
+        env:
+          EXPECTED: ${{ needs.build.outputs.bundle-sha256 }}
+        run: |
+          echo "$EXPECTED  $RUNNER_TEMP/artifact/tree/dist/lanescope-action.cjs" | sha256sum -c -
+
+      - name: Set up the deploy key
+        env:
+          DEPLOY_KEY: ${{ secrets.ACTION_PUBLISH_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then echo "::error::The action-publish environment has no ACTION_PUBLISH_DEPLOY_KEY."; exit 1; fi
+          dir="$RUNNER_TEMP/ssh"
+          install -d -m 700 "$dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          chmod 600 "$dir/key"
+          # GitHub's published host key (https://api.github.com/meta, ssh_keys).
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$dir/known_hosts"
+          echo "GIT_SSH_COMMAND=ssh -i $dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$dir/known_hosts -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519" >> "$GITHUB_ENV"
+
+      - name: Push the release
+        run: |
+          node packages/lanescope-action/scripts/mirror.mjs release \
+            --remote "git@github.com:$PUBLISH_REPOSITORY.git" \
+            --tree "$RUNNER_TEMP/artifact/tree" --version "$VERSION" --source-sha "$GITHUB_SHA"
+          {
+            echo "## Pushed v$VERSION to $PUBLISH_REPOSITORY"
+            echo
+            echo "Next: create the release of tag v$VERSION in $PUBLISH_REPOSITORY with the note from the build job's summary (public repository: tick **Publish this Action to the GitHub Marketplace**), then run this workflow with mode promote."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the deploy key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"
+
+  tag-source:
+    name: Tag the source commit lanescope-action-vX.Y.Z
+    needs: publish
+    if: inputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # A tag made with GITHUB_TOKEN starts no workflow. Not forced: an
+      # existing tag is an error (the release repository refused it already).
+      - name: Create the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/lanescope-action-v$VERSION" -f "sha=$GITHUB_SHA" > /dev/null
+          echo "Tagged $GITHUB_SHA lanescope-action-v$VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Move the major tag
+    needs: check
+    if: inputs.mode == 'promote'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: action-publish
+    steps:
+      - name: Check out (scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            packages/lanescope-action/scripts
+          sparse-checkout-cone-mode: true
+
+      # scripts/mirror.mjs needs Node.js and git only (no npm install).
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # A public release repository should have a release (on Marketplace)
+      # before users get the version through the major tag. While the
+      # repository is private, GITHUB_TOKEN cannot see it: no check.
+      - name: Check the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$PUBLISH_REPOSITORY" --jq .private > /dev/null 2>&1; then
+            if ! gh api "repos/$PUBLISH_REPOSITORY/releases/tags/v$VERSION" > /dev/null 2>&1; then
+              echo "::warning::$PUBLISH_REPOSITORY is public and v$VERSION has no release yet: create it (Marketplace checkbox) before or right after moving the major tag."
+            fi
+          else
+            echo "$PUBLISH_REPOSITORY is not visible to this token (private): release check skipped."
+          fi
+
+      - name: Set up the deploy key
+        env:
+          DEPLOY_KEY: ${{ secrets.ACTION_PUBLISH_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then echo "::error::The action-publish environment has no ACTION_PUBLISH_DEPLOY_KEY."; exit 1; fi
+          dir="$RUNNER_TEMP/ssh"
+          install -d -m 700 "$dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          chmod 600 "$dir/key"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$dir/known_hosts"
+          echo "GIT_SSH_COMMAND=ssh -i $dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$dir/known_hosts -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519" >> "$GITHUB_ENV"
+
+      # The one forced push of this workflow: the major tag only, with a lease
+      # on the commit it pointed to (scripts/mirror.mjs promote).
+      - name: Move the major tag
+        run: |
+          node packages/lanescope-action/scripts/mirror.mjs promote \
+            --remote "git@github.com:$PUBLISH_REPOSITORY.git" --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the deploy key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"

@@ -8,7 +8,9 @@ A GitHub Action for repositories that keep IBM Business Automation Workflow `.tw
 
 ## Status
 
-Private, version `0.0.0`, not published: no Marketplace listing and no release yet. Developed in this monorepo; `dist/` is built by `npm run build` and is not committed here. Until a release exists, build it from a checkout of this repository and use it by path (see [Development](#development)).
+Prepared for GitHub Marketplace, not published yet. Version `1.0.0` (`private: true`: never on npm). Developed in this monorepo; users will run it from the release repository `selcukc34/lanescope-action` (`uses: selcukc34/lanescope-action@v1`), which holds only the release tree: `action.yml`, the built bundle, its third-party notices, the release README (`publish/README.md`), `SECURITY.md`, `CHANGELOG.md` and `LICENSE`.
+
+Releasing (maintainer): `.github/workflows/publish-action.yml`, run by hand. `dry-run` (default) builds and checks the release tree and pushes nothing; `release` pushes it to the release repository with the tag `vX.Y.Z` after an approval; `promote` moves `v1`. The GitHub Release and the Marketplace checkbox stay manual. Steps, tags and the one-time setup: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Example workflow
 
@@ -26,7 +28,7 @@ jobs:
   twx-diff:
     runs-on: ubuntu-latest
     steps:
-      - uses: <the action>          # a release, or ./path/to/packages/lanescope-action once built
+      - uses: selcukc34/lanescope-action@v1   # once released; or ./path/to/packages/lanescope-action once built
         with:
           baseline-tag: prod-*      # optional: compare with the newest prod-* tag instead of the target branch
 ```
@@ -46,26 +48,34 @@ GitHub's [permissions for fine-grained tokens](https://docs.github.com/en/rest/a
 
 ## Inputs
 
-| Input | Default | What |
-| --- | --- | --- |
-| `github-token` | `${{ github.token }}` | For the REST API and `git fetch`. |
-| `paths` | `**/*.twx` | Glob patterns of the exports, one per line or comma-separated: `**/` any folders (none too), `*` any characters but `/`, `?` one character. Case-sensitive. |
-| `baseline-branch` | | Compare with the tip of this branch instead of the target branch. |
-| `baseline-tag` | | Compare with the newest tag matching this pattern (`prod-*`). |
-| `include-toolkits` | `false` | Also compare the objects inside toolkits whose snapshot changed (twx-diff's `includeToolkitContents`). |
-| `report` | `true` | Attach the HTML reports. |
-| `comment` | `true` | Write and update the comment. The job summary is written either way. |
-| `fail-on-error` | `true` | Fail the job when an export cannot be read or compared. When `false` the error is a warning (and in the comment). |
+The tables are made from `action.yml` (`npm run docs -w lanescope-action`).
+
+<!-- action-docs:inputs -->
+| Input | Default | Required | Description |
+| --- | --- | --- | --- |
+| `github-token` | `${{ github.token }}` | no | Token for the REST API (the pull request's files and its comment) and for git fetch. Needs contents read and pull-requests write. |
+| `paths` | `**/*.twx` | no | Glob patterns of the exports, one per line or comma-separated: `**/` any folders (none too), `*` any characters but `/`, `?` one character. Case-sensitive. |
+| `baseline-branch` |  | no | Compare with the tip of this branch instead of the pull request's target branch. |
+| `baseline-tag` |  | no | Compare with the newest tag matching this pattern (for example `prod-*`), newest in version order of the tag names. Not together with `baseline-branch`. |
+| `include-toolkits` | `false` | no | Also compare the objects inside toolkits whose snapshot changed. |
+| `report` | `true` | no | Attach the interactive HTML report (one workflow artifact per app, unzipped). |
+| `comment` | `true` | no | Write (and update) the pull request comment. The job summary is written either way. |
+| `fail-on-error` | `true` | no | Fail the job when an export cannot be read or compared. When `false`, the error is a warning and in the comment. |
+<!-- /action-docs -->
+
+`include-toolkits` is twx-diff's `includeToolkitContents`.
 
 ## Outputs
 
-| Output | What |
+<!-- action-docs:outputs -->
+| Output | Description |
 | --- | --- |
 | `has-changes` | `true` when a compared app differs. |
-| `report-path` | The report file (one app) or the folder of the reports (several); empty without reports. |
+| `report-path` | The report file (one app) or the folder of the reports (several apps); empty without reports. |
 | `report-url` | The URL of each uploaded report, one per line, in the order of the apps. |
-| `comment-url` | The comment's URL; empty when none was written. |
+| `comment-url` | The URL of the pull request comment; empty when none was written. |
 | `result-json` | The path of twx-diff's JSON result (`schemaVersion` 1); empty when nothing was compared. |
+<!-- /action-docs -->
 
 ## What is compared
 
@@ -126,9 +136,14 @@ Bitbucket Data Center is planned as another adapter (`--platform bitbucket-dc`):
 ## Development
 
 ```sh
-npm run build -w lanescope-action      # dist/lanescope-action.cjs (one file, ~4.4 MB, the report page inside)
+npm run build -w lanescope-action      # dist/lanescope-action.cjs (one file, ~4.4 MB, the report page inside) and dist/THIRD_PARTY_NOTICES.txt
 npm test -w lanescope-action
+npm run docs -w lanescope-action       # the inputs and outputs tables of both READMEs, from action.yml
+npm run assemble -w lanescope-action   # build, then the release tree in local/output/lanescope-action/publish/
+node packages/lanescope-action/scripts/audit-tree.mjs local/output/lanescope-action/publish --deny local/notes/deny-terms.txt
 ```
+
+`test/publish.test.ts` checks the release tree (built twice: the same bytes; its file list; the version and CHANGELOG checks; the README tables; the privacy check), `test/mirror.test.ts` the pushes to the release repository against bare repositories.
 
 Tests (`npm test` at the root) build small git repositories in temp folders (the "remote" fetched over `file://`) with twx-diff's synthetic exports, and run both halves against a fake GitHub API on a local HTTP server: pairing by app identity, baseline branch and tags, the comment updated and not duplicated, two apps, the length limit, a read-only token, Git LFS with and without git-lfs (a fake `git-lfs`), unreadable exports and a zip bomb. `test/local.test.ts` builds the bundle and runs it with `--dry-run` on the real pair under `<repo root>/local/fixtures/pairs` (skipped without it); the comment, summary, outputs and report go to `local/output/lanescope-action/dry-run/`.
 

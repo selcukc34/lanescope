@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (unreleased)
 
 ### Added
 
@@ -10,3 +10,4 @@
 - Inputs `github-token`, `paths`, `baseline-branch`, `baseline-tag`, `include-toolkits`, `report`, `comment`, `fail-on-error`; outputs `has-changes`, `report-path`, `report-url`, `comment-url`, `result-json`.
 - Reading git without the job's checkout (`git fetch --depth=1`, `git cat-file`), Git LFS pointers through `git lfs smudge` or a clear error; a read-only token (a fork) is a warning, not a failure; `pull_request_target` is refused.
 - A platform-independent core (`src/core`, `PlatformAdapter`) and the GitHub adapter (`src/github`), with a dry run (`--dry-run`) that writes the comment to a file.
+- `THIRD_PARTY_NOTICES.txt`: the npm packages inside the bundle, with their licences.
