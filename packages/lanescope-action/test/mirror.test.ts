@@ -96,7 +96,7 @@ describe('release', () => {
     // The remote refuses the update of main (as it would a push that is not a fast-forward
     // after someone committed by hand while the release ran): a pre-receive hook.
     const hook = path.join(remote, 'hooks', 'pre-receive');
-    writeFileSync(hook, '#!/bin/sh\nwhile read old new ref; do [ "$ref" = refs/heads/main ] && echo "main moved" >&2 && exit 1; done\nexit 0\n', { mode: 0o755 });
+    writeFileSync(hook, '#!/bin/sh\nwhile read -r _old _new ref; do [ "$ref" = refs/heads/main ] && echo "main moved" >&2 && exit 1; done\nexit 0\n', { mode: 0o755 });
     const r = release(tree('t2', V2), '1.1.0', SHA_B);
     expect(r.status).toBe(1);
     // --atomic: neither main nor the tag.

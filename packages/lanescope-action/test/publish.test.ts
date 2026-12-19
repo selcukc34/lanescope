@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error: a JavaScript build script without type declarations.
 import { actionTables, changelogSection, checkVersion, releaseNotes, TREE_FILES, withActionTables } from '../scripts/release-lib.mjs';
 // @ts-expect-error: a JavaScript build script without type declarations.
-import { auditTree, PRIVATE_NAME } from '../scripts/audit-tree.mjs';
+import { auditTree } from '../scripts/audit-tree.mjs';
 // @ts-expect-error: a JavaScript build script without type declarations.
 import { checkActionMetadata } from '../scripts/assemble-publish.mjs';
 
@@ -192,6 +192,20 @@ describe('version checks', () => {
   });
 });
 
+describe('check-version.mjs (the first job of publish-action.yml)', () => {
+  const CHECK = path.join(PACKAGE, 'scripts', 'check-version.mjs');
+
+  it('accepts the version of package.json and refuses another one', () => {
+    const ok = run(CHECK, [VERSION]);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.stdout).toContain(`lanescope-action ${VERSION}: tag v${VERSION}, major v${VERSION.split('.')[0]}, source tag lanescope-action-v${VERSION}`);
+    const other = run(CHECK, ['9.9.9']);
+    expect(other.status).toBe(1);
+    expect(other.stderr).toContain('not 9.9.9');
+    expect(run(CHECK, []).stderr).toContain('is not a version');
+  });
+});
+
 describe('the README tables', () => {
   it('match action.yml in both READMEs', () => {
     const actionYml = readFileSync(path.join(PACKAGE, 'action.yml'), 'utf8');
@@ -235,12 +249,12 @@ describe('the privacy check', () => {
   it('counts every rule and the deny list, and allows the licence authors in THIRD_PARTY_NOTICES.txt', () => {
     const dir = path.join(tmp, 'audit-bad');
     mkdirSync(path.join(dir, 'dist'), { recursive: true });
-    writeFileSync(path.join(dir, 'README.md'), `${PRIVATE_NAME.toUpperCase()} here. /Users/someone/x and /home/someone. mail a.b@example.com. Loans App.`);
+    writeFileSync(path.join(dir, 'README.md'), `INSIGHT here. /Users/someone/x and /home/someone. mail a.b@example.com. Loans App.`);
     writeFileSync(path.join(dir, 'THIRD_PARTY_NOTICES.txt'), 'Copyright (c) Someone <someone@example.org>');
     writeFileSync(path.join(dir, 'dist', 'x.cjs'), `token ghp_${'a'.repeat(36)}; "PK\\x03\\x04" ok; zip PK\u0003\u0004\u0014\u0000; b64 UEsDBBQ; Synthetic Order`);
     const r = auditTree(dir, ['Loans App', 'LNS']);
     const count = (rule: string) => r.hits.filter((h: { rule: string }) => h.rule === rule).reduce((a: number, h: { count: number }) => a + h.count, 0);
-    expect(count('private product name')).toBe(1);
+    expect(count('private product word')).toBe(1);
     expect(count('home folder')).toBe(2);
     expect(count('e-mail address')).toBe(1);
     expect(count('token or key')).toBe(1);

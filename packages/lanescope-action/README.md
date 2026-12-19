@@ -10,7 +10,7 @@ A GitHub Action for repositories that keep IBM Business Automation Workflow `.tw
 
 Prepared for GitHub Marketplace, not published yet. Version `1.0.0` (`private: true`: never on npm). Developed in this monorepo; users will run it from the release repository `selcukc34/lanescope-action` (`uses: selcukc34/lanescope-action@v1`), which holds only the release tree: `action.yml`, the built bundle, its third-party notices, the release README (`publish/README.md`), `SECURITY.md`, `CHANGELOG.md` and `LICENSE`.
 
-Releasing (maintainer): `.github/workflows/publish-action.yml`, run by hand. `dry-run` (default) builds and checks the release tree and pushes nothing; `release` pushes it to the release repository with the tag `vX.Y.Z` after an approval; `promote` moves `v1`. The GitHub Release and the Marketplace checkbox stay manual. Steps, tags and the one-time setup: [docs/RELEASING.md](docs/RELEASING.md).
+Releasing (maintainer): `.github/workflows/publish-action.yml`, run by hand. `dry-run` (default) builds and checks the release tree and pushes nothing; `release` pushes it to the release repository with the tag `vX.Y.Z` after an approval; `promote` moves `v1`. The GitHub Release and the Marketplace checkbox stay manual. Version 1.0.0 is released and tested while the release repository is private, without a GitHub Release; on the publication day the repository goes public and the release (with the Marketplace checkbox) is created from the existing `v1.0.0` tag. Steps, tags and the one-time setup: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Example workflow
 

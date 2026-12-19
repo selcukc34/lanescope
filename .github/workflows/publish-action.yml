@@ -14,7 +14,8 @@ name: Publish lanescope-action
 #            push the tree to the release repository's main with the tag
 #            vX.Y.Z (never forced; an existing tag is an error), then tag the
 #            source commit here lanescope-action-vX.Y.Z. The GitHub Release
-#            and the Marketplace checkbox stay manual (2FA).
+#            and the Marketplace checkbox stay manual (2FA); while the
+#            release repository is private, no release is created.
 #   promote  (environment action-publish) move the major tag (v1) of the
 #            release repository to vX.Y.Z. The one forced push, of that tag
 #            only.
@@ -83,13 +84,11 @@ jobs:
       # package.json version, a non-empty CHANGELOG section; release: a dated heading.
       - name: Check version
         run: |
-          flag=""
-          if [ "$MODE" = "release" ]; then flag="--release"; fi
-          node --input-type=module -e '
-            import { checkVersion } from "./packages/lanescope-action/scripts/release-lib.mjs";
-            const v = checkVersion({ version: process.env.VERSION, release: process.argv[1] === "--release" });
-            console.log(`lanescope-action ${v.version}: tag ${v.tag}, major ${v.major}, source tag ${v.sourceTag}${v.unreleased ? " (CHANGELOG: unreleased)" : ""}`);
-          ' -- "$flag"
+          if [ "$MODE" = "release" ]; then
+            node packages/lanescope-action/scripts/check-version.mjs "$VERSION" --release
+          else
+            node packages/lanescope-action/scripts/check-version.mjs "$VERSION"
+          fi
 
   ci:
     name: CI
@@ -128,11 +127,10 @@ jobs:
       - name: Build and assemble
         id: assemble
         run: |
-          flag=""
-          if [ "$MODE" = "release" ]; then flag="--release"; fi
-          npm run assemble -w lanescope-action -- --version "$VERSION" $flag \
-            --out "$RUNNER_TEMP/tree" --manifest "$RUNNER_TEMP/manifest.json" \
-            --notes "$RUNNER_TEMP/release-notes.md" --source-sha "$GITHUB_SHA"
+          args=(--version "$VERSION" --out "$RUNNER_TEMP/tree" --manifest "$RUNNER_TEMP/manifest.json"
+                --notes "$RUNNER_TEMP/release-notes.md" --source-sha "$GITHUB_SHA")
+          if [ "$MODE" = "release" ]; then args+=(--release); fi
+          npm run assemble -w lanescope-action -- "${args[@]}"
           sha=$(sha256sum "$RUNNER_TEMP/tree/dist/lanescope-action.cjs" | cut -d' ' -f1)
           echo "bundle-sha256=$sha" >> "$GITHUB_OUTPUT"
 
@@ -157,7 +155,7 @@ jobs:
           {
             echo "## lanescope-action $VERSION ($MODE)"
             echo
-            echo "Release note draft: paste it into the release of v$VERSION in $PUBLISH_REPOSITORY and tick **Publish this Action to the GitHub Marketplace** (public repository only)."
+            echo "Release note draft for the release of v$VERSION in $PUBLISH_REPOSITORY (created once the repository is public, with **Publish this Action to the GitHub Marketplace** ticked). Keep it: see packages/lanescope-action/docs/RELEASING.md."
             echo
             echo '````markdown'
             cat "$RUNNER_TEMP/release-notes.md"
@@ -174,7 +172,8 @@ jobs:
             ${{ runner.temp }}/release-notes.md
           include-hidden-files: false
           if-no-files-found: error
-          retention-days: 30
+          # The first version's note is pasted on the publication day.
+          retention-days: 90
 
   publish:
     name: Push vX.Y.Z to the release repository
@@ -233,7 +232,10 @@ jobs:
           {
             echo "## Pushed v$VERSION to $PUBLISH_REPOSITORY"
             echo
-            echo "Next: create the release of tag v$VERSION in $PUBLISH_REPOSITORY with the note from the build job's summary (public repository: tick **Publish this Action to the GitHub Marketplace**), then run this workflow with mode promote."
+            echo "Keep the release note from the build job's summary (or release-notes.md in the tree artifact)."
+            echo
+            echo "- Release repository still private (first version): create no GitHub Release; run this workflow with mode promote. The release is created from tag v$VERSION on the publication day."
+            echo "- Release repository public: create the release of tag v$VERSION with that note and tick **Publish this Action to the GitHub Marketplace**, then run mode promote."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the deploy key

@@ -4,8 +4,8 @@
 //
 //   node scripts/audit-tree.mjs <folder> [--deny <file>] [--json]
 //
-// Rules: the name of a private product (kept as base64 below, so that this
-// file does not spread it either), home folders (/Users/,
+// Rules: the word "insight" (any case: a private product's name holds it;
+// the full name is only in the local deny list), home folders (/Users/,
 // /home/, C:\Users\), e-mail addresses (outside THIRD_PARTY_NOTICES.txt,
 // whose licence texts carry their authors' addresses), token and key
 // patterns, zip bytes or base64 (an export inside the bundle), and the names
@@ -14,18 +14,14 @@
 // that live only on the maintainer's machine (local/, never committed), so
 // CI runs without them. publish-action.yml runs it with gitleaks on the tree.
 
-import { Buffer } from 'node:buffer';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The private product name that must not appear (base64, matched without case). */
-export const PRIVATE_NAME = Buffer.from('aW5zaWdodA==', 'base64').toString('utf8');
-
 export const RULES = [
-  { rule: 'private product name', re: new RegExp(PRIVATE_NAME, 'gi') },
+  { rule: 'private product word', re: /insight/gi },
   { rule: 'home folder', re: /\/Users\/|\/home\/|[A-Za-z]:\\\\?Users\\/g },
   { rule: 'e-mail address', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, skip: (file) => file === 'THIRD_PARTY_NOTICES.txt' },
   {
