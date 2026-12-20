@@ -56,7 +56,8 @@
 // on: a service flow, a BPD, a business object, an EPV, an environment
 // variable set and two services with the same name (see "Scripting objects");
 // with `toolkits` too, Synthetic Kit also holds a business object "Notice",
-// an EPV "KitSettings" and an environment variable KIT_URL.
+// an EPV "KitSettings", an environment variable KIT_URL and a service flow
+// "Format Label" whose script is not ES5.
 //
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
@@ -836,10 +837,11 @@ export interface SyntheticOptions {
 //     count (default from tw), notes (list), label, region (default "US":
 //     the name of an input), parcel (Package).
 //     Prepare (script with pre/post scripts), two steps named "Log Step",
-//     Fail (a script that throws on line 2), gateways Route? (conditions
+//     Fail (a script that throws on line 2), Modern Step (ES2015: const,
+//     an arrow function, a template literal), gateways Route? (conditions
 //     tested in classic seq order, which is not document order, and a
 //     default), Check Count? (a non-default flow without a condition) and
-//     Strict? (no default)
+//     Strict? (no default), Modern? (an optional chaining condition)
 //   business object "Package"   fields with and without a default, a list field
 //   EPV "ShippingRules"   Decimal, Integer, Boolean, String and Date variables
 //   environment variable set "Shipping Environment"   SHIP_URL (a value per
@@ -902,6 +904,9 @@ const PREPARE_SCRIPT = [
   'log.debug("cost " + tw.local.cost);',
 ].join('\n');
 
+/** A script BAW's Rhino engine (strict ES5) does not take: const, an arrow function, a template literal. */
+const MODERN_SCRIPT = ['const rate = tw.epv.ShippingRules.ratePerKg;', 'tw.local.cost = ((w) => w * rate)(tw.local.weight);', 'tw.local.label = `cost ${tw.local.cost}`;'].join('\n');
+
 const SHIP_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
 <teamworks>
   <process id="${SHIP_SERVICE_ID}" name="Ship Order">
@@ -922,6 +927,7 @@ const SHIP_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
       [1, 'ship:flow:rush', 'tw.local.rush'],
     ])}
     ${switchItem('ship:check', [[1, 'ship:flow:many', 'tw.local.count > 5']])}
+    ${switchItem('ship:modern-gw', [[1, 'ship:flow:modern-yes', 'tw.local.label?.length > 0']])}
     ${switchItem('ship:strict', [
       [1, 'ship:flow:strict-rush', 'tw.local.rush'],
       [2, 'ship:flow:strict-heavy', 'tw.local.cost > 100'],
@@ -952,6 +958,8 @@ const SHIP_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
           ${shipScript('ship:log-1', 'Log Step', 'log.info("one");')}
           ${shipScript('ship:log-2', 'Log Step', 'log.info("two");')}
           ${shipScript('ship:fail', 'Fail', 'var weight = tw.local.weight;\nmissingHelper(weight);')}
+          ${shipScript('ship:modern', 'Modern Step', MODERN_SCRIPT)}
+          <ns3:exclusiveGateway id="ship:modern-gw" name="Modern?" default="ship:flow:modern-no"/>
           <ns3:exclusiveGateway id="ship:route" name="Route?" default="ship:flow:standard"/>
           <ns3:exclusiveGateway id="ship:check" name="Check Count?" default="ship:flow:none"/>
           <ns3:exclusiveGateway id="ship:strict" name="Strict?"/>
@@ -971,6 +979,8 @@ const SHIP_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
           ${condFlow('ship:flow:none', 'ship:check', 'ship:none')}
           ${condFlow('ship:flow:strict-rush', 'ship:strict', 'ship:rush', 'tw.local.rush')}
           ${condFlow('ship:flow:strict-heavy', 'ship:strict', 'ship:heavy', 'tw.local.cost > 100')}
+          ${condFlow('ship:flow:modern-yes', 'ship:modern-gw', 'ship:heavy', 'tw.local.label?.length > 0')}
+          ${condFlow('ship:flow:modern-no', 'ship:modern-gw', 'ship:standard')}
         </ns3:process>
       </ns3:definitions>
     </bpmn2Model>
@@ -1331,6 +1341,25 @@ const ESCALATE_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
 export const KIT_NOTICE_BO_ID = '12.00000000-0000-4000-8000-0000000000a3';
 export const KIT_EPV_ID = '21.00000000-0000-4000-8000-0000000000a4';
 export const KIT_ENV_ID = '62.00000000-0000-4000-8000-0000000000a5';
+export const KIT_FORMAT_SERVICE_ID = '1.00000000-0000-4000-8000-0000000000a6';
+
+/** A toolkit service flow whose script uses let (not ES5). */
+const KIT_FORMAT_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${KIT_FORMAT_SERVICE_ID}" name="Format Label">
+    <processType>12</processType>
+    <bpmn2Model>
+      <definitions>
+        <process id="kit-format">
+          <startEvent id="kit-format:start" name="Start"/>
+          <scriptTask id="kit-format:script" name="Format" scriptFormat="text/x-javascript"><script>let label = "kit";
+tw.local.label = label;</script></scriptTask>
+          <sequenceFlow id="kit-format:flow" sourceRef="kit-format:start" targetRef="kit-format:script"/>
+        </process>
+      </definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
 
 const KIT_NOTICE_BO = `<?xml version="1.0" encoding="UTF-8"?>
 <teamworks>
@@ -1365,7 +1394,12 @@ export async function syntheticKitBytes(options: Pick<SyntheticOptions, 'scripti
     [ESCALATE_BPD_ID, 'Escalate Order', 'bpd'],
   ];
   if (options.scripting) {
-    objects.push([KIT_NOTICE_BO_ID, 'Notice', 'twClass'], [KIT_EPV_ID, 'KitSettings', 'epv'], [KIT_ENV_ID, 'Environment Variables', 'environmentVariableSet']);
+    objects.push(
+      [KIT_NOTICE_BO_ID, 'Notice', 'twClass'],
+      [KIT_EPV_ID, 'KitSettings', 'epv'],
+      [KIT_ENV_ID, 'Environment Variables', 'environmentVariableSet'],
+      [KIT_FORMAT_SERVICE_ID, 'Format Label', 'process'],
+    );
   }
   zip.file('META-INF/package.xml', toolkitPackageXml('Synthetic Kit', 'SYNKIT', KIT_SNAPSHOT_ID, dependencyXml(BASE_PREFIX, 'Synthetic Base', 'SYNBASE', BASE_SNAPSHOT_ID), objects));
   zip.file(`objects/${SEND_NOTICE_ID}.xml`, SEND_NOTICE);
@@ -1375,6 +1409,7 @@ export async function syntheticKitBytes(options: Pick<SyntheticOptions, 'scripti
     zip.file(`objects/${KIT_NOTICE_BO_ID}.xml`, KIT_NOTICE_BO);
     zip.file(`objects/${KIT_EPV_ID}.xml`, KIT_EPV);
     zip.file(`objects/${KIT_ENV_ID}.xml`, KIT_ENV);
+    zip.file(`objects/${KIT_FORMAT_SERVICE_ID}.xml`, KIT_FORMAT_SERVICE);
   }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

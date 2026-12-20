@@ -2,15 +2,16 @@
 // tw-mock-sample-2.twx, never committed): loading with the packed toolkits,
 // compiling every script, assignment and condition without running it, a
 // BPD pre-assignment run, and (second sample) the service walked from its
-// start to its gateway in each environment type. Skipped when the files are
-// not there (CI). Writes counts only (no names or values) to
-// local/output/tw-mock/.
+// start to its gateway in each environment type; the strict ES5 check and
+// extract. Skipped when the files are not there (CI). Writes counts only (no
+// names or values) to local/output/tw-mock/, and the extracted scripts to
+// local/output/tw-mock/extract/<sample>/.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { TwxNode, TwxProcess, TwxService } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
-import { loadTwx, type TwMockApp } from '../src/index';
+import { extractScripts, loadTwx, type TwMockApp } from '../src/index';
 import { LOCAL_FIXTURE_DIR, LOCAL_OUTPUT_DIR } from './localFixtures';
 
 const SAMPLES = ['tw-mock-sample.twx', 'tw-mock-sample-2.twx'];
@@ -76,6 +77,23 @@ for (const sample of SAMPLES) {
       const expected = (node as { preAssignments: Array<{ target: string }> }).preAssignments;
       expect(result.assignments.map((a) => a.target)).toEqual(expected.map((a) => a.target));
       for (const a of result.assignments) expect(a.result).not.toBeUndefined();
+    }, 120_000);
+
+    it('checks every script against strict ES5 and extracts them', async () => {
+      const app = await loadTwx(file!);
+      const result = await app.check({ es5: true });
+      expect(result.checked).toBeGreaterThan(0);
+      const byFeature: Record<string, number> = {};
+      for (const p of result.problems) byFeature[p.feature] = (byFeature[p.feature] ?? 0) + 1;
+      const scripts = await app.scripts();
+      if (LOCAL_OUTPUT_DIR) {
+        const out = path.join(LOCAL_OUTPUT_DIR, 'extract', sample.replace(/\.twx$/, ''));
+        rmSync(out, { recursive: true, force: true });
+        const extracted = await extractScripts(app, out);
+        expect(extracted.files).toHaveLength(scripts.length);
+        const summary = { sample, checked: result.checked, withProblems: result.withProblems, problems: result.problems.length, byFeature, extracted: extracted.files.length };
+        writeFileSync(path.join(LOCAL_OUTPUT_DIR, `${sample}.es5.json`), `${JSON.stringify(summary, null, 2)}\n`);
+      }
     }, 120_000);
 
     it.runIf(sample === 'tw-mock-sample-2.twx')('walks the service to its gateway: the condition flow in one environment type, the default flow in the other three', async () => {
