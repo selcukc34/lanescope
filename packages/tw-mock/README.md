@@ -4,7 +4,34 @@ Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` ex
 
 ## Status
 
-**Work in progress.** Private, version `0.0.0`, not published; the API is **not stable**. This version runs one script, one list of assignments or one gateway decision at a time. Not yet: a command line, YAML test files, an ES5 check, scaffolding, snapshots, nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+**Work in progress.** Private, version `0.0.0`, not published; the API is **not stable**. The library runs one script, one list of assignments or one gateway decision at a time; the `tw-mock` command checks scripts against strict ES5 (BAW's Rhino engine), extracts them to files and prepares a project. Not yet: YAML test files, `tw-mock test`, scaffolding, snapshots, nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+
+## Installation
+
+For now, build it from this repository (a standalone binary and an npm package come later):
+
+```sh
+npm ci
+npm run build -w tw-mock        # dist/tw-mock.cjs: one file, Node 18 or later
+node packages/tw-mock/dist/tw-mock.cjs --help
+```
+
+## Command line
+
+```sh
+# Every server script, pre/post script, BPD assignment, condition, loop setting,
+# message event script and default value, against strict ES5.
+tw-mock check exports/App.twx --es5
+tw-mock check exports/*.twx --es5 --include-client-side --include-toolkits --json > es5.json
+
+# Every script as a file (default .tw-mock/extract/<app>/), with index.json.
+tw-mock extract exports/App.twx --out scripts
+
+# A project for tw-mock tests: .gitignore lines, exports/, tests/, tw-mock.config.json.
+tw-mock init
+```
+
+`check` prints the problems by object, script and line, with the line quoted (on the terminal only; `--json` holds no script text), and a summary such as `4 problems in 2 scripts of 48 checked`. Exit code: 0 clean, 1 problems found, 2 usage or read error. `extract` refuses a folder that is not empty unless `--force` is given. `init` changes no existing file except by appending missing lines to `.gitignore`; with `--track-exports` it does not ignore `*.twx` (exports can contain business data: only in a private repository, if CI needs them).
 
 ## Not a security sandbox
 
@@ -57,6 +84,8 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 | `createTw(options)`, `runScript(tw, text)`, `evaluate(tw, expression)` | The same runtime without an export. |
 | `createList`, `isTwList`, `TwMap`, `twWarnings(tw)` | The mock list and map, and every warning a `tw` collected. |
 | `TwMockError`, `TwMockNotMockedError`, `TwMockLookupError`, `TwMockScriptError` | What it throws when something cannot run. A script error names the object, the node, the kind and the line (and the text of a flow condition). |
+| `app.check({ es5: true, includeClientSide?, includeToolkits? })`, `checkEs5(text, { kind })` | The strict ES5 check over the export, or over one text. |
+| `app.scripts()`, `extractScripts(app, dir)`, `initProject(dir)`, `runCli(argv, io)` | What the command line uses. |
 | `TwMockBpmError` | What `tw.system.throwError(code, message?)` throws (`code`, `errorMessage`): a result to test for, not a failure of tw-mock. |
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.

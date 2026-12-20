@@ -2,7 +2,7 @@
 
 tw-mock runs the server-side JavaScript of a BAW `.twx` export in Node with a mock `tw`. It reads the export with twx-kit (its raw model, see [twx-kit's design](../../twx-kit/docs/design.md): "Added for tw-mock", "Addressing scripts", "Spike: a runner on the raw model" and the run-time facts in "Next steps"). Where a behaviour was observed on a BAW server, tw-mock follows it; everything else is an assumption, listed under **Open run-time questions** at the end. That list is the input of the golden tests against a server.
 
-This version (the runtime core) runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. A command line, YAML test files, an ES5 check, scaffolding, snapshots, nested calls and running a whole flow come later.
+The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. The command line checks scripts against strict ES5, extracts them and prepares a project (see "Strict ES5" and "Command line"). YAML test files, `tw-mock test`, scaffolding, snapshots, nested calls and running a whole flow come later.
 
 ## API
 
@@ -148,6 +148,39 @@ Index access (`list[i]`, writing past the end lengthens the list), `listLength` 
 
 Both: a gateway with one outgoing flow and no condition takes it (a merging gateway); an empty condition counts as none; a condition that throws is a `TwMockScriptError` naming the gateway and the flow. A condition is compiled only when its turn comes, not when the export is loaded or the decision starts: one that does not compile (seen in exports: an operator without a right side) fails then, with the gateway, the flow, the condition text and the syntax error; when an earlier condition holds (service flows), it is never looked at, as on BAW. Only exclusive gateways are decided in this version.
 
+## Strict ES5
+
+BAW runs server scripts in Rhino. Which ES2015+ features its Rhino accepts depends on the BAW version, and newer versions may accept some; the export does not say. The check is therefore **strict ES5** (the safest default); allowing single features is not offered yet (a design note: an option per feature, or per BAW version, once the golden tests tell what each version accepts).
+
+`checkEs5(text, { kind })` parses with acorn (MIT, no dependencies):
+
+1. At `ecmaVersion: 5`: it parses, nothing to report.
+2. Else at the latest `ecmaVersion`, and every post-ES5 feature in the tree is a finding `{ line, column, feature, message }` (line and column from 1): `let-const`, `arrow-function`, `template-literal`, `tagged-template`, `class`, `destructuring`, `default-value`, `rest`, `spread`, `for-of`, `shorthand-property`, `shorthand-method`, `computed-property`, `optional-chaining`, `nullish-coalescing`, `logical-assignment`, `exponent`, `async-function`, `await`, `generator`, `regexp-flags`, `bigint`, `numeric-literal`, `new-target`, `dynamic-import`, `optional-catch-binding`, `import-meta`. Message: "arrow functions are not supported by BAW's Rhino engine (strict ES5)." When the tree shows none (e.g. a trailing comma in a call), one `es5-syntax` finding with the ES5 parser's message.
+3. Neither parses: one `syntax-error` finding, named more precisely when the line shows why: `e4x` (an XML literal: Rhino accepts it, tw-mock cannot run it), `for-each` (Rhino's `for each`), `xml-character-reference` (the text holds `&#13;` or another character reference twx-kit's reader did not decode; see the note below).
+
+Flow, activity, loop and completion conditions, the loop maximum and instance count, variable defaults and BPD assignment targets and values are parsed as **one expression** (trailing semicolons and comments allowed, nothing else); everything else as a program.
+
+`app.check({ es5: true })` checks every server script task, service pre/post script, BPD assignment (each target and value), activity condition, loop setting, message event script, flow condition and variable default of the export's services and BPDs. Client-side scripts (client-side human services, client-side script tasks) run in the browser and are left out unless `includeClientSide`; the packed toolkits unless `includeToolkits`. A result counts scripts (an assignment list once): `checked`, `withProblems`, `problems`. A problem names scope (`app` or the toolkit's acronym), object, holder (node, flow or variable), kind and part (`[2] value`); `sourceLineOf(problem)` gives the line for a terminal, and JSON holds no script text.
+
+**Found on the local exports** (counts only): the two samples are clean (3 and 14 scripts). Over the other local exports, the app scripts have syntax errors only (conditions with an operator and no right side, and defaults of two words that are not an expression); client-side scripts and toolkit scripts hold undecoded `&#13;` references and toolkit scripts E4X XML literals. **twx-kit note:** its parser note says a CR written as `&#13;` stays as written and that no sample writes it; some local exports do. Decoding it in twx-kit (and telling the consumers whose output would change) is a separate change.
+
+## Command line
+
+`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 18+, with twx-kit, acorn, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI).
+
+| Command | What |
+| --- | --- |
+| `tw-mock check <twx...> --es5 [--include-client-side] [--include-toolkits] [--json]` | The strict ES5 check. Text: object > script (holder and kind) > `line:column`, message, feature, the line quoted; a summary per export ("4 problems in 2 scripts of 48 checked") and a total for several. `--json`: `{ version, checked, withProblems, problems, files: [{ file, checked, withProblems, problems: [...] }] }` on stdout, no script text. `--es5` is required (the only check so far). |
+| `tw-mock extract <twx> [--out <dir>] [--force]` | Every script (client-side ones too, their kind in the name) to `<dir>/<service\|bpd>/<object>/<holder>.<kind>.js`, an assignment list as `target = value;` lines; `index.json` with each file's object, holder, ids, kind, language and client-side flag. Default `<dir>`: `.tw-mock/extract/<app>/` in the current folder. A folder that is not empty needs `--force` (files of the same name are overwritten, others stay). |
+| `tw-mock init [dir] [--track-exports]` | `.gitignore`: created, or the missing lines appended (`local/`, `.tw-mock/`, `reports/`, `tw-mock-results*.json`, and `*.twx` under the comment "Exports can contain business data. Remove this line only in a private repository if CI needs the exports."); `--track-exports` leaves `*.twx` out and prints the same warning. `exports/` and `tests/` with a `.gitkeep` when missing or empty, `tw-mock.config.json` (`{ "exports": "exports", "tests": "tests" }`) when missing. Nothing else that exists is changed; each step is one line of output. |
+| `--help`, `--version` | |
+
+Exit codes (as twx-diff): **0** clean, **1** check found problems, **2** a usage or read error (one line on stderr, `tw-mock: …`, without the folders of the paths given).
+
+**Writing files.** Every write stays inside the folder the user gave: names from the export become safe path segments (separators, `..`, control and reserved characters replaced, Windows device names prefixed, at most 80 characters), a name another object or holder already has gets its id added (`Log Step~ship_log-2`), each path is checked against the folder, folders are walked one by one and a symbolic link is refused before anything is made inside it, and no file is written through a symbolic link.
+
+**Licences of the bundle.** acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT) are inside `dist/tw-mock.cjs`; none carries a `/*!` licence comment, so esbuild keeps no notice, as with twx-diff's CLI. Before the bin is distributed, it should get the same third-party notices file as lanescope-action (`scripts/notices.mjs` over the build's metafile).
+
 ## Out of scope (explicit errors)
 
 | What | Error |
@@ -189,3 +222,4 @@ Each is what tw-mock assumes today; the golden tests decide.
 18. **Toolkit paths:** `tw.env.toolkit.<x>.<name>` and `tw.epv.toolkit.<x>.<epv>.<variable>` with `<x>` the toolkit's acronym; a toolkit's EPV is not also reachable as `tw.epv.<epv>`.
 19. **`tw.system.process.instanceId`:** a string.
 20. **Service conditions without a `conditionOrder`** (no classic Switch item): tested after the ordered ones, in document order.
+21. **Which ES2015+ features does the Rhino engine of BAW 8.6.x / 23.x / 24.x / 25.x accept?** The check is strict ES5 until the golden tests tell.

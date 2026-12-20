@@ -12,12 +12,14 @@
 // runs). Services and BPDs are read when asked for.
 
 import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxService, type TwxVariable } from 'twx-kit';
+import { checkScripts, type CheckOptions, type CheckResult } from './check';
 import { TwMockError, type TwMockScriptSource } from './errors';
 import { decideGateway, gatewayCompile, type GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
 import { createRegistry, typeNameOf, type TypeRegistry } from './objects';
 import { assembleTw, DEFAULT_TIMEOUT_MS, newState, stateOf, type Tw, type TwOptions } from './tw';
 import { clonePlain, deepMerge, fromCaller, fromScript, literalByType } from './values';
+import { flowObjectsOf, scriptsOf, type ScriptEntry } from './scripts';
 import { compile, execute, type LogEntry, type RunOptions, type RunResult } from './vm';
 
 /** Environment types by a readable name (proposed from the ids sample exports hold, 2093.0 to 2093.3; unverified on BAW). */
@@ -53,14 +55,14 @@ export async function loadTwx(source: string | Uint8Array | TwxFile, options: Lo
     source instanceof TwxFile ? source : typeof source === 'string' ? await openTwx(source) : await openTwx(source, options.path !== undefined ? { path: options.path } : {});
   const warnings: string[] = [];
   const own = await readData(twx);
-  const kits: Array<{ acronym: string; label: string; data: ExportData }> = [];
+  const kits: Array<{ acronym: string; label: string; data: ExportData; file: TwxFile }> = [];
   if (options.toolkits !== false) {
     for (const toolkit of twx.toolkits()) {
       const file = await toolkit.open();
       if (!file) continue;
       const project = file.archive.package?.project ?? toolkit.dependency?.project;
       const acronym = project?.shortName ?? project?.name ?? toolkit.entry;
-      kits.push({ acronym, label: `toolkit ${project?.name ?? toolkit.entry}`, data: await readData(file) });
+      kits.push({ acronym, label: `toolkit ${project?.name ?? toolkit.entry}`, data: await readData(file), file });
     }
   }
   const sources = [{ label: 'the export', data: own }, ...kits];
@@ -92,6 +94,7 @@ export async function loadTwx(source: string | Uint8Array | TwxFile, options: Lo
     kits.map((k) => ({ acronym: k.acronym, sets: k.data.environmentVariables })),
     warnings,
     options.timeout ?? DEFAULT_TIMEOUT_MS,
+    options.toolkits === false ? undefined : kits.map((k) => ({ scope: k.acronym, file: k.file })),
   );
 }
 
@@ -141,8 +144,40 @@ export class TwMockApp {
     warnings: string[],
     /** Default time limit of each script, in milliseconds. */
     readonly timeout: number,
+    private kitFiles?: ReadonlyArray<{ scope: string; file: TwxFile }>,
   ) {
     this.warnings = warnings;
+  }
+
+  /** Every script of the export's services and BPDs (and, with includeToolkits, of the packed toolkits'). */
+  async scripts(options: { includeToolkits?: boolean } = {}): Promise<ScriptEntry[]> {
+    const out = flowObjectsOf(this.twx).flatMap((m) => scriptsOf(m, 'app'));
+    if (options.includeToolkits) for (const { scope, file } of await this.toolkitFiles()) out.push(...flowObjectsOf(file).flatMap((m) => scriptsOf(m, scope)));
+    return out;
+  }
+
+  /**
+   * Checks the scripts: strict ES5 (es5: true, the only check so far).
+   * Client-side scripts and toolkits are left out unless asked for.
+   */
+  async check(options: CheckOptions): Promise<CheckResult> {
+    if (!options.es5) throw new TwMockError('Nothing to check: pass { es5: true } (the only check so far).');
+    return checkScripts(await this.scripts({ includeToolkits: options.includeToolkits ?? false }), options);
+  }
+
+  /** The packed toolkits as opened files (opened now when loadTwx was told not to). */
+  private async toolkitFiles(): Promise<ReadonlyArray<{ scope: string; file: TwxFile }>> {
+    if (!this.kitFiles) {
+      const files: Array<{ scope: string; file: TwxFile }> = [];
+      for (const toolkit of this.twx.toolkits()) {
+        const file = await toolkit.open();
+        if (!file) continue;
+        const project = file.archive.package?.project ?? toolkit.dependency?.project;
+        files.push({ scope: project?.shortName ?? project?.name ?? toolkit.entry, file });
+      }
+      this.kitFiles = files;
+    }
+    return this.kitFiles;
   }
 
   /** A service of the export, by name (else id) or { name, id }. */

@@ -16,11 +16,19 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "bin": {
+    "tw-mock": "./dist/tw-mock.cjs"
+  },
   "scripts": {
+    "build": "node esbuild.mjs",
     "typecheck": "tsc -p . --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "acorn": "^8.19.2",
     "twx-kit": "0.0.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2"
   }
 }
