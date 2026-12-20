@@ -12,6 +12,9 @@
 // A gateway with a single outgoing flow and no condition takes it (a
 // merging gateway; assumed). A condition is one expression; its value is
 // tested for truth. An empty condition (seen in exports) counts as none.
+// A condition is compiled only when its turn comes: one that does not
+// compile (seen in exports) fails then, naming the gateway, the flow and
+// its text; when an earlier condition holds, it is never looked at.
 
 import type { TwxFlow, TwxNode, TwxProcess, TwxService } from 'twx-kit';
 import { TwMockError, type TwMockScriptSource } from './errors';
@@ -84,7 +87,7 @@ export function decideGateway(model: TwxService | TwxProcess, gateway: Gateway, 
         `${label}: the flow ${flowText(flow)} has no condition and is not the default flow; ${rules === 'service' ? 'BAW throws when a gateway reaches such a flow' : 'tw-mock treats it as an error, as for service flows (unverified for BPDs)'}.`,
       );
     }
-    const source: TwMockScriptSource = { object: model.name, node: gateway.name || gateway.id, kind: `flowCondition(${flow.name || names.get(flow.targetId) || flow.id})` };
+    const source: TwMockScriptSource = { object: model.name, node: gateway.name || gateway.id, kind: `flowCondition(${flow.name || names.get(flow.targetId) || flow.id})`, condition };
     const run = execute(tw, condition, source, 'expression', options);
     const result = Boolean(run.value);
     tested.push({ flowId: flow.id, flowName: flow.name, targetId: flow.targetId, targetName: names.get(flow.targetId) ?? '', condition, result });
@@ -114,6 +117,6 @@ export function gatewayCompile(model: TwxService | TwxProcess, gateway: Gateway)
   for (const flow of model.flows) {
     const condition = conditionOf(flow);
     if (flow.sourceId !== gateway.id || condition === undefined) continue;
-    compile(condition, { object: model.name, node: gateway.name || gateway.id, kind: `flowCondition(${flow.name || flow.targetId})` }, 'expression');
+    compile(condition, { object: model.name, node: gateway.name || gateway.id, kind: `flowCondition(${flow.name || flow.targetId})`, condition }, 'expression');
   }
 }

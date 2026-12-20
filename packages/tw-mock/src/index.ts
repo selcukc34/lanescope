@@ -25,4 +25,4 @@ export { createList, isTwList, type TwList } from './list';
 export { TwMap, SYSTEM_TYPE_NAMES, typeOfObject } from './objects';
 export { DEFAULT_SYSTEM } from './system';
 export type { TwMockRef } from './identity';
-export { TwMockError, TwMockNotMockedError, TwMockLookupError, TwMockScriptError, type TwMockCandidate, type TwMockScriptSource } from './errors';
+export { TwMockError, TwMockNotMockedError, TwMockLookupError, TwMockScriptError, TwMockBpmError, type TwMockCandidate, type TwMockScriptSource } from './errors';

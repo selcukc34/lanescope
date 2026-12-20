@@ -3,7 +3,7 @@
 
 import type { TwxBusinessObject } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
-import { createList, createTw, evaluate, isTwList, runScript, TwMap, TwMockError, TwMockNotMockedError, TwMockScriptError, twWarnings, typeOfObject } from '../src/index';
+import { createList, createTw, evaluate, isTwList, runScript, TwMap, TwMockBpmError, TwMockError, TwMockNotMockedError, TwMockScriptError, twWarnings, typeOfObject } from '../src/index';
 
 const STRING = { raw: '/12.db884a3c-c533-44b7-bb2d-47bec8ad4022', id: '12.db884a3c-c533-44b7-bb2d-47bec8ad4022' };
 const INTEGER = { raw: '/12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d', id: '12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d' };
@@ -193,11 +193,53 @@ describe('tw.system', () => {
 
   it('says that service calls are out of scope, and runs a stub the test passes', () => {
     expect(() => runScript(createTw(), 'tw.system.executeServiceByName("X", {});')).toThrow(
-      'tw.system.executeServiceByName calls a service or a process on the server: service calls are out of scope in tw-mock v1.',
+      'tw.system.executeServiceByName calls a service or a process on the server: service calls are out of scope in tw-mock v1. Pass a function to stub it: system: { executeServiceByName: (name, inputs) => ({ … }) }.',
     );
     const tw = createTw({ system: { executeServiceByName: (name: string) => ({ ran: name }) } });
     runScript(tw, 'tw.local.r = tw.system.executeServiceByName("X", {});');
     expect(tw.local.r).toEqual({ ran: 'X' });
+  });
+
+  it('passes the service name and inputs to the stub, and returns its outputs to the script', () => {
+    const calls: Array<[string, unknown]> = [];
+    const tw = createTw({
+      local: { amount: 10 },
+      system: {
+        executeServiceByName: (name: string, inputs: { amount: number }) => {
+          calls.push([name, inputs]);
+          return { total: inputs.amount * 2 };
+        },
+      },
+    });
+    runScript(tw, 'var out = tw.system.executeServiceByName("Price Order", { amount: tw.local.amount });\ntw.local.total = out.total;');
+    expect(calls).toEqual([['Price Order', { amount: 10 }]]);
+    expect(tw.local.total).toBe(20);
+  });
+});
+
+describe('tw.system.throwError', () => {
+  it('throws a TwMockBpmError with the code and the message, not a TwMockScriptError', () => {
+    const err = thrown(() => runScript(createTw({ local: { amount: -1 } }), 'if (tw.local.amount < 0) {\n  tw.system.throwError("NEGATIVE_AMOUNT", "amount < 0");\n}\ntw.local.after = true;', { name: 'Check' }));
+    expect(err).toBeInstanceOf(TwMockBpmError);
+    expect(err).not.toBeInstanceOf(TwMockScriptError);
+    expect(err).not.toBeInstanceOf(TwMockError);
+    expect(err).toMatchObject({ code: 'NEGATIVE_AMOUNT', errorMessage: 'amount < 0', object: 'Check', node: '-', kind: 'server' });
+    expect(err.message).toBe('BPM error NEGATIVE_AMOUNT: amount < 0');
+  });
+
+  it('takes a code alone, stops the script there, and leaves the error to the test', () => {
+    const tw = createTw();
+    const err = thrown(() => runScript(tw, 'tw.local.before = 1;\ntw.system.throwError("STOP");\ntw.local.after = 1;')) as TwMockBpmError;
+    expect(err).toMatchObject({ code: 'STOP', errorMessage: undefined, message: 'BPM error STOP' });
+    expect(tw.local).toEqual({ before: 1 });
+  });
+
+  it('is a BPM error from a condition too, and a test can stub throwError', () => {
+    expect(thrown(() => evaluate(createTw(), 'tw.system.throwError("IN_CONDITION") || true'))).toBeInstanceOf(TwMockBpmError);
+    const thrownCodes: string[] = [];
+    const tw = createTw({ system: { throwError: (code: string) => thrownCodes.push(code) } });
+    runScript(tw, 'tw.system.throwError("LOGGED");');
+    expect(thrownCodes).toEqual(['LOGGED']);
   });
 });
 

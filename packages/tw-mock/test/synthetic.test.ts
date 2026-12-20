@@ -4,7 +4,7 @@
 
 import { BPD_ID, DISPATCH_BPD_ID, HELPER_A_ID, HELPER_B_ID, PRICE_SERVICE_ID, SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { isTwList, loadTwx, TwMockError, TwMockLookupError, TwMockNotMockedError, TwMockScriptError, twWarnings, type TwMockApp } from '../src/index';
+import { isTwList, loadTwx, runScript, TwMockBpmError, TwMockError, TwMockLookupError, TwMockNotMockedError, TwMockScriptError, twWarnings, type TwMockApp } from '../src/index';
 
 let app: TwMockApp;
 
@@ -136,6 +136,30 @@ describe('Ship Order: scripts, EPVs, environment variables, objects and lists', 
         'Ship Order/Prepare/server:6: tw.system.process.instanceId is not mocked. Pass system: { process: { instanceId: … } } to createTw.',
       );
     }
+  });
+});
+
+describe('BPM errors and service stubs through an export', () => {
+  it('throws the code of tw.system.throwError out of a script of the export', () => {
+    const svc = app.service('Ship Order');
+    const tw = svc.createTw({ local: { weight: 1 } });
+    expect(() => svc.script('Fail').run(tw)).toThrow(TwMockScriptError);
+    const err = (() => {
+      try {
+        runScript(tw, 'tw.system.throwError("NO_CARRIER", "no carrier for " + tw.system.process.name);', { name: 'Ship Order' });
+      } catch (e) {
+        return e as TwMockBpmError;
+      }
+      return undefined;
+    })();
+    expect(err).toBeInstanceOf(TwMockBpmError);
+    expect(err).toMatchObject({ code: 'NO_CARRIER', errorMessage: 'no carrier for Ship Order' });
+  });
+
+  it('calls an executeServiceByName stub the test passes to createTw', () => {
+    const tw = app.service('Ship Order').createTw({ system: { executeServiceByName: (name: string) => ({ name }) } });
+    runScript(tw, 'tw.local.called = tw.system.executeServiceByName("Helper", {}).name;');
+    expect(tw.local.called).toBe('Helper');
   });
 });
 

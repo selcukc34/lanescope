@@ -2,11 +2,16 @@
 // throws TwMockNotMockedError with the option to add; service calls
 // (executeServiceByName, ...) are out of scope and say so.
 
-import { TwMockNotMockedError } from './errors';
+import { TwMockBpmError, TwMockNotMockedError } from './errors';
 import { isPlainObject } from './values';
 
+/** tw.system.throwError(code, message?): throws the BPM error a test can expect (TwMockBpmError). */
+function throwError(code: unknown, message?: unknown): never {
+  throw new TwMockBpmError(String(code), message === undefined || message === null ? undefined : String(message));
+}
+
 /** What every tw.system has unless the test passes other values (paths seen in sample exports); runners add process.name. */
-export const DEFAULT_SYSTEM: Readonly<Record<string, unknown>> = { process: { instanceId: '1' } };
+export const DEFAULT_SYSTEM: Readonly<Record<string, unknown>> = { process: { instanceId: '1' }, throwError };
 
 /** tw.system members that call a service or a process on the server. */
 const SERVICE_CALLS = new Set(['executeServiceByName', 'executeService', 'executeServiceByNameAsync', 'startProcessByName', 'startProcess', 'invokeUCA']);
@@ -43,7 +48,11 @@ function notMockedMessage(path: string, prop: string): string {
     .slice(2)
     .reduceRight((inner, key) => `{ ${key}: ${inner} }`, '…');
   if (SERVICE_CALLS.has(prop)) {
-    return `${full} calls a service or a process on the server: service calls are out of scope in tw-mock v1. Pass system: ${example} to createTw to stub it.`;
+    const stub = full
+      .split('.')
+      .slice(2)
+      .reduceRight((inner, key) => `{ ${key}: ${inner} }`, '(name, inputs) => ({ … })');
+    return `${full} calls a service or a process on the server: service calls are out of scope in tw-mock v1. Pass a function to stub it: system: ${stub}.`;
   }
   return `${full} is not mocked. Pass system: ${example} to createTw.`;
 }

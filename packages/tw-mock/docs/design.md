@@ -106,7 +106,9 @@ The sample exports hold these four ids; the names are proposed, not verified. An
 
 ### tw.system
 
-Only what the test passes in `options.system`, deep-merged over a small default set: `process.instanceId` `"1"` and `process.name` (the service's or the BPD's name; `createTw` without an export has no name). These are the paths seen in sample exports (in expressions such as instance names and task subjects). Reading any other path throws `TwMockNotMockedError`: `tw.system.user.fullName is not mocked. Pass system: { user: { fullName: … } } to createTw.` Service calls (`executeServiceByName`, `executeService`, `startProcessByName`, …) say they are out of scope; a function the test passes stands in for one.
+Only what the test passes in `options.system`, deep-merged over a small default set: `process.instanceId` `"1"` and `process.name` (the service's or the BPD's name; `createTw` without an export has no name). These are the paths seen in sample exports (in expressions such as instance names and task subjects). Reading any other path throws `TwMockNotMockedError`: `tw.system.user.fullName is not mocked. Pass system: { user: { fullName: … } } to createTw.` Service calls (`executeServiceByName`, `executeService`, `startProcessByName`, …) are out of scope: a function the test passes stands in for one and is called with the script's arguments (`system: { executeServiceByName: (name, inputs) => ({ … }) }`; what it returns is what the script gets); without one, the error shows that form.
+
+`tw.system.throwError(code, message?)` is mocked: it throws a `TwMockBpmError` (`code`, `errorMessage`, and `object`, `node`, `kind` of the script, default value or condition it left). It is the result a test can expect ("this input throws error code X"), so it is a class of its own: not a `TwMockScriptError` (the script did what it was written to do) and not a `TwMockError` (nothing went wrong in tw-mock). The script stops there. Routing the error to an error end event or an error boundary is part of running a service flow (v2). A test can pass its own `throwError` in `system`.
 
 ### tw.object
 
@@ -134,7 +136,7 @@ Index access (`list[i]`, writing past the end lengthens the list), `listLength` 
 
 - Each run gets a `node:vm` context of its own with `tw` and `log`; the vm file name is `<object>/<node>/<kind>` (kinds: `server`, `preAssignment`, `postAssignment`, `preAssignment[2]`, `default`, `flowCondition(<flow>)`), so errors and stack traces name the script.
 - A time limit per script (default 5000 ms; `timeout` on `loadTwx`, `createTw` or `run`).
-- Errors are `TwMockScriptError`: object, node, kind, line (when the error names one), the original message and the original error as `cause`.
+- Errors are `TwMockScriptError`: object, node, kind, line (when the error names one), the original message, the condition text for a flow condition, and the original error as `cause`. A `TwMockBpmError` (tw.system.throwError) leaves a run as it is.
 - A condition or a default value is one expression: it is wrapped in parentheses (trailing semicolons dropped, line numbers kept) and its value tested for truth.
 - `node:vm` is not a security boundary (README).
 
@@ -144,7 +146,7 @@ Index access (`list[i]`, writing past the end lengthens the list), `listLength` 
 
 **BPDs**: the export gives the conditions no order. Every condition is evaluated; when several hold, the first in document order is taken with the warning `… ambiguous: also true: …`.
 
-Both: a gateway with one outgoing flow and no condition takes it (a merging gateway); an empty condition counts as none; a condition that throws is a `TwMockScriptError` naming the gateway and the flow. Only exclusive gateways are decided in this version.
+Both: a gateway with one outgoing flow and no condition takes it (a merging gateway); an empty condition counts as none; a condition that throws is a `TwMockScriptError` naming the gateway and the flow. A condition is compiled only when its turn comes, not when the export is loaded or the decision starts: one that does not compile (seen in exports: an operator without a right side) fails then, with the gateway, the flow, the condition text and the syntax error; when an earlier condition holds (service flows), it is never looked at, as on BAW. Only exclusive gateways are decided in this version.
 
 ## Out of scope (explicit errors)
 
@@ -154,12 +156,14 @@ Both: a gateway with one outgoing flow and no condition takes it (a merging gate
 | Nested calls, integrations, coaches, UCAs, sub-processes as a node | `… is a call / an integration step / a coach …, not a script task`. |
 | `Packages.*`, `java.*` (Java) | `TwMockNotMockedError`. |
 | E4X (`XML`, `XMLList`, XML literals) | `TwMockNotMockedError`; a syntax error on an XML literal says E4X is not supported. |
-| `tw.system` service calls | `TwMockNotMockedError` naming the option to stub them. |
+| `tw.system` service calls | `TwMockNotMockedError` naming the option to stub them (a function in `system`). |
+| Coach selection APIs on lists (`listAddSelected`, `listSelected`, `listAllSelectedIndices`, `listSelectedIndex`, `listSelectedIndices`, `listIsSelected`, `listClearAllSelected`, `listRemoveSelected`, `listAllSelected`) | `TwMockNotMockedError`: not mocked in v1. |
+| Routing a `tw.system.throwError` to an error end event or an error boundary | v2 (running a service flow); v1 throws `TwMockBpmError`. |
 | Inclusive, parallel, event-based and complex gateways | `only exclusive gateways are decided in v1`. |
 
 ## Seen in the sample exports
 
-From every export under `local/fixtures/` (structure only): server scripts use `tw.local`, `tw.object`, `tw.system`, `tw.epv.<epv>.<variable>`, `tw.env.<name>` and `log.info` / `log.error`. Lists are made with `new tw.object.listOf.<Type>()` only. On `tw.local` lists, server scripts use `listLength` and `listAddSelected` (a selection method, not mocked yet: the next candidate); `.push` and `.length` appear on other expressions (not a `tw.local` path), and `.push` on a `tw.local` list only in client-side scripts. `tw.system` paths in server scripts: `executeServiceByName`, `throwError`, `addCoachValidationError`; in client-side scripts `coachValidation.addValidationError`; in expressions (instance names, task subjects) `process.instanceId` and `process.name`. Environment type ids: `2093.0` to `2093.3`. Two exports have flow conditions that do not compile (an operator without a right side, as Process Designer leaves it) and empty conditions.
+From every export under `local/fixtures/` (structure only): server scripts use `tw.local`, `tw.object`, `tw.system`, `tw.epv.<epv>.<variable>`, `tw.env.<name>` and `log.info` / `log.error`. Lists are made with `new tw.object.listOf.<Type>()` only. On `tw.local` lists, server scripts use `listLength` and `listAddSelected` (a coach selection method, out of scope in v1); `.push` and `.length` appear on other expressions (not a `tw.local` path), and `.push` on a `tw.local` list only in client-side scripts. `tw.system` paths in server scripts: `executeServiceByName` (stubbed by the test), `throwError` (mocked), `addCoachValidationError`; in client-side scripts `coachValidation.addValidationError`; in expressions (instance names, task subjects) `process.instanceId` and `process.name`. Environment type ids: `2093.0` to `2093.3`. Two exports have flow conditions that do not compile (an operator without a right side, as Process Designer leaves it) and empty conditions.
 
 ## Open run-time questions (verify on a BAW server)
 

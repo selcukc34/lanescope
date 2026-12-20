@@ -43,6 +43,36 @@ export interface TwMockScriptSource {
   node: string;
   /** server, preAssignment, postAssignment, preAssignment[2], default, flowCondition(<flow>), ... */
   kind: string;
+  /** A flow condition: its text, named in errors. */
+  condition?: string;
+}
+
+/**
+ * The BPM error a script raised with tw.system.throwError(code, message):
+ * what a test expects for an input ("this input throws error code X"). It
+ * is not a TwMockError (nothing went wrong in tw-mock) and not a
+ * TwMockScriptError (the script did what it was written to do). Routing it
+ * to an error end event or an error boundary is for flow runs (v2).
+ */
+export class TwMockBpmError extends Error {
+  /** The error code passed to throwError. */
+  readonly code: string;
+  /** The message passed to throwError, if any. */
+  readonly errorMessage: string | undefined;
+  /** Where it was thrown: set when it leaves a script, a default value or a condition. */
+  object: string | undefined;
+  node: string | undefined;
+  kind: string | undefined;
+
+  constructor(code: string, errorMessage?: string) {
+    super(`BPM error ${code}${errorMessage !== undefined ? `: ${errorMessage}` : ''}`);
+    this.name = 'TwMockBpmError';
+    this.code = code;
+    this.errorMessage = errorMessage;
+    this.object = undefined;
+    this.node = undefined;
+    this.kind = undefined;
+  }
 }
 
 /** A script, a default value or a condition that did not compile, threw or timed out. */
@@ -56,9 +86,12 @@ export class TwMockScriptError extends TwMockError {
   readonly line: number | undefined;
   /** The message of the error the script raised. */
   readonly originalMessage: string;
+  /** A flow condition: its text as written. */
+  readonly condition: string | undefined;
 
-  constructor(source: TwMockScriptSource, filename: string, line: number | undefined, originalMessage: string, cause: unknown) {
-    super(`${filename}${line !== undefined ? `:${line}` : ''}: ${originalMessage}`, { cause });
+  constructor(source: TwMockScriptSource, filename: string, line: number | undefined, originalMessage: string, cause: unknown, condition?: string) {
+    super(`${filename}${line !== undefined ? `:${line}` : ''}: ${originalMessage}${condition !== undefined ? ` (condition: ${JSON.stringify(condition)})` : ''}`, { cause });
+    this.condition = condition;
     this.name = 'TwMockScriptError';
     this.object = source.object;
     this.node = source.node;

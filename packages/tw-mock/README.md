@@ -13,7 +13,7 @@ Scripts run in `node:vm`, which is **not a security boundary**: a script can rea
 ## Example
 
 ```ts
-import { loadTwx, createTw, runScript } from 'tw-mock';
+import { loadTwx, createTw, runScript, TwMockBpmError } from 'tw-mock';
 
 const app = await loadTwx('./exports/App.twx'); // a path, the bytes, or a twx-kit TwxFile
 const svc = app.service('Price Order'); // by name, else id; or { name, id }
@@ -27,6 +27,18 @@ const flow = svc.gateway('Has Total?').decide(tw); // { id, name, targetId, targ
 const bpd = app.process('Order BPD');
 const bpdTw = bpd.createTw();
 bpd.preAssignment('Review Order').run(bpdTw).assignments; // [{ target, value, result }]
+
+// A BPM error a script throws is the result a test checks:
+try {
+  svc.script('Validate Order').run(svc.createTw({ local: { amount: -1 } }));
+} catch (e) {
+  if (e instanceof TwMockBpmError) console.log(e.code); // tw.system.throwError("NEGATIVE_AMOUNT", ...)
+}
+
+// Service calls are stubbed with a function:
+const stubbed = svc.createTw({
+  system: { executeServiceByName: (name, inputs) => ({ total: inputs.amount * 2 }) },
+});
 
 // Without an export:
 const plain = createTw({ local: { items: ['a'] }, system: { user: { fullName: 'Test User' } } });
@@ -44,7 +56,8 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 | `.gateway(node).decide(tw)` | The flow an exclusive gateway takes. |
 | `createTw(options)`, `runScript(tw, text)`, `evaluate(tw, expression)` | The same runtime without an export. |
 | `createList`, `isTwList`, `TwMap`, `twWarnings(tw)` | The mock list and map, and every warning a `tw` collected. |
-| `TwMockError`, `TwMockNotMockedError`, `TwMockLookupError`, `TwMockScriptError` | What it throws. A script error names the object, the node, the kind and the line. |
+| `TwMockError`, `TwMockNotMockedError`, `TwMockLookupError`, `TwMockScriptError` | What it throws when something cannot run. A script error names the object, the node, the kind and the line (and the text of a flow condition). |
+| `TwMockBpmError` | What `tw.system.throwError(code, message?)` throws (`code`, `errorMessage`): a result to test for, not a failure of tw-mock. |
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.
 

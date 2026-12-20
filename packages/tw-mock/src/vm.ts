@@ -7,7 +7,7 @@
 // objects it is given. Run only exports you trust.
 
 import * as vm from 'node:vm';
-import { TwMockNotMockedError, TwMockScriptError, type TwMockScriptSource } from './errors';
+import { TwMockBpmError, TwMockNotMockedError, TwMockScriptError, type TwMockScriptSource } from './errors';
 import { stateOf, type Tw } from './tw';
 
 /** One log call of a script. */
@@ -99,14 +99,21 @@ function outOfScope(name: string): unknown {
   });
 }
 
-function scriptError(err: unknown, text: string, source: TwMockScriptSource, filename: string, timeout: number | undefined): TwMockScriptError {
+/** The error a run throws: a BPM error as it is (with where it was thrown), anything else as a TwMockScriptError. */
+function scriptError(err: unknown, text: string, source: TwMockScriptSource, filename: string, timeout: number | undefined): Error {
+  if (err instanceof TwMockBpmError) {
+    err.object ??= source.object;
+    err.node ??= source.node;
+    err.kind ??= source.kind;
+    return err;
+  }
   const e = (typeof err === 'object' && err !== null ? err : {}) as { message?: unknown; stack?: unknown; name?: unknown; code?: unknown };
   let message = typeof e.message === 'string' ? e.message : String(err);
   if (e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') message = `timed out after ${timeout} ms`;
   if (e.name === 'SyntaxError' && /(^|[=(,:]|return)\s*<[A-Za-z]/m.test(text)) message += ' (E4X XML literals are not supported)';
   const stack = typeof e.stack === 'string' ? e.stack : '';
   const at = new RegExp(`${filename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+)`).exec(stack);
-  return new TwMockScriptError(source, filename, at ? Number(at[1]) : undefined, message, err);
+  return new TwMockScriptError(source, filename, at ? Number(at[1]) : undefined, message, err, source.condition);
 }
 
 /** Runs a script with `tw`, outside an export (name: what errors call the script). */

@@ -5,7 +5,7 @@
 import type { TwxFlow, TwxNode, TwxService } from 'twx-kit';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import { describe, expect, it } from 'vitest';
-import { createTw, loadTwx, runScript, TwMockGateway } from '../src/index';
+import { createTw, loadTwx, runScript, TwMockGateway, TwMockScriptError } from '../src/index';
 
 describe('packed toolkits', () => {
   it('builds a toolkit business object and offers its EPVs and environment variables', async () => {
@@ -62,6 +62,23 @@ describe('gateway rules on in-memory models', () => {
     const gw = new TwMockGateway(service([flow('f', 'a', '  '), flow('d', 'b', undefined, true)]), gateway, 'service', []);
     expect(() => gw.decide(createTw())).toThrow('the flow to "A" has no condition and is not the default flow');
     expect(() => gw.compile()).not.toThrow();
+  });
+
+  it('compiles a condition only when its turn comes: one that does not compile fails then, naming gateway, flow and text', () => {
+    const flows = [flow('f1', 'a', 'tw.local.ok', false, 1), flow('f2', 'b', 'tw.local.x\t==\t', false, 2), flow('d', 'a', undefined, true)];
+    const gw = new TwMockGateway(service(flows), gateway, 'service', []);
+    // An earlier condition holds: the broken one is never looked at.
+    expect(gw.decide(createTw({ local: { ok: true } })).id).toBe('f1');
+    let err: TwMockScriptError | undefined;
+    try {
+      gw.decide(createTw({ local: { ok: false } }));
+    } catch (e) {
+      err = e as TwMockScriptError;
+    }
+    expect(err).toBeInstanceOf(TwMockScriptError);
+    expect(err).toMatchObject({ object: 'S', node: 'G?', kind: 'flowCondition(B)', condition: 'tw.local.x\t==\t' });
+    expect(err?.message).toMatch(/^S\/G\?\/flowCondition\(B\):2: Unexpected token '\)' \(condition: "tw.local.x\\t==\\t"\)$/);
+    expect(() => gw.compile()).toThrow(TwMockScriptError);
   });
 
   it('tests conditions without an order after those with one, in document order', () => {
