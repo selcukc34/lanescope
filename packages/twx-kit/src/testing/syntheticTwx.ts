@@ -52,6 +52,12 @@
 //   kit BPD "Escalate Order"   lane Kit Users: Start -> Notify (calls "/Send Notice") -> End
 //   base service flow "Write Log"   Start -> End
 //
+// With `scripting`, the export also holds the objects tw-mock runs scripts
+// on: a service flow, a BPD, a business object, an EPV, an environment
+// variable set and two services with the same name (see "Scripting objects");
+// with `toolkits` too, Synthetic Kit also holds a business object "Notice",
+// an EPV "KitSettings" and an environment variable KIT_URL.
+//
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
 //   BPD "Handle Returns"   Start -> Approve Return -> Second Look -> End;
@@ -816,7 +822,275 @@ export interface SyntheticOptions {
   toolkits?: boolean;
   /** Also the generated objects of the header: inline user task services and a UCA's service. */
   generated?: boolean;
+  /** Also the objects tw-mock runs scripts on (see "Scripting objects" below). */
+  scripting?: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Scripting objects (`scripting`), for tw-mock: scripts that read and write
+// variables, EPVs, environment variables, business objects and lists, pre-
+// and post-assignments, and gateways whose conditions overlap.
+//
+//   service flow "Ship Order"   inputs weight, rush (default false), region
+//     (default "EU"), items (list); outputs cost, tags (list); private
+//     count (default from tw), notes (list), label, region (default "US":
+//     the name of an input), parcel (Package).
+//     Prepare (script with pre/post scripts), two steps named "Log Step",
+//     Fail (a script that throws on line 2), gateways Route? (conditions
+//     tested in classic seq order, which is not document order, and a
+//     default), Check Count? (a non-default flow without a condition) and
+//     Strict? (no default)
+//   business object "Package"   fields with and without a default, a list field
+//   EPV "ShippingRules"   Decimal, Integer, Boolean, String and Date variables
+//   environment variable set "Shipping Environment"   SHIP_URL (a value per
+//     environment type), MAX_TRIES (a default only)
+//   BPD "Dispatch Order"   Pack (script task with two pre- and two
+//     post-assignments), Which Carrier? (two conditions that can both
+//     hold, a default), Any Lines? (one condition, no default)
+//   two service flows named "Helper"
+
+export const SHIP_SERVICE_ID = '1.00000000-0000-4000-8000-000000000040';
+export const PACKAGE_BO_ID = '12.00000000-0000-4000-8000-000000000041';
+export const RULES_EPV_ID = '21.00000000-0000-4000-8000-000000000042';
+export const SHIP_ENV_ID = '62.00000000-0000-4000-8000-000000000043';
+export const DISPATCH_BPD_ID = '25.00000000-0000-4000-8000-000000000044';
+export const HELPER_A_ID = '1.00000000-0000-4000-8000-000000000045';
+export const HELPER_B_ID = '1.00000000-0000-4000-8000-000000000046';
+const BOOLEAN = '12.83ff975e-8dbc-42e5-b738-fa8bc08274a2';
+const INTEGER = '12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d';
+const DATE = '12.68474ab0-d56f-47ee-b7e9-510b45a2a8be';
+
+const SCRIPTING_OBJECTS = `
+    <object id="${SHIP_SERVICE_ID}" name="Ship Order" type="process"/>
+    <object id="${PACKAGE_BO_ID}" name="Package" type="twClass"/>
+    <object id="${RULES_EPV_ID}" name="ShippingRules" type="epv"/>
+    <object id="${SHIP_ENV_ID}" name="Shipping Environment" type="environmentVariableSet"/>
+    <object id="${DISPATCH_BPD_ID}" name="Dispatch Order" type="bpd"/>
+    <object id="${HELPER_A_ID}" name="Helper" type="process"/>
+    <object id="${HELPER_B_ID}" name="Helper" type="process"/>`;
+
+/** A classic parameter of any type, with or without a default. */
+const shipParameter = (name: string, direction: 1 | 2, classId: string, isList: boolean, seq: number, def?: string) =>
+  `<processParameter name="${name}"><processParameterId>2055.ship-${name}</processParameterId><parameterType>${direction}</parameterType><classId>${classId}</classId><isArrayOf>${isList}</isArrayOf><seq>${seq}</seq>` +
+  (def === undefined ? '<hasDefault>false</hasDefault>' : `<hasDefault>true</hasDefault><defaultValue>${escapeXml(def)}</defaultValue>`) +
+  '</processParameter>';
+const shipVariable = (id: string, def?: string) =>
+  `<processVariable><processVariableId>${id}</processVariableId>` +
+  (def === undefined ? '<hasDefault>false</hasDefault>' : `<hasDefault>true</hasDefault><defaultValue>${escapeXml(def)}</defaultValue>`) +
+  '<isTransient>false</isTransient></processVariable>';
+const shipIo = (tag: 'dataInput' | 'dataOutput', name: string, type: string, isList = false) =>
+  `<ns3:${tag} id="2055.ship-${name}" name="${name}" itemSubjectRef="itm.${type}"${isList ? ' isCollection="true"' : ''}/>`;
+const shipData = (id: string, name: string, type: string, isList = false) =>
+  `<ns3:dataObject id="${id}" name="${name}" itemSubjectRef="itm.${type}"${isList ? ' isCollection="true"' : ''}/>`;
+/** A classic Switch item: the test order (seq) of a gateway's conditions, joined to the flows through endStateId. */
+const switchItem = (gatewayId: string, conditions: Array<[seq: number, flowId: string, condition: string]>) =>
+  `<item><processItemId>2025.${gatewayId}</processItemId><TWComponent>${conditions
+    .map(([seq, flowId, condition]) => `<SwitchCondition><seq>${seq}</seq><endStateId>guid:${flowId}</endStateId><condition>${escapeXml(condition)}</condition></SwitchCondition>`)
+    .join('')}</TWComponent></item>` + conditions.map(([, flowId]) => `<link><processLinkId>2027.${flowId}</processLinkId><endStateId>guid:${flowId}</endStateId></link>`).join('');
+const shipScript = (id: string, name: string, script: string, extensions = '') =>
+  `<ns3:scriptTask id="${id}" name="${name}" scriptFormat="text/x-javascript">${extensions}<ns3:script>${escapeXml(script)}</ns3:script></ns3:scriptTask>`;
+const condFlow = (id: string, source: string, target: string, condition?: string) =>
+  `<ns3:sequenceFlow id="${id}" sourceRef="${source}" targetRef="${target}">${condition === undefined ? '' : `<ns3:conditionExpression>${escapeXml(condition)}</ns3:conditionExpression>`}</ns3:sequenceFlow>`;
+
+const PREPARE_SCRIPT = [
+  'tw.local.cost = tw.local.weight * tw.epv.ShippingRules.ratePerKg * tw.local.count;',
+  'tw.local.parcel = new tw.object.Package();',
+  'tw.local.parcel.weight = tw.local.weight;',
+  'tw.local.tags = new tw.object.listOf.String();',
+  'tw.local.tags.insertIntoList(0, tw.local.region);',
+  'tw.local.label = tw.env.SHIP_URL + "/" + tw.system.process.instanceId;',
+  'log.debug("cost " + tw.local.cost);',
+].join('\n');
+
+const SHIP_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${SHIP_SERVICE_ID}" name="Ship Order">
+    <processType>12</processType>
+    ${shipParameter('weight', 1, DECIMAL, false, 1)}
+    ${shipParameter('rush', 1, BOOLEAN, false, 2, 'false')}
+    ${shipParameter('region', 1, STRING, false, 3, '"EU"')}
+    ${shipParameter('items', 1, STRING, true, 4)}
+    ${shipParameter('cost', 2, DECIMAL, false, 5)}
+    ${shipParameter('tags', 2, STRING, true, 6)}
+    ${shipVariable('2056.ship-count', 'tw.local.rush ? 2 : 1')}
+    ${shipVariable('2056.ship-notes')}
+    ${shipVariable('2056.ship-label')}
+    ${shipVariable('2056.ship-region', '"US"')}
+    ${shipVariable('2056.ship-parcel')}
+    ${switchItem('ship:route', [
+      [2, 'ship:flow:heavy', 'tw.local.cost > 100'],
+      [1, 'ship:flow:rush', 'tw.local.rush'],
+    ])}
+    ${switchItem('ship:check', [[1, 'ship:flow:many', 'tw.local.count > 5']])}
+    ${switchItem('ship:strict', [
+      [1, 'ship:flow:strict-rush', 'tw.local.rush'],
+      [2, 'ship:flow:strict-heavy', 'tw.local.cost > 100'],
+    ])}
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext">
+        <ns3:process id="ship">
+          <ns3:ioSpecification>
+            ${shipIo('dataInput', 'weight', DECIMAL)}
+            ${shipIo('dataInput', 'rush', BOOLEAN)}
+            ${shipIo('dataInput', 'region', STRING)}
+            ${shipIo('dataInput', 'items', STRING, true)}
+            ${shipIo('dataOutput', 'cost', DECIMAL)}
+            ${shipIo('dataOutput', 'tags', STRING, true)}
+          </ns3:ioSpecification>
+          ${shipData('2056.ship-count', 'count', INTEGER)}
+          ${shipData('2056.ship-notes', 'notes', STRING, true)}
+          ${shipData('2056.ship-label', 'label', STRING)}
+          ${shipData('2056.ship-region', 'region', STRING)}
+          ${shipData('2056.ship-parcel', 'parcel', PACKAGE_BO_ID)}
+          <ns3:startEvent id="ship:start" name="Start"/>
+          ${shipScript(
+            'ship:prepare',
+            'Prepare',
+            PREPARE_SCRIPT,
+            '<ns3:extensionElements><ext:preAssignmentScript>tw.local.count = tw.local.count + 1;</ext:preAssignmentScript><ext:postAssignmentScript>log.info("prepared " + tw.local.count);</ext:postAssignmentScript></ns3:extensionElements>',
+          )}
+          ${shipScript('ship:log-1', 'Log Step', 'log.info("one");')}
+          ${shipScript('ship:log-2', 'Log Step', 'log.info("two");')}
+          ${shipScript('ship:fail', 'Fail', 'var weight = tw.local.weight;\nmissingHelper(weight);')}
+          <ns3:exclusiveGateway id="ship:route" name="Route?" default="ship:flow:standard"/>
+          <ns3:exclusiveGateway id="ship:check" name="Check Count?" default="ship:flow:none"/>
+          <ns3:exclusiveGateway id="ship:strict" name="Strict?"/>
+          <ns3:endEvent id="ship:heavy" name="Heavy"/>
+          <ns3:endEvent id="ship:rush" name="Rush"/>
+          <ns3:endEvent id="ship:standard" name="Standard"/>
+          <ns3:endEvent id="ship:many" name="Many"/>
+          <ns3:endEvent id="ship:few" name="Few"/>
+          <ns3:endEvent id="ship:none" name="None"/>
+          ${condFlow('ship:flow:start', 'ship:start', 'ship:prepare')}
+          ${condFlow('ship:flow:prepare', 'ship:prepare', 'ship:route')}
+          ${condFlow('ship:flow:heavy', 'ship:route', 'ship:heavy', 'tw.local.cost > 100')}
+          ${condFlow('ship:flow:rush', 'ship:route', 'ship:rush', 'tw.local.rush')}
+          ${condFlow('ship:flow:standard', 'ship:route', 'ship:standard')}
+          ${condFlow('ship:flow:many', 'ship:check', 'ship:many', 'tw.local.count > 5')}
+          ${condFlow('ship:flow:few', 'ship:check', 'ship:few')}
+          ${condFlow('ship:flow:none', 'ship:check', 'ship:none')}
+          ${condFlow('ship:flow:strict-rush', 'ship:strict', 'ship:rush', 'tw.local.rush')}
+          ${condFlow('ship:flow:strict-heavy', 'ship:strict', 'ship:heavy', 'tw.local.cost > 100')}
+        </ns3:process>
+      </ns3:definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+const boField = (name: string, classId: string, isList: boolean, def?: string) =>
+  `<property><name>${name}</name><classRef>/${classId}</classRef><arrayProperty>${isList}</arrayProperty>` +
+  (def === undefined ? '<propertyDefault isNull="true"/>' : `<propertyDefault>${def}</propertyDefault>`) +
+  '<propertyRequired>false</propertyRequired><propertyHidden>false</propertyHidden></property>';
+
+const PACKAGE_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <twClass id="${PACKAGE_BO_ID}" name="Package">
+    <type>1</type>
+    <definition>
+      ${boField('weight', DECIMAL, false)}
+      ${boField('contents', STRING, true)}
+      ${boField('status', STRING, false, 'ready')}
+      ${boField('pieces', INTEGER, false, '3')}
+      ${boField('shippedAt', DATE, false)}
+    </definition>
+  </twClass>
+</teamworks>`;
+
+const epvVar = (name: string, type: string, def: string, seq: number) =>
+  `<EPV_VAR><epvVarId>2013.rules-${name}</epvVarId><name>${name}</name><varName>${name}</varName><variableTypeRef>/${type}</variableTypeRef><defaultValue>${def}</defaultValue><seq>${seq}</seq></EPV_VAR>`;
+
+const RULES_EPV_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <epv id="${RULES_EPV_ID}" name="ShippingRules">
+    ${epvVar('ratePerKg', DECIMAL, '2.5', 1)}
+    ${epvVar('maxItems', INTEGER, '3', 2)}
+    ${epvVar('express', BOOLEAN, 'true', 3)}
+    ${epvVar('carrier', STRING, ' Quick Parcel ', 4)}
+    ${epvVar('startDate', DATE, '2024-01-01', 5)}
+  </epv>
+</teamworks>`;
+
+const SHIP_ENV_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <environmentVariableSet id="${SHIP_ENV_ID}" name="Shipping Environment">
+    <envVar name="SHIP_URL">
+      <envVarId>2094.ship-url</envVarId><envVarTypeId>2106.0</envVarTypeId><defaultValue></defaultValue>
+      <envVarDefault><envTypeId>2093.0</envTypeId><value>https://dev.example.test</value></envVarDefault>
+      <envVarDefault><envTypeId>2093.1</envTypeId><value>https://test.example.test</value></envVarDefault>
+      <envVarDefault><envTypeId>2093.3</envTypeId><value>https://example.test</value></envVarDefault>
+    </envVar>
+    <envVar name="MAX_TRIES">
+      <envVarId>2094.ship-tries</envVarId><envVarTypeId>2106.0</envVarTypeId><defaultValue>4</defaultValue>
+    </envVar>
+  </environmentVariableSet>
+</teamworks>`;
+
+const DISPATCH_BPMN2 = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="disp:defs">
+  <bpmn:process id="${DISPATCH_BPD_ID}" name="Dispatch Order">
+    <bpmn:ioSpecification>
+      <bpmn:dataInput id="2007.disp-order" name="orderId" itemSubjectRef="itm.${STRING}"/>
+    </bpmn:ioSpecification>
+    <bpmn:laneSet id="disp:lanes">
+      <bpmn:lane id="disp:lane" name="System"><bpmn:flowNodeRef>disp:start</bpmn:flowNodeRef></bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:dataObject id="disp:var:status" name="status" itemSubjectRef="itm.${STRING}"/>
+    <bpmn:dataObject id="disp:var:count" name="count" itemSubjectRef="itm.${INTEGER}"/>
+    <bpmn:dataObject id="disp:var:lines" name="lines" itemSubjectRef="itm.${STRING}" isCollection="true"/>
+    <bpmn:startEvent id="disp:start" name="Start"/>
+    <bpmn:scriptTask id="disp:pack" name="Pack" scriptFormat="text/x-javascript">
+      <bpmn:extensionElements>
+        ${assignmentXml('preAssignment', 'tw.local.status', '"packing"')}
+        ${assignmentXml('preAssignment', 'tw.local.count', '2')}
+        ${assignmentXml('postAssignment', 'tw.local.status', '"packed"')}
+        ${assignmentXml('postAssignment', 'tw.local.count', 'tw.local.count + 1')}
+      </bpmn:extensionElements>
+      <bpmn:script>tw.local.count = tw.local.count * 10;</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="disp:carrier" name="Which Carrier?" default="disp:f:manual"/>
+    <bpmn:exclusiveGateway id="disp:lines" name="Any Lines?"/>
+    <bpmn:endEvent id="disp:big" name="Big Truck"/>
+    <bpmn:endEvent id="disp:small" name="Small Van"/>
+    <bpmn:endEvent id="disp:manual" name="Manual"/>
+    ${flow('disp:f:start', 'disp:start', 'disp:pack')}
+    ${flow('disp:f:pack', 'disp:pack', 'disp:carrier')}
+    <bpmn:sequenceFlow id="disp:f:big" name="big" sourceRef="disp:carrier" targetRef="disp:big"><bpmn:conditionExpression>tw.local.count &gt; 10</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="disp:f:small" name="small" sourceRef="disp:carrier" targetRef="disp:small"><bpmn:conditionExpression>tw.local.count &lt; 100</bpmn:conditionExpression></bpmn:sequenceFlow>
+    ${flow('disp:f:manual', 'disp:carrier', 'disp:manual')}
+    <bpmn:sequenceFlow id="disp:f:lines" sourceRef="disp:lines" targetRef="disp:small"><bpmn:conditionExpression>tw.local.lines != null</bpmn:conditionExpression></bpmn:sequenceFlow>
+  </bpmn:process>
+</bpmn:definitions>`;
+
+const DISPATCH_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <bpd id="${DISPATCH_BPD_ID}" name="Dispatch Order">
+    <bpmn2Data>${escapeXml(DISPATCH_BPMN2)}</bpmn2Data>
+    <bpdParameter name="orderId"><bpdParameterId>2007.disp-order</bpdParameterId><parameterType>1</parameterType><classId>${STRING}</classId><isArrayOf>false</isArrayOf><seq>1</seq><hasDefault>false</hasDefault></bpdParameter>
+    <BusinessProcessDiagram id="disp:diagram">
+      <pool id="disp:pool">
+        <name>Pool</name>
+        <lane id="disp:lane"><name>System</name><height>200</height>${flowObject('disp:start', 40, 80)}</lane>
+        <privateVariable id="disp:var:status"><name>status</name><hasDefault>true</hasDefault><defaultValue>"new"</defaultValue></privateVariable>
+        <privateVariable id="disp:var:count"><name>count</name><hasDefault>true</hasDefault><defaultValue>0</defaultValue></privateVariable>
+      </pool>
+    </BusinessProcessDiagram>
+  </bpd>
+</teamworks>`;
+
+const helperService = (id: string, tag: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${id}" name="Helper">
+    <processType>12</processType>
+    <bpmn2Model>
+      <definitions>
+        <process id="helper-${tag}">
+          <startEvent id="helper-${tag}:start" name="Start"/>
+          <endEvent id="helper-${tag}:end" name="End"/>
+          <sequenceFlow id="helper-${tag}:flow" sourceRef="helper-${tag}:start" targetRef="helper-${tag}:end"/>
+        </process>
+      </definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
 
 // ---------------------------------------------------------------------------
 // Generated objects (`generated`)
@@ -1053,20 +1327,55 @@ const ESCALATE_OBJECT = `<?xml version="1.0" encoding="UTF-8"?>
   </bpd>
 </teamworks>`;
 
-/** Synthetic Kit as packed in the export: a TWX of its own. */
-export async function syntheticKitBytes(): Promise<Uint8Array> {
+/** Objects Synthetic Kit also holds with `scripting`: a business object, an EPV and an environment variable set. */
+export const KIT_NOTICE_BO_ID = '12.00000000-0000-4000-8000-0000000000a3';
+export const KIT_EPV_ID = '21.00000000-0000-4000-8000-0000000000a4';
+export const KIT_ENV_ID = '62.00000000-0000-4000-8000-0000000000a5';
+
+const KIT_NOTICE_BO = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <twClass id="${KIT_NOTICE_BO_ID}" name="Notice">
+    <type>1</type>
+    <definition>
+      <property><name>text</name><classRef>/${STRING}</classRef><arrayProperty>false</arrayProperty><propertyDefault>hello</propertyDefault><propertyRequired>false</propertyRequired><propertyHidden>false</propertyHidden></property>
+    </definition>
+  </twClass>
+</teamworks>`;
+
+const KIT_EPV = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <epv id="${KIT_EPV_ID}" name="KitSettings">
+    <EPV_VAR><epvVarId>2013.kit-retries</epvVarId><name>retries</name><varName>retries</varName><variableTypeRef>/12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d</variableTypeRef><defaultValue>2</defaultValue><seq>1</seq></EPV_VAR>
+  </epv>
+</teamworks>`;
+
+const KIT_ENV = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <environmentVariableSet id="${KIT_ENV_ID}" name="Environment Variables">
+    <envVar name="KIT_URL"><envVarId>2094.kit-url</envVarId><envVarTypeId>2106.0</envVarTypeId><defaultValue>https://kit.example.test</defaultValue></envVar>
+  </environmentVariableSet>
+</teamworks>`;
+
+/** Synthetic Kit as packed in the export: a TWX of its own (with `scripting`, also a business object, an EPV and environment variables). */
+export async function syntheticKitBytes(options: Pick<SyntheticOptions, 'scripting'> = {}): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file(
-    'META-INF/package.xml',
-    toolkitPackageXml('Synthetic Kit', 'SYNKIT', KIT_SNAPSHOT_ID, dependencyXml(BASE_PREFIX, 'Synthetic Base', 'SYNBASE', BASE_SNAPSHOT_ID), [
-      [SEND_NOTICE_ID, 'Send Notice', 'process'],
-      [FORMAT_NOTICE_ID, 'Format Notice', 'process'],
-      [ESCALATE_BPD_ID, 'Escalate Order', 'bpd'],
-    ]),
-  );
+  const objects: Array<[string, string, string]> = [
+    [SEND_NOTICE_ID, 'Send Notice', 'process'],
+    [FORMAT_NOTICE_ID, 'Format Notice', 'process'],
+    [ESCALATE_BPD_ID, 'Escalate Order', 'bpd'],
+  ];
+  if (options.scripting) {
+    objects.push([KIT_NOTICE_BO_ID, 'Notice', 'twClass'], [KIT_EPV_ID, 'KitSettings', 'epv'], [KIT_ENV_ID, 'Environment Variables', 'environmentVariableSet']);
+  }
+  zip.file('META-INF/package.xml', toolkitPackageXml('Synthetic Kit', 'SYNKIT', KIT_SNAPSHOT_ID, dependencyXml(BASE_PREFIX, 'Synthetic Base', 'SYNBASE', BASE_SNAPSHOT_ID), objects));
   zip.file(`objects/${SEND_NOTICE_ID}.xml`, SEND_NOTICE);
   zip.file(`objects/${FORMAT_NOTICE_ID}.xml`, FORMAT_NOTICE);
   zip.file(`objects/${ESCALATE_BPD_ID}.xml`, ESCALATE_OBJECT);
+  if (options.scripting) {
+    zip.file(`objects/${KIT_NOTICE_BO_ID}.xml`, KIT_NOTICE_BO);
+    zip.file(`objects/${KIT_EPV_ID}.xml`, KIT_EPV);
+    zip.file(`objects/${KIT_ENV_ID}.xml`, KIT_ENV);
+  }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
@@ -1089,6 +1398,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
       .replace('\n  </objects>', `\n    <object id="${NOTIFY_SERVICE_ID}" name="Notify Customer" type="process"/>\n  </objects>`);
   }
   if (options.generated) packageXml = packageXml.replace('\n  </objects>', `${GENERATED_OBJECTS}\n  </objects>`);
+  if (options.scripting) packageXml = packageXml.replace('\n  </objects>', `${SCRIPTING_OBJECTS}\n  </objects>`);
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -1117,9 +1427,18 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
     zip.file(`objects/${RETURN_UCA_SERVICE_ID}.xml`, RETURN_UCA_SERVICE);
     zip.file(`objects/${RETURN_UCA_ID}.xml`, RETURN_UCA_OBJECT);
   }
+  if (options.scripting) {
+    zip.file(`objects/${SHIP_SERVICE_ID}.xml`, SHIP_SERVICE);
+    zip.file(`objects/${PACKAGE_BO_ID}.xml`, PACKAGE_OBJECT);
+    zip.file(`objects/${RULES_EPV_ID}.xml`, RULES_EPV_OBJECT);
+    zip.file(`objects/${SHIP_ENV_ID}.xml`, SHIP_ENV_OBJECT);
+    zip.file(`objects/${DISPATCH_BPD_ID}.xml`, DISPATCH_OBJECT);
+    zip.file(`objects/${HELPER_A_ID}.xml`, helperService(HELPER_A_ID, 'a'));
+    zip.file(`objects/${HELPER_B_ID}.xml`, helperService(HELPER_B_ID, 'b'));
+  }
   if (options.toolkits) {
     zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);
-    zip.file(KIT_ENTRY, await syntheticKitBytes());
+    zip.file(KIT_ENTRY, await syntheticKitBytes({ scripting: options.scripting }));
     zip.file(BASE_ENTRY, await syntheticBaseBytes());
   }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });

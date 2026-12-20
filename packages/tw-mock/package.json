@@ -1,0 +1,26 @@
+{
+  "name": "tw-mock",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs the server-side JavaScript of business process exports (.twx) in Node with a mock tw: script tasks, pre- and post-assignments, gateway conditions. Work in progress.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/selcukc34/lanescope.git",
+    "directory": "packages/tw-mock"
+  },
+  "homepage": "https://github.com/selcukc34/lanescope/tree/main/packages/tw-mock#readme",
+  "bugs": {
+    "url": "https://github.com/selcukc34/lanescope/issues"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "twx-kit": "0.0.0"
+  }
+}

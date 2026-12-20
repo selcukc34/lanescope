@@ -252,6 +252,26 @@ export default tseslint.config(
     },
   },
   {
+    // tw-mock runs export scripts in Node (node:vm): any twx-kit entry, no UI, viewer, comparison or
+    // Lanescope code. Nothing imports tw-mock (scripts/check-package-boundaries.mjs).
+    files: ['packages/tw-mock/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'vscode', message: 'tw-mock is UI-independent.' },
+            { name: 'lanescope', message: 'tw-mock depends on twx-kit only.' },
+            { name: 'lanescope-core', message: 'tw-mock depends on twx-kit only.' },
+            { name: 'twx-diff', message: 'tw-mock depends on twx-kit only.' },
+            { name: 'twx-diff-report', message: 'tw-mock depends on twx-kit only.' },
+          ],
+          patterns: [{ group: ['lanescope/*', 'lanescope-core/*', 'twx-diff/*', 'twx-diff-report/*'], message: 'tw-mock depends on twx-kit only.' }],
+        },
+      ],
+    },
+  },
+  {
     // lanescope-action: the core compares and writes the comment for any platform; the platform's
     // API, event and runner files stay in an adapter (src/github, later src/bitbucket).
     files: ['packages/lanescope-action/src/core/**'],

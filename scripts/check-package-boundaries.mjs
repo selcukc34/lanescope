@@ -14,6 +14,8 @@
 // depend on a private one; nothing in twx-diff imports twx-diff-report or
 // lanescope-core (the report builds on twx-diff, not the other way round).
 // lanescope-action builds on twx-diff and twx-diff-report; nothing imports it.
+// tw-mock (a Node package: it runs scripts with node:vm) depends on twx-kit
+// only, through any of its entries; nothing imports it.
 // Lanescope compares two TWX exports with twx-diff (its root entry) and
 // shows twx-diff-report's page in a panel (its Node-free entries); so does
 // lanescope-browser (its Changes tab and its report page).
@@ -40,6 +42,7 @@ export const ALLOWED_DEPENDENCIES = {
   'twx-diff': ['twx-kit'],
   'twx-diff-report': ['twx-diff', 'lanescope-core', 'twx-kit'],
   'lanescope-action': ['twx-diff', 'twx-diff-report', 'twx-kit'],
+  'tw-mock': ['twx-kit'],
 };
 
 /** Entries of a workspace package that the files under `dirs` of a package may import. */

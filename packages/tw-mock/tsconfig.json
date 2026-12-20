@@ -1,0 +1,8 @@
+{
+  // tw-mock is a Node package (it runs scripts with node:vm): src and the tests are checked with Node's types.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}

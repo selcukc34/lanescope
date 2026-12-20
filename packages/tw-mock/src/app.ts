@@ -1,0 +1,490 @@
+// loadTwx: an export opened for running its scripts.
+//
+//   const app = await loadTwx('App.twx');
+//   const svc = app.service('Price Order');
+//   const tw = svc.createTw({ local: { amount: 100 } });
+//   svc.script('Compute Total').run(tw);          // { logs, warnings }
+//   svc.gateway('Has Total?').decide(tw);         // the flow taken
+//
+// Loading reads the export's business objects, EPVs and environment
+// variable sets, and those of every packed toolkit (opened once; scripts
+// are synchronous, so every type a script may build must be known before it
+// runs). Services and BPDs are read when asked for.
+
+import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxService, type TwxVariable } from 'twx-kit';
+import { TwMockError, type TwMockScriptSource } from './errors';
+import { decideGateway, gatewayCompile, type GatewayDecision } from './gateway';
+import { findByIdentity, quote, type TwMockRef } from './identity';
+import { createRegistry, typeNameOf, type TypeRegistry } from './objects';
+import { assembleTw, DEFAULT_TIMEOUT_MS, newState, stateOf, type Tw, type TwOptions } from './tw';
+import { clonePlain, deepMerge, fromCaller, fromScript, literalByType } from './values';
+import { compile, execute, type LogEntry, type RunOptions, type RunResult } from './vm';
+
+/** Environment types by a readable name (proposed from the ids sample exports hold, 2093.0 to 2093.3; unverified on BAW). */
+export const ENVIRONMENT_TYPES: Readonly<Record<string, string>> = {
+  development: '2093.0',
+  test: '2093.1',
+  staging: '2093.2',
+  production: '2093.3',
+};
+
+export interface LoadOptions {
+  /** Read the business objects, EPVs and environment variables of the packed toolkits (default true). */
+  toolkits?: boolean;
+  /** For bytes: the name kept as the export's path. */
+  path?: string;
+  /** Default time limit of each script, in milliseconds (default 5000). */
+  timeout?: number;
+}
+
+/** Options of createTw on an app, a service or a BPD. */
+export interface AppTwOptions extends Omit<TwOptions, 'businessObjects'> {
+  /**
+   * The environment type whose environment variable values tw.env holds: a
+   * name of ENVIRONMENT_TYPES or an envTypeId as written ("2093.3"). Without
+   * it, each variable's default value.
+   */
+  environment?: string;
+}
+
+/** Opens an export (a path, its bytes, or a TwxFile already opened) for running its scripts. */
+export async function loadTwx(source: string | Uint8Array | TwxFile, options: LoadOptions = {}): Promise<TwMockApp> {
+  const twx =
+    source instanceof TwxFile ? source : typeof source === 'string' ? await openTwx(source) : await openTwx(source, options.path !== undefined ? { path: options.path } : {});
+  const warnings: string[] = [];
+  const own = await readData(twx);
+  const kits: Array<{ acronym: string; label: string; data: ExportData }> = [];
+  if (options.toolkits !== false) {
+    for (const toolkit of twx.toolkits()) {
+      const file = await toolkit.open();
+      if (!file) continue;
+      const project = file.archive.package?.project ?? toolkit.dependency?.project;
+      const acronym = project?.shortName ?? project?.name ?? toolkit.entry;
+      kits.push({ acronym, label: `toolkit ${project?.name ?? toolkit.entry}`, data: await readData(file) });
+    }
+  }
+  const sources = [{ label: 'the export', data: own }, ...kits];
+  const owner = new Map<string, string>();
+  for (const { label, data } of sources) {
+    for (const bo of data.businessObjects) {
+      const first = owner.get(bo.name);
+      // Two packed snapshots of one toolkit share a label: not worth a warning.
+      if (first === undefined) owner.set(bo.name, label);
+      else if (first !== label) warnings.push(`Business object ${quote(bo.name)} is defined by ${first} and ${label}; tw.object.${bo.name} builds the one of ${first}.`);
+    }
+  }
+  const registry = createRegistry(sources.flatMap((s) => s.data.businessObjects));
+  const epv: Record<string, unknown> = {};
+  const epvToolkits: Record<string, unknown> = {};
+  const warn = (m: string) => warnings.push(m);
+  for (const e of own.epvs) epv[e.name] ??= epvValues(e, registry, warn);
+  for (const kit of kits) {
+    const values: Record<string, unknown> = {};
+    for (const e of kit.data.epvs) values[e.name] ??= epvValues(e, registry, warn);
+    if (Object.keys(values).length > 0) epvToolkits[kit.acronym] ??= values;
+  }
+  if (Object.keys(epvToolkits).length > 0) epv.toolkit ??= epvToolkits;
+  return new TwMockApp(
+    twx,
+    registry,
+    epv,
+    own.environmentVariables,
+    kits.map((k) => ({ acronym: k.acronym, sets: k.data.environmentVariables })),
+    warnings,
+    options.timeout ?? DEFAULT_TIMEOUT_MS,
+  );
+}
+
+interface ExportData {
+  businessObjects: TwxBusinessObject[];
+  epvs: TwxEpv[];
+  environmentVariables: TwxEnvironmentVariableSet[];
+}
+
+async function readData(file: TwxFile): Promise<ExportData> {
+  const out: ExportData = { businessObjects: [], epvs: [], environmentVariables: [] };
+  for (const entry of file.archive.objects) {
+    if (!entry.inArchive) continue;
+    if (entry.kind !== 'businessObject' && entry.kind !== 'epv' && entry.kind !== 'environmentVariables') continue;
+    const model = await file.readObject(entry.id);
+    if (model?.kind === 'businessObject') out.businessObjects.push(model);
+    else if (model?.kind === 'epv') out.epvs.push(model);
+    else if (model?.kind === 'environmentVariables') out.environmentVariables.push(model);
+  }
+  return out;
+}
+
+function epvValues(e: TwxEpv, registry: TypeRegistry, warn: (m: string) => void): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const v of e.variables) out[v.name] = literalByType(v.defaultValue, typeNameOf(registry, v.type), `EPV ${e.name}.${v.name}`, warn);
+  return out;
+}
+
+function environmentValue(variable: TwxEnvironmentVariableSet['variables'][number], typeId: string | undefined): string {
+  const forType = typeId !== undefined ? variable.environmentValues?.find((v) => v.environmentTypeId === typeId) : undefined;
+  return forType?.value ?? variable.defaultValue ?? '';
+}
+
+/** An export opened with loadTwx. */
+export class TwMockApp {
+  /** Lookup warnings (renamed, id changed), createTw warnings of its services and BPDs, and load warnings (EPV defaults, duplicate types). */
+  readonly warnings: string[];
+
+  constructor(
+    /** The export as twx-kit reads it. */
+    readonly twx: TwxFile,
+    /** The business objects tw.object builds. */
+    readonly registry: TypeRegistry,
+    private readonly epvTemplate: Record<string, unknown>,
+    private readonly envSets: readonly TwxEnvironmentVariableSet[],
+    private readonly kitEnvSets: ReadonlyArray<{ acronym: string; sets: readonly TwxEnvironmentVariableSet[] }>,
+    warnings: string[],
+    /** Default time limit of each script, in milliseconds. */
+    readonly timeout: number,
+  ) {
+    this.warnings = warnings;
+  }
+
+  /** A service of the export, by name (else id) or { name, id }. */
+  service(ref: TwMockRef): TwMockService {
+    const { entry, warnings } = this.find(ref, 'service', 'Service');
+    const model = this.twx.readObjectNow(entry.id);
+    if (model?.kind !== 'service') throw new TwMockError(`Service ${quote(entry.name ?? entry.id)} cannot be read from the export.`);
+    return new TwMockService(this, model, warnings);
+  }
+
+  /** A BPD of the export, by name (else id) or { name, id }. */
+  process(ref: TwMockRef): TwMockProcess {
+    const { entry, warnings } = this.find(ref, 'bpd', 'Process');
+    const model = this.twx.readObjectNow(entry.id);
+    if (model?.kind !== 'bpd' || !model.hasModel) throw new TwMockError(`Process ${quote(entry.name ?? entry.id)} cannot be read from the export.`);
+    return new TwMockProcess(this, model, warnings);
+  }
+
+  /** A tw with the export's types, EPVs and environment variables, and tw.local as given. */
+  createTw(options: AppTwOptions = {}): Tw {
+    const state = newState(this.registry, options.timeout ?? this.timeout);
+    const local: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(options.local ?? {})) local[key] = fromCaller(value, state);
+    return assembleTw({ state, local, epv: this.epvFor(options), env: this.envFor(options), system: options.system ?? {} });
+  }
+
+  /** @internal tw.epv for createTw: every EPV, then options.epv merged in. */
+  epvFor(options: AppTwOptions): Record<string, unknown> {
+    return deepMerge(clonePlain(this.epvTemplate) as Record<string, unknown>, options.epv);
+  }
+
+  /** @internal tw.env for createTw: every environment variable (the app's, then the toolkits' under their name too), then options.env merged in. */
+  envFor(options: AppTwOptions): Record<string, unknown> {
+    const typeId = options.environment !== undefined ? (ENVIRONMENT_TYPES[options.environment.toLowerCase()] ?? options.environment) : undefined;
+    const env: Record<string, unknown> = {};
+    for (const set of this.envSets) for (const v of set.variables) if (!Object.hasOwn(env, v.name)) env[v.name] = environmentValue(v, typeId);
+    const kits: Record<string, Record<string, unknown>> = {};
+    for (const { acronym, sets } of this.kitEnvSets) {
+      for (const set of sets) {
+        for (const v of set.variables) {
+          const value = environmentValue(v, typeId);
+          kits[acronym] ??= {};
+          if (!Object.hasOwn(kits[acronym], v.name)) kits[acronym][v.name] = value;
+          if (!Object.hasOwn(env, v.name)) env[v.name] = value;
+        }
+      }
+    }
+    if (Object.keys(kits).length > 0 && !Object.hasOwn(env, 'toolkit')) env.toolkit = kits;
+    return deepMerge(env, options.env);
+  }
+
+  private find(ref: TwMockRef, kind: 'service' | 'bpd', what: string): { entry: TwxObjectEntry; warnings: string[] } {
+    const entries = this.twx.archive.objects.filter((o) => o.kind === kind && o.inArchive && (kind !== 'bpd' || this.isProcess(o.id)));
+    const { item, warnings } = findByIdentity(
+      entries.map((entry) => ({ id: entry.id, name: entry.name ?? '', entry })),
+      ref,
+      what,
+    );
+    this.warnings.push(...warnings);
+    return { entry: item.entry, warnings };
+  }
+
+  /** A BPD with a model (not the diagram object of a sub-process). */
+  private isProcess(id: string): boolean {
+    const model = this.twx.readObjectNow(id);
+    return model?.kind === 'bpd' && model.hasModel && model.parentBpdId === undefined;
+  }
+}
+
+/** A variable as tw.local declares it. */
+interface Declaration {
+  variable: TwxVariable | TwxParameter;
+  role: 'input' | 'output' | 'private';
+}
+
+/** What a service and a BPD share: tw.local from their declarations, nodes by identity, gateways. */
+abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
+  constructor(
+    protected readonly app: TwMockApp,
+    /** The raw model (twx-kit). */
+    readonly model: M,
+    /** Warnings of finding this object (renamed, id changed). */
+    readonly warnings: readonly string[],
+  ) {}
+
+  get name(): string {
+    return this.model.name;
+  }
+
+  get id(): string {
+    return this.model.id;
+  }
+
+  protected abstract get what(): string;
+
+  /**
+   * A tw for this object: tw.local holds the inputs, outputs and private
+   * variables. A value the caller gives wins; otherwise a variable's default
+   * (JavaScript, evaluated in declaration order: inputs, outputs, private
+   * variables) applies; otherwise an input is null, a list undefined, any
+   * other variable null.
+   */
+  createTw(options: AppTwOptions = {}): Tw {
+    const state = newState(this.app.registry, options.timeout ?? this.app.timeout);
+    const given = options.local ?? {};
+    const local: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(given)) local[key] = fromCaller(value, state);
+    const tw = assembleTw({
+      state,
+      local,
+      epv: this.app.epvFor(options),
+      env: this.app.envFor(options),
+      system: deepMerge({ process: { name: this.model.name } }, options.system),
+    });
+    const declarations: Declaration[] = [
+      ...this.model.inputs.map((variable) => ({ variable, role: 'input' as const })),
+      ...this.model.outputs.map((variable) => ({ variable, role: 'output' as const })),
+      ...this.model.variables.map((variable) => ({ variable, role: 'private' as const })),
+    ];
+    const warn = (m: string) => {
+      state.warn(m);
+      this.app.warnings.push(m);
+    };
+    const roles = new Map<string, string[]>();
+    for (const d of declarations) roles.set(d.variable.name, [...(roles.get(d.variable.name) ?? []), d.role]);
+    for (const [name, list] of roles) {
+      if (list.length > 1) warn(`${this.what}: tw.local.${name} is declared more than once (${list.join(', ')}); defaults apply in that order, the last one wins.`);
+    }
+    for (const key of Object.keys(given)) {
+      if (!roles.has(key)) warn(`${this.what}: tw.local.${key} is given but not declared as an input, output or private variable.`);
+    }
+    for (const { variable, role } of declarations) {
+      if (Object.hasOwn(given, variable.name)) continue;
+      if (variable.hasDefault && variable.defaultValue !== undefined && variable.defaultValue.trim() !== '') {
+        const source = { object: this.model.name, node: variable.name, kind: 'default' };
+        local[variable.name] = fromScript(execute(tw, variable.defaultValue, source, 'expression').value, state);
+      } else if (!Object.hasOwn(local, variable.name)) {
+        local[variable.name] = role !== 'input' && variable.isList ? undefined : null;
+      }
+    }
+    return tw;
+  }
+
+  /** A server script task, by name (else id) or { name, id }. */
+  script(ref: TwMockRef): TwMockScript {
+    const { node, warnings } = this.node(ref);
+    if (node.kind !== 'script') throw new TwMockError(`${this.nodeLabel(node)} is ${describeNode(node)}, not a script task.`);
+    if (!node.script) throw new TwMockError(`${this.nodeLabel(node)} has no script.`);
+    if (node.script.kind === 'clientSide') throw new TwMockError(`${this.nodeLabel(node)}: client-side scripts run in the browser; out of scope.`);
+    return new TwMockScript({ object: this.model.name, node: node.name || node.id, kind: 'server' }, node.script.text, [...this.warnings, ...warnings]);
+  }
+
+  /** An exclusive gateway, by name (else id) or { name, id }. */
+  gateway(ref: TwMockRef): TwMockGateway {
+    const { node, warnings } = this.node(ref);
+    if (node.kind !== 'gateway') throw new TwMockError(`${this.nodeLabel(node)} is ${describeNode(node)}, not a gateway.`);
+    if (node.gatewayType !== 'exclusive') throw new TwMockError(`${this.nodeLabel(node)} is a ${node.gatewayType} gateway; only exclusive gateways are decided in v1.`);
+    return new TwMockGateway(this.model, node, this.model.kind === 'service' ? 'service' : 'bpd', [...this.warnings, ...warnings]);
+  }
+
+  protected node(ref: TwMockRef): { node: TwxNode; warnings: string[] } {
+    const { item, warnings } = findByIdentity(this.model.nodes, ref, `Node of ${this.what}`);
+    this.app.warnings.push(...warnings);
+    return { node: item, warnings };
+  }
+
+  protected nodeLabel(node: TwxNode): string {
+    return `${quote(node.name || node.id)} of ${this.what}`;
+  }
+
+  protected noClientSide(node: TwxNode): void {
+    if (this.model.kind === 'service' && this.model.serviceType === 'clientSideHumanService') {
+      throw new TwMockError(`${this.nodeLabel(node)}: the steps of a client-side human service run in the browser; out of scope.`);
+    }
+  }
+}
+
+function describeNode(node: TwxNode): string {
+  switch (node.kind) {
+    case 'call':
+      return 'a call (nested calls are not run in this version)';
+    case 'integration':
+      return 'an integration step (integrations are out of scope)';
+    case 'coach':
+      return 'a coach (coaches are out of scope)';
+    case 'event':
+      return `an event (${node.position})`;
+    case 'subProcess':
+      return 'a sub-process';
+    case 'unknown':
+      return `a node of a form tw-mock does not know (${node.element})`;
+    default:
+      return `a ${node.kind}`;
+  }
+}
+
+/** A service flow (or another service) of the export. */
+export class TwMockService extends TwMockFlowObject<TwxService> {
+  protected get what(): string {
+    return `service ${quote(this.model.name)}`;
+  }
+
+  /** The pre-assignment script of a step. */
+  preAssignment(ref: TwMockRef): TwMockScript {
+    return this.prePost(ref, 'preAssignment');
+  }
+
+  /** The post-assignment script of a step. */
+  postAssignment(ref: TwMockRef): TwMockScript {
+    return this.prePost(ref, 'postAssignment');
+  }
+
+  private prePost(ref: TwMockRef, kind: 'preAssignment' | 'postAssignment'): TwMockScript {
+    const { node, warnings } = this.node(ref);
+    this.noClientSide(node);
+    const script = 'preAssignment' in node || 'postAssignment' in node ? (node as { preAssignment?: { text: string }; postAssignment?: { text: string } })[kind] : undefined;
+    if (!script) throw new TwMockError(`${this.nodeLabel(node)} has no ${kind === 'preAssignment' ? 'pre' : 'post'}-assignment script.`);
+    return new TwMockScript({ object: this.model.name, node: node.name || node.id, kind }, script.text, [...this.warnings, ...warnings]);
+  }
+}
+
+/** A BPD of the export. */
+export class TwMockProcess extends TwMockFlowObject<TwxProcess> {
+  protected get what(): string {
+    return `process ${quote(this.model.name)}`;
+  }
+
+  /** The pre-assignments of an activity (target = value, in order). */
+  preAssignment(ref: TwMockRef): TwMockAssignments {
+    return this.assignments(ref, 'preAssignment');
+  }
+
+  /** The post-assignments of an activity (target = value, in order). */
+  postAssignment(ref: TwMockRef): TwMockAssignments {
+    return this.assignments(ref, 'postAssignment');
+  }
+
+  private assignments(ref: TwMockRef, kind: 'preAssignment' | 'postAssignment'): TwMockAssignments {
+    const { node, warnings } = this.node(ref);
+    const list = (node as { preAssignments?: TwMockAssignment[]; postAssignments?: TwMockAssignment[] })[kind === 'preAssignment' ? 'preAssignments' : 'postAssignments'];
+    if (!list || list.length === 0) throw new TwMockError(`${this.nodeLabel(node)} has no ${kind === 'preAssignment' ? 'pre' : 'post'}-assignments.`);
+    return new TwMockAssignments({ object: this.model.name, node: node.name || node.id, kind }, list, [...this.warnings, ...warnings]);
+  }
+}
+
+/** A script of the export, ready to run. */
+export class TwMockScript {
+  constructor(
+    /** Object, node and kind: the vm file name is "<object>/<node>/<kind>". */
+    readonly source: TwMockScriptSource,
+    /** The script as written. */
+    readonly text: string,
+    /** Warnings of the lookup, repeated in every run result. */
+    readonly warnings: readonly string[],
+  ) {}
+
+  /** Runs the script; tw.local is changed in place. */
+  run(tw: Tw, options: RunOptions = {}): RunResult {
+    const { logs, warnings } = execute(tw, this.text, this.source, 'script', options);
+    return { logs, warnings: [...this.warnings, ...warnings] };
+  }
+
+  /** Compiles the script without running it; a syntax error throws TwMockScriptError. */
+  compile(): void {
+    compile(this.text, this.source);
+  }
+}
+
+/** One BPD pre- or post-assignment (twx-kit TwxAssignment). */
+export interface TwMockAssignment {
+  target: string;
+  value: string;
+}
+
+/** An assignment that ran: its text and the value it assigned. */
+export interface AssignmentResult extends TwMockAssignment {
+  result: unknown;
+}
+
+/** The result of BPD pre- or post-assignments. */
+export interface AssignmentsRunResult extends RunResult {
+  /** Each assignment in the order it ran. */
+  assignments: AssignmentResult[];
+}
+
+/** The pre- or post-assignments of a BPD activity: `target = value`, in order. */
+export class TwMockAssignments {
+  constructor(
+    readonly source: TwMockScriptSource,
+    readonly assignments: readonly TwMockAssignment[],
+    readonly warnings: readonly string[],
+  ) {}
+
+  /** Evaluates each value and assigns it to its target, in order. */
+  run(tw: Tw, options: RunOptions = {}): AssignmentsRunResult {
+    const logs: LogEntry[] = [];
+    const warnings = [...this.warnings];
+    const done: AssignmentResult[] = [];
+    const state = stateOf(tw);
+    this.assignments.forEach((a, i) => {
+      const source = this.at(i);
+      const value = execute(tw, a.value, source, 'expression', options);
+      const result = fromScript(value.value, state);
+      const assigned = execute(tw, `${a.target} = __twMockValue;`, source, 'script', options, { __twMockValue: result });
+      logs.push(...value.logs, ...assigned.logs);
+      warnings.push(...value.warnings, ...assigned.warnings);
+      done.push({ target: a.target, value: a.value, result });
+    });
+    return { logs, warnings, assignments: done };
+  }
+
+  /** Compiles every value and target without running them. */
+  compile(): void {
+    this.assignments.forEach((a, i) => {
+      compile(a.value, this.at(i), 'expression');
+      compile(`${a.target} = __twMockValue;`, this.at(i));
+    });
+  }
+
+  private at(i: number): TwMockScriptSource {
+    return { ...this.source, kind: `${this.source.kind}[${i + 1}]` };
+  }
+}
+
+/** An exclusive gateway of a service or a BPD. */
+export class TwMockGateway {
+  constructor(
+    private readonly model: TwxService | TwxProcess,
+    readonly node: Extract<TwxNode, { kind: 'gateway' }>,
+    /** Service flows test conditions in conditionOrder; BPD conditions have no order. */
+    readonly rules: 'service' | 'bpd',
+    readonly warnings: readonly string[],
+  ) {}
+
+  /** The flow the gateway takes with this tw. */
+  decide(tw: Tw, options: RunOptions = {}): GatewayDecision {
+    const decision = decideGateway(this.model, this.node, this.rules, tw, options);
+    return { ...decision, warnings: [...this.warnings, ...decision.warnings] };
+  }
+
+  /** Compiles every condition without evaluating it. */
+  compile(): void {
+    gatewayCompile(this.model, this.node);
+  }
+}
