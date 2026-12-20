@@ -1,0 +1,105 @@
+// The maintainer's sample exports (local/fixtures/tw-mock-sample.twx and
+// tw-mock-sample-2.twx, never committed): loading with the packed toolkits,
+// compiling every script, assignment and condition without running it, a
+// BPD pre-assignment run, and (second sample) the service walked from its
+// start to its gateway in each environment type. Skipped when the files are
+// not there (CI). Writes counts only (no names or values) to
+// local/output/tw-mock/.
+
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
+import type { TwxNode, TwxProcess, TwxService } from 'twx-kit';
+import { describe, expect, it } from 'vitest';
+import { loadTwx, type TwMockApp } from '../src/index';
+import { LOCAL_FIXTURE_DIR, LOCAL_OUTPUT_DIR } from './localFixtures';
+
+const SAMPLES = ['tw-mock-sample.twx', 'tw-mock-sample-2.twx'];
+
+/** The services and BPDs of an export that have a model (sub-process diagram objects left out). */
+function flowObjects(app: TwMockApp): Array<TwxService | TwxProcess> {
+  return app.twx.archive.objects
+    .filter((e) => e.inArchive && (e.kind === 'service' || e.kind === 'bpd'))
+    .map((e) => app.twx.readObjectNow(e.id))
+    .filter((m): m is TwxService | TwxProcess => (m?.kind === 'service' || m?.kind === 'bpd') && m.hasModel && !(m.kind === 'bpd' && m.parentBpdId));
+}
+
+const runnerOf = (app: TwMockApp, m: TwxService | TwxProcess) => (m.kind === 'service' ? app.service(m.id) : app.process(m.id));
+
+for (const sample of SAMPLES) {
+  const file = LOCAL_FIXTURE_DIR ? path.join(LOCAL_FIXTURE_DIR, sample) : undefined;
+  describe.skipIf(!file || !existsSync(file))(`local sample ${sample}`, () => {
+    it('loads with its toolkits and compiles every server script, pre/post script, BPD assignment and gateway condition', async () => {
+      const started = Date.now();
+      const app = await loadTwx(file!);
+      const loadMs = Date.now() - started;
+      const counts = { scripts: 0, prePost: 0, assignments: 0, gateways: 0 };
+      for (const m of flowObjects(app)) {
+        const runner = runnerOf(app, m);
+        const clientSide = m.kind === 'service' && m.serviceType === 'clientSideHumanService';
+        for (const n of m.nodes as TwxNode[]) {
+          if (n.kind === 'script' && n.script?.kind === 'server') {
+            runner.script(n.id).compile();
+            counts.scripts++;
+          }
+          if (n.kind === 'gateway' && n.gatewayType === 'exclusive') {
+            runner.gateway(n.id).compile();
+            counts.gateways++;
+          }
+          if (clientSide) continue;
+          const holder = n as { preAssignment?: unknown; postAssignment?: unknown; preAssignments?: unknown[]; postAssignments?: unknown[] };
+          if (holder.preAssignment || holder.preAssignments?.length) {
+            runner.preAssignment(n.id).compile();
+            counts[m.kind === 'bpd' ? 'assignments' : 'prePost']++;
+          }
+          if (holder.postAssignment || holder.postAssignments?.length) {
+            runner.postAssignment(n.id).compile();
+            counts[m.kind === 'bpd' ? 'assignments' : 'prePost']++;
+          }
+        }
+      }
+      expect(counts.scripts + counts.prePost + counts.assignments).toBeGreaterThan(0);
+      if (LOCAL_OUTPUT_DIR) {
+        mkdirSync(LOCAL_OUTPUT_DIR, { recursive: true });
+        const summary = { sample, loadMs, toolkits: app.twx.toolkits().length, businessObjects: app.registry.byName.size, warnings: app.warnings.length, ...counts };
+        writeFileSync(path.join(LOCAL_OUTPUT_DIR, `${sample}.summary.json`), `${JSON.stringify(summary, null, 2)}\n`);
+      }
+    }, 120_000);
+
+    it('runs the pre-assignments of a BPD activity in order', async () => {
+      const app = await loadTwx(file!);
+      const bpd = flowObjects(app).find((m): m is TwxProcess => m.kind === 'bpd' && m.nodes.some((n) => (n as { preAssignments?: unknown[] }).preAssignments?.length));
+      expect(bpd).toBeDefined();
+      const node = bpd!.nodes.find((n) => (n as { preAssignments?: unknown[] }).preAssignments?.length)!;
+      const runner = app.process(bpd!.id);
+      const tw = runner.createTw({ environment: 'development' });
+      const result = runner.preAssignment(node.id).run(tw);
+      const expected = (node as { preAssignments: Array<{ target: string }> }).preAssignments;
+      expect(result.assignments.map((a) => a.target)).toEqual(expected.map((a) => a.target));
+      for (const a of result.assignments) expect(a.result).not.toBeUndefined();
+    }, 120_000);
+
+    it.runIf(sample === 'tw-mock-sample-2.twx')('walks the service to its gateway: the condition flow in one environment type, the default flow in the other three', async () => {
+      const app = await loadTwx(file!);
+      const service = flowObjects(app).find((m): m is TwxService => m.kind === 'service' && m.nodes.some((n) => n.kind === 'gateway'));
+      expect(service).toBeDefined();
+      const runner = app.service(service!.id);
+      const gateway = service!.nodes.find((n) => n.kind === 'gateway')!;
+      const start = service!.nodes.find((n) => n.kind === 'event' && n.position === 'start')!;
+      const taken: boolean[] = [];
+      for (const environment of ['development', 'test', 'staging', 'production']) {
+        const tw = runner.createTw({ environment });
+        let at: string | undefined = start.id;
+        for (let steps = 0; at !== undefined && at !== gateway.id && steps < 20; steps++) {
+          const node = service!.nodes.find((n) => n.id === at)!;
+          if ((node as { preAssignment?: unknown }).preAssignment) runner.preAssignment(at).run(tw);
+          if (node.kind === 'script') runner.script(at).run(tw);
+          if ((node as { postAssignment?: unknown }).postAssignment) runner.postAssignment(at).run(tw);
+          at = service!.flows.find((f) => f.sourceId === at)?.targetId;
+        }
+        expect(at).toBe(gateway.id);
+        taken.push(runner.gateway(gateway.id).decide(tw).isDefault);
+      }
+      expect(taken.filter((isDefault) => !isDefault)).toHaveLength(1);
+    }, 120_000);
+  });
+}

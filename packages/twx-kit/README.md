@@ -5,7 +5,7 @@ Reads IBM Business Automation Workflow `.twx` exports into a plain, UI-independe
 It is shared by two tools in this repository:
 
 - **Lanescope**, the read-only diagram viewer (`packages/lanescope`).
-- **tw-mock** (planned), a test runner for server-side BAW scripts.
+- **tw-mock** (`packages/tw-mock`, work in progress), which runs server-side BAW scripts in Node with a mock `tw`.
 
 ## Status
 

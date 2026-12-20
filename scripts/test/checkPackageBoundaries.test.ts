@@ -1,8 +1,8 @@
 // scripts/check-package-boundaries.mjs on two made-up packages in a temporary
 // folder: one imports the other through a relative path (a violation), the
 // other imports it by name and stays inside its own folder (clean). Then the
-// allowed dependencies between lanescope, lanescope-core and twx-kit, on
-// made-up packages of those names.
+// allowed dependencies between lanescope, lanescope-core and twx-kit, and
+// tw-mock's, on made-up packages of those names.
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -105,6 +105,31 @@ describe('check-package-boundaries', () => {
         "packages/twx-diff/src/d.ts:2: 'twx-kit' twx-diff/src/ imports twx-kit only through twx-kit/core (twx-kit's Node-free entry)",
         "packages/twx-diff/src/d.ts:3: 'lanescope-core' twx-diff may not import lanescope-core (allowed: twx-kit)",
         "packages/twx-kit/src/c.ts:1: 'lanescope-core' twx-kit may not import lanescope-core (allowed: no workspace package)",
+      ]);
+    } finally {
+      rmSync(deps, { recursive: true, force: true });
+    }
+  });
+
+  it('lets tw-mock import twx-kit through any entry and nothing else, and no package import tw-mock', () => {
+    const deps = mkdtempSync(path.join(tmpdir(), 'boundaries-tw-mock-'));
+    const put = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(deps, file)), { recursive: true });
+      writeFileSync(path.join(deps, file), text);
+    };
+    try {
+      for (const name of ['tw-mock', 'twx-kit', 'twx-diff', 'lanescope-core', 'lanescope']) put(`packages/${name}/package.json`, JSON.stringify({ name }));
+      put('packages/tw-mock/src/a.ts', "import { openTwx } from 'twx-kit';\nimport { readBpd } from 'twx-kit/readers';\nimport { diffApps } from 'twx-diff';\nimport { x } from 'lanescope-core';\nexport { openTwx, readBpd, diffApps, x };\n");
+      put('packages/tw-mock/test/a.test.ts', "import { syntheticTwx } from 'twx-kit/testing';\nexport { syntheticTwx };\n");
+      put('packages/twx-diff/src/b.ts', "import { loadTwx } from 'tw-mock';\nexport { loadTwx };\n");
+      put('packages/lanescope/src/c.ts', "import { createTw } from 'tw-mock';\nexport { createTw };\n");
+      const result = spawnSync(process.execPath, [SCRIPT, '--root', deps], { encoding: 'utf8' });
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n').slice(1).map((l) => l.trim())).toEqual([
+        "packages/lanescope/src/c.ts:1: 'tw-mock' lanescope may not import tw-mock (allowed: lanescope-core, twx-diff, twx-diff-report, twx-kit)",
+        "packages/tw-mock/src/a.ts:3: 'twx-diff' tw-mock may not import twx-diff (allowed: twx-kit)",
+        "packages/tw-mock/src/a.ts:4: 'lanescope-core' tw-mock may not import lanescope-core (allowed: twx-kit)",
+        "packages/twx-diff/src/b.ts:1: 'tw-mock' twx-diff may not import tw-mock (allowed: twx-kit)",
       ]);
     } finally {
       rmSync(deps, { recursive: true, force: true });

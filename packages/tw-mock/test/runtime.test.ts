@@ -1,0 +1,228 @@
+// The runtime without an export: createTw, TWList, tw.object, tw.system,
+// log, and the errors of runScript and evaluate.
+
+import type { TwxBusinessObject } from 'twx-kit';
+import { describe, expect, it } from 'vitest';
+import { createList, createTw, evaluate, isTwList, runScript, TwMap, TwMockError, TwMockNotMockedError, TwMockScriptError, twWarnings, typeOfObject } from '../src/index';
+
+const STRING = { raw: '/12.db884a3c-c533-44b7-bb2d-47bec8ad4022', id: '12.db884a3c-c533-44b7-bb2d-47bec8ad4022' };
+const INTEGER = { raw: '/12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d', id: '12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d' };
+const CRATE: TwxBusinessObject = {
+  kind: 'businessObject',
+  id: '12.crate',
+  name: 'Crate',
+  fields: [
+    { name: 'label', type: STRING, isList: false, required: false, hidden: false },
+    { name: 'slots', type: INTEGER, isList: false, required: false, hidden: false, defaultValue: '4' },
+    { name: 'items', type: STRING, isList: true, required: false, hidden: false },
+    { name: 'size', type: INTEGER, isList: false, required: false, hidden: false, defaultValue: 'large' },
+  ],
+};
+
+/** The error a call throws. */
+function thrown(fn: () => unknown): Error {
+  try {
+    fn();
+  } catch (e) {
+    return e as Error;
+  }
+  throw new Error('nothing thrown');
+}
+
+describe('createTw without an export', () => {
+  it('holds what the options give; arrays (nested too) become lists, the caller\'s objects are copied', () => {
+    const order = { lines: [{ sku: 'a' }], note: 'x' };
+    const tw = createTw({ local: { order, count: 1 }, epv: { Limits: { max: 3 } }, env: { URL: 'u' } });
+    expect(isTwList(tw.local.order.lines)).toBe(true);
+    expect(tw.local.order.lines[0]).toEqual({ sku: 'a' });
+    tw.local.order.note = 'y';
+    expect(order.note).toBe('x');
+    expect(tw.epv.Limits.max).toBe(3);
+    expect(tw.env.URL).toBe('u');
+    expect(tw.system.process.instanceId).toBe('1');
+  });
+
+  it('runs a script against it and collects the log, writing nothing to the console', () => {
+    const tw = createTw({ local: { a: 2 } });
+    const result = runScript(tw, 'tw.local.b = tw.local.a * 3;\nlog.info("b", tw.local.b);\nlog.warn("w");\nlog.error("e");\nlog.debug("d");');
+    expect(tw.local.b).toBe(6);
+    expect(result.logs).toEqual([
+      { level: 'info', message: 'b 6' },
+      { level: 'warn', message: 'w' },
+      { level: 'error', message: 'e' },
+      { level: 'debug', message: 'd' },
+    ]);
+    expect(JSON.stringify(tw.local)).toBe('{"a":2,"b":6}');
+  });
+
+  it('evaluates one expression (trailing semicolons and comments allowed)', () => {
+    const tw = createTw({ local: { total: 5 } });
+    expect(evaluate(tw, 'tw.local.total\t>\t0;').value).toBe(true);
+    expect(evaluate(tw, 'tw.local.total // a comment').value).toBe(5);
+    expect(evaluate(tw, '{ a: 1 }.a').value).toBe(1);
+  });
+
+  it('gives each run a context of its own', () => {
+    const tw = createTw();
+    runScript(tw, 'var leftover = 1;');
+    expect(() => runScript(tw, 'leftover;')).toThrow('leftover is not defined');
+  });
+});
+
+describe('TWList', () => {
+  it('offers index access, listLength (read and write), insertIntoList, removeIndex and listToNativeArray', () => {
+    const tw = createTw({ local: { list: ['a', 'c'] } });
+    runScript(
+      tw,
+      [
+        'var l = tw.local.list;',
+        'l.insertIntoList(1, "b");',
+        'l[3] = "d";',
+        'l.removeIndex(0);',
+        'tw.local.n = l.listLength;',
+        'tw.local.first = l[0];',
+        'tw.local.native = l.listToNativeArray();',
+        'l.listLength = 2;',
+      ].join('\n'),
+    );
+    expect(tw.local.n).toBe(3);
+    expect(tw.local.first).toBe('b');
+    expect(tw.local.native).toEqual(['b', 'c', 'd']);
+    expect(tw.local.list.listToNativeArray()).toEqual(['b', 'c']);
+    expect(twWarnings(tw)).toEqual([]);
+  });
+
+  it('answers .length like listLength with one warning per tw', () => {
+    const tw = createTw({ local: { list: [1, 2, 3] } });
+    const first = runScript(tw, 'tw.local.n = tw.local.list.length; tw.local.m = tw.local.list.length;');
+    expect(tw.local.n).toBe(3);
+    expect(first.warnings).toEqual(['A script used .length on a list: tw-mock answers like listLength, but whether a BAW list has .length is unverified on BAW. Use listLength.']);
+    expect(runScript(tw, 'tw.local.list.length;').warnings).toEqual([]);
+  });
+
+  it('visits the indexes with for-in (unverified on BAW)', () => {
+    const tw = createTw({ local: { list: ['x', 'y'] } });
+    runScript(tw, 'var keys = []; for (var k in tw.local.list) keys.push(k); tw.local.keys = keys.join(",");');
+    expect(tw.local.keys).toBe('0,1');
+  });
+
+  it('throws TwMockNotMockedError for other list methods, and range errors for bad indexes', () => {
+    const list = createList([1]);
+    expect(thrown(() => (list as unknown as { push(v: number): void }).push(2))).toBeInstanceOf(TwMockNotMockedError);
+    expect(() => (list as unknown as { listAddSelected(): void }).listAddSelected()).toThrow('TWList.listAddSelected is not mocked.');
+    expect(() => list.removeIndex(3)).toThrow('TWList.removeIndex(3): the index must be a whole number from 0 to 0.');
+    expect(() => list.insertIntoList(-1, 0)).toThrow(TwMockError);
+    expect(() => {
+      list.listLength = -1;
+    }).toThrow('the length must be a whole number of 0 or more');
+    expect(() => createList([]).removeIndex(0)).toThrow('the list is empty');
+    expect((list as unknown as { foo?: unknown }).foo).toBeUndefined();
+  });
+
+  it('writes a plain array to JSON and spreads in tests', () => {
+    const list = createList([{ a: 1 }, 'b']);
+    expect(JSON.stringify({ list })).toBe('{"list":[{"a":1},"b"]}');
+    expect([...list]).toEqual([{ a: 1 }, 'b']);
+    expect(Object.keys(list)).toEqual(['0', '1']);
+  });
+});
+
+describe('tw.object', () => {
+  it('builds business objects: defaults by the field type, undefined otherwise', () => {
+    const tw = createTw({ businessObjects: [CRATE] });
+    runScript(tw, 'tw.local.crate = new tw.object.Crate();');
+    expect(tw.local.crate).toEqual({ label: undefined, slots: 4, items: undefined, size: 'large' });
+    expect(Object.keys(tw.local.crate)).toEqual(['label', 'slots', 'items', 'size']);
+    expect(typeOfObject(tw.local.crate)).toBe('Crate');
+    expect(twWarnings(tw)).toEqual(['Default of Crate.size: "large" is not a Integer; it is kept as text.']);
+  });
+
+  it('builds lists of any known type', () => {
+    const tw = createTw({ businessObjects: [CRATE] });
+    runScript(tw, 'tw.local.a = new tw.object.listOf.Crate(); tw.local.b = new tw.object.listOf.String(); tw.local.a.insertIntoList(0, new tw.object.Crate());');
+    expect(tw.local.a.listLength).toBe(1);
+    expect(tw.local.b.elementType).toBe('String');
+  });
+
+  it('names a type it does not know, with the closest names', () => {
+    const tw = createTw({ businessObjects: [CRATE] });
+    expect(() => runScript(tw, 'new tw.object.Crat();')).toThrow('tw.object.Crat is not defined in this export or its toolkits. Closest names: Crate.');
+    expect(() => runScript(tw, 'new tw.object.listOf.Box();')).toThrow('tw.object.listOf.Box is not defined in this export or its toolkits.');
+  });
+
+  it('mocks Date, Map and NameValuePair; other System Data types throw', () => {
+    const tw = createTw();
+    runScript(
+      tw,
+      [
+        'tw.local.when = new tw.object.Date();',
+        'var m = new tw.object.Map();',
+        'm.put("a", 1);',
+        'tw.local.got = m.get("a");',
+        'tw.local.missing = m.get("b");',
+        'tw.local.has = m.containsKey("a");',
+        'tw.local.size = m.size();',
+        'tw.local.map = m;',
+        'tw.local.pair = new tw.object.NameValuePair();',
+      ].join('\n'),
+    );
+    expect(tw.local.when).toBeInstanceOf(Date);
+    expect(tw.local).toMatchObject({ got: 1, missing: null, has: true, size: 1, pair: { name: undefined, value: undefined } });
+    expect(tw.local.map).toBeInstanceOf(TwMap);
+    expect(JSON.stringify(tw.local.map)).toBe('{"a":1}');
+    const err = thrown(() => runScript(tw, 'new tw.object.XMLElement();'));
+    expect(err.cause).toBeInstanceOf(TwMockNotMockedError);
+    expect(err.message).toBe('script/-/server:1: tw.object.XMLElement is not mocked in tw-mock v1.');
+  });
+});
+
+describe('tw.system', () => {
+  it('returns what the test passed, deep-merged over the defaults', () => {
+    const tw = createTw({ system: { user: { fullName: 'Test User' }, process: { name: 'P' } } });
+    expect(tw.system.user.fullName).toBe('Test User');
+    expect(tw.system.process).toMatchObject({ instanceId: '1', name: 'P' });
+  });
+
+  it('names the option for a path that was not passed', () => {
+    const err = thrown(() => runScript(createTw(), 'log.info(tw.system.user.fullName);'));
+    expect(err).toBeInstanceOf(TwMockScriptError);
+    expect(err.cause).toBeInstanceOf(TwMockNotMockedError);
+    expect((err as TwMockScriptError).originalMessage).toBe('tw.system.user is not mocked. Pass system: { user: … } to createTw.');
+    expect(() => createTw({ system: { user: {} } }).system.user.fullName).toThrow('tw.system.user.fullName is not mocked. Pass system: { user: { fullName: … } } to createTw.');
+  });
+
+  it('says that service calls are out of scope, and runs a stub the test passes', () => {
+    expect(() => runScript(createTw(), 'tw.system.executeServiceByName("X", {});')).toThrow(
+      'tw.system.executeServiceByName calls a service or a process on the server: service calls are out of scope in tw-mock v1.',
+    );
+    const tw = createTw({ system: { executeServiceByName: (name: string) => ({ ran: name }) } });
+    runScript(tw, 'tw.local.r = tw.system.executeServiceByName("X", {});');
+    expect(tw.local.r).toEqual({ ran: 'X' });
+  });
+});
+
+describe('script errors', () => {
+  it('reports a syntax error with its line', () => {
+    const err = thrown(() => runScript(createTw(), 'var a = 1;\nvar = ;', { name: 'Obj' })) as TwMockScriptError;
+    expect(err).toMatchObject({ object: 'Obj', line: 2, filename: 'Obj/-/server' });
+  });
+
+  it('hints at E4X for an XML literal, and throws for Packages, java and XML', () => {
+    expect(() => runScript(createTw(), 'var x = <order id="1"/>;')).toThrow('(E4X XML literals are not supported)');
+    expect(() => runScript(createTw(), 'Packages.java.lang.System.exit(0);')).toThrow('Packages.* (Java classes) is out of scope in tw-mock');
+    expect(() => runScript(createTw(), 'java.lang.Thread.sleep(1);')).toThrow('java.* (Java classes) is out of scope');
+    expect(() => runScript(createTw(), 'new XML("<a/>");')).toThrow('XML (E4X) is not mocked in tw-mock v1.');
+  });
+
+  it('stops a script at the time limit', () => {
+    const err = thrown(() => runScript(createTw({ timeout: 50 }), 'while (true) {}')) as TwMockScriptError;
+    expect(err.originalMessage).toBe('timed out after 50 ms');
+    expect(() => runScript(createTw(), 'for (;;) {}', { timeout: 20 })).toThrow('timed out after 20 ms');
+  });
+
+  it('keeps the error the script threw as the cause', () => {
+    const err = thrown(() => runScript(createTw(), 'throw new Error("custom");'));
+    expect(err.message).toBe('script/-/server:1: custom');
+    expect((err.cause as Error).message).toBe('custom');
+  });
+});
