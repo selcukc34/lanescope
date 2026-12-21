@@ -1,6 +1,6 @@
 // Checks over the scripts of an export. One check so far: strict ES5 (es5.ts).
 
-import { checkEs5, type Es5Finding } from './es5';
+import { checkEs5, LINE_BREAK, type Es5Finding } from './es5';
 import type { ScriptEntry } from './scripts';
 
 export interface CheckOptions {
@@ -67,7 +67,7 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
           clientSide: entry.clientSide,
           ...finding,
         };
-        Object.defineProperty(problem, SOURCE_LINE, { value: part.text.split('\n')[finding.line - 1] ?? '', enumerable: false });
+        Object.defineProperty(problem, SOURCE_LINE, { value: part.text.split(LINE_BREAK)[finding.line - 1] ?? '', enumerable: false });
         problems.push(problem);
       }
     }

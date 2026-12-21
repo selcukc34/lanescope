@@ -2,6 +2,14 @@
 // fast-xml-parser. TWX content is untrusted: documents with a DOCTYPE are
 // rejected (no entity declarations, no external entities). Lookups use
 // local names, so namespace prefixes (ns15:, p:) do not matter.
+//
+// References are decoded here, not by the parser: fast-xml-parser decodes
+// numeric character references (&#xD;, &#13;) only with htmlEntities on,
+// which also decodes HTML names XML does not have (&nbsp;). BAW writes a
+// CR in script text, documentation and descriptions as &#xD;, so those
+// stayed as written. decodeReferences decodes the five XML entities and
+// numeric references in one pass, in text and attribute values (CDATA is
+// left alone): &amp;#13; becomes the text "&#13;", never a CR.
 
 import { XMLParser } from 'fast-xml-parser';
 import type { TwxRawElement } from './model';
@@ -28,7 +36,8 @@ const parser = new XMLParser({
   parseTagValue: false,
   trimValues: false,
   cdataPropName: '#cdata',
-  processEntities: true,
+  // decodeReferences does it (see above).
+  processEntities: false,
   htmlEntities: false,
   ignoreDeclaration: true,
   ignorePiTags: true,
@@ -73,8 +82,27 @@ function toElements(nodes: OrderedNode[]): XmlElement[] {
   return out;
 }
 
+const REFERENCE = /&(?:(lt|gt|amp|quot|apos)|#([0-9]+)|#x([0-9a-fA-F]+));/g;
+const XML_ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
+/**
+ * Decodes the five predefined XML entities and numeric character references
+ * (&#13; &#xD; …) in one pass, so the result is never decoded again. A
+ * reference to a code point XML does not allow (0, a surrogate, above
+ * U+10FFFF) and any other name are left as written.
+ */
+export function decodeReferences(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(REFERENCE, (whole, name: string | undefined, dec: string | undefined, hex: string | undefined) => {
+    if (name !== undefined) return XML_ENTITIES[name];
+    const code = dec !== undefined ? parseInt(dec, 10) : parseInt(hex as string, 16);
+    if (!Number.isFinite(code) || code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return whole;
+    return String.fromCodePoint(code);
+  });
+}
+
 function textOf(node: OrderedNode): string {
-  if ('#text' in node) return String(node['#text']);
+  if ('#text' in node) return decodeReferences(String(node['#text']));
   if ('#cdata' in node && Array.isArray(node['#cdata'])) {
     return (node['#cdata'] as OrderedNode[]).map((n) => String(n['#text'] ?? '')).join('');
   }
@@ -86,7 +114,7 @@ function attributes(raw: unknown): Record<string, string> {
   if (raw && typeof raw === 'object') {
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
       if (key.startsWith('xmlns')) continue;
-      out[localName(key)] = String(value);
+      out[localName(key)] = decodeReferences(String(value));
     }
   }
   return out;

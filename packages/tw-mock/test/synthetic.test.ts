@@ -320,3 +320,17 @@ describe('identity: by name, id as fallback', () => {
     expect(() => app.process('Ship Order')).toThrow(TwMockError);
   });
 });
+
+describe('Format Address (characterReferences: CRs written as &#xD;)', () => {
+  it('checks clean, runs, and keeps escaped text as text', async () => {
+    const crApp = await loadTwx(await syntheticTwxBytes({ characterReferences: true }));
+    expect(await crApp.check({ es5: true })).toMatchObject({ problems: [], withProblems: 0 });
+    const svc = crApp.service('Format Address');
+    const tw = svc.createTw({ local: { street: 'Main St 1', city: 'Springfield' } });
+    svc.script('Join Lines').run(tw);
+    expect(tw.local.address).toBe('Main St 1, Springfield');
+    expect(tw.local.note).toBe('&#13; and &amp; stay as text');
+    expect(svc.gateway('Has City?').decide(svc.createTw({ local: { city: 'Springfield' } }))).toMatchObject({ isDefault: false });
+    expect(svc.gateway('Has City?').decide(svc.createTw({ local: { city: '' } }))).toMatchObject({ isDefault: true });
+  });
+});
