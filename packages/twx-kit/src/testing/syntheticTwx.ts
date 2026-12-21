@@ -65,6 +65,10 @@
 // and its script holds the text "&#13;" and "&amp;" written once escaped
 // (see "Character reference objects").
 //
+// With `scenarios`, the export also holds service flow "Quote Order", whose
+// scripts throw a BPM error, call a service by name and read the time (see
+// "Scenario objects").
+//
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
 //   BPD "Handle Returns"   Start -> Approve Return -> Second Look -> End;
@@ -833,6 +837,8 @@ export interface SyntheticOptions {
   scripting?: boolean;
   /** Also a service flow whose CRs are written as character references (see "Character reference objects" below). */
   characterReferences?: boolean;
+  /** Also the service flow tw-mock's YAML tests run (see "Scenario objects" below). */
+  scenarios?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1152,6 +1158,73 @@ tw.local.note = "&amp;#13; and &amp;amp; stay as text";</script></scriptTask>
           <sequenceFlow id="address:flow:no" sourceRef="address:has-city" targetRef="address:end"/>
         </process>
       </definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+// ---------------------------------------------------------------------------
+// Scenario objects (`scenarios`), for tw-mock's YAML tests: scripts that
+// throw a BPM error, call a service by name and read the time.
+//
+//   service flow "Quote Order"   inputs amount, customerId; outputs total,
+//     customerName, quotedAt (Date)
+//     Start -> Validate (tw.system.throwError("INVALID_AMOUNT", ...) for a
+//     negative amount) -> Look Up Customer (tw.system.executeServiceByName
+//     "Get Customer") -> Compute Quote (total, new tw.object.Date(), a log)
+//     -> Large? -> "large" Review (tw.local.total > 1000) | default
+//     "small" Auto Approve
+
+export const QUOTE_SERVICE_ID = '1.00000000-0000-4000-8000-000000000060';
+
+const SCENARIO_OBJECTS = `
+    <object id="${QUOTE_SERVICE_ID}" name="Quote Order" type="process"/>`;
+
+const QUOTE_DATE = '12.68474ab0-d56f-47ee-b7e9-510b45a2a8be';
+
+const quoteParameter = (name: string, direction: 1 | 2, classId: string, seq: number) =>
+  `<processParameter name="${name}"><processParameterId>2055.quote-${name}</processParameterId><parameterType>${direction}</parameterType><classId>${classId}</classId><isArrayOf>false</isArrayOf><seq>${seq}</seq><hasDefault>false</hasDefault></processParameter>`;
+const quoteIo = (tag: 'dataInput' | 'dataOutput', name: string, type: string) => `<ns3:${tag} id="2055.quote-${name}" name="${name}" itemSubjectRef="itm.${type}"/>`;
+const quoteScript = (id: string, name: string, lines: string[]) =>
+  `<ns3:scriptTask id="${id}" name="${name}" scriptFormat="text/x-javascript"><ns3:script>${escapeXml(lines.join('\n'))}</ns3:script></ns3:scriptTask>`;
+
+const QUOTE_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${QUOTE_SERVICE_ID}" name="Quote Order">
+    <processType>12</processType>
+    ${quoteParameter('amount', 1, DECIMAL, 1)}
+    ${quoteParameter('customerId', 1, STRING, 2)}
+    ${quoteParameter('total', 2, DECIMAL, 3)}
+    ${quoteParameter('customerName', 2, STRING, 4)}
+    ${quoteParameter('quotedAt', 2, QUOTE_DATE, 5)}
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL">
+        <ns3:process id="quote">
+          <ns3:ioSpecification>
+            ${quoteIo('dataInput', 'amount', DECIMAL)}
+            ${quoteIo('dataInput', 'customerId', STRING)}
+            ${quoteIo('dataOutput', 'total', DECIMAL)}
+            ${quoteIo('dataOutput', 'customerName', STRING)}
+            ${quoteIo('dataOutput', 'quotedAt', QUOTE_DATE)}
+          </ns3:ioSpecification>
+          <ns3:startEvent id="quote:start" name="Start"/>
+          ${quoteScript('quote:validate', 'Validate', ['if (tw.local.amount < 0) {', '  tw.system.throwError("INVALID_AMOUNT", "The amount must not be negative.");', '}'])}
+          ${quoteScript('quote:customer', 'Look Up Customer', [
+            'var result = tw.system.executeServiceByName("Get Customer", { id: tw.local.customerId });',
+            'tw.local.customerName = result.customer.name;',
+            'log.info("customer " + tw.local.customerName);',
+          ])}
+          ${quoteScript('quote:compute', 'Compute Quote', ['tw.local.total = tw.local.amount * 1.2;', 'tw.local.quotedAt = new tw.object.Date();', 'log.info("quoted " + tw.local.total);'])}
+          <ns3:exclusiveGateway id="quote:large" name="Large?" default="quote:flow:small"/>
+          <ns3:endEvent id="quote:review" name="Review"/>
+          <ns3:endEvent id="quote:auto" name="Auto Approve"/>
+          <ns3:sequenceFlow id="quote:flow:start" sourceRef="quote:start" targetRef="quote:validate"/>
+          <ns3:sequenceFlow id="quote:flow:validate" sourceRef="quote:validate" targetRef="quote:customer"/>
+          <ns3:sequenceFlow id="quote:flow:customer" sourceRef="quote:customer" targetRef="quote:compute"/>
+          <ns3:sequenceFlow id="quote:flow:compute" sourceRef="quote:compute" targetRef="quote:large"/>
+          <ns3:sequenceFlow id="quote:flow:large" name="large" sourceRef="quote:large" targetRef="quote:review"><ns3:conditionExpression>tw.local.total &gt; 1000</ns3:conditionExpression></ns3:sequenceFlow>
+          <ns3:sequenceFlow id="quote:flow:small" name="small" sourceRef="quote:large" targetRef="quote:auto"/>
+        </ns3:process>
+      </ns3:definitions>
     </bpmn2Model>
   </process>
 </teamworks>`;
@@ -1489,6 +1562,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   if (options.generated) packageXml = packageXml.replace('\n  </objects>', `${GENERATED_OBJECTS}\n  </objects>`);
   if (options.scripting) packageXml = packageXml.replace('\n  </objects>', `${SCRIPTING_OBJECTS}\n  </objects>`);
   if (options.characterReferences) packageXml = packageXml.replace('\n  </objects>', `${CHARACTER_REFERENCE_OBJECTS}\n  </objects>`);
+  if (options.scenarios) packageXml = packageXml.replace('\n  </objects>', `${SCENARIO_OBJECTS}\n  </objects>`);
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -1527,6 +1601,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
     zip.file(`objects/${HELPER_B_ID}.xml`, helperService(HELPER_B_ID, 'b'));
   }
   if (options.characterReferences) zip.file(`objects/${ADDRESS_SERVICE_ID}.xml`, ADDRESS_SERVICE);
+  if (options.scenarios) zip.file(`objects/${QUOTE_SERVICE_ID}.xml`, QUOTE_SERVICE);
   if (options.toolkits) {
     zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);
     zip.file(KIT_ENTRY, await syntheticKitBytes({ scripting: options.scripting }));

@@ -18,7 +18,7 @@ export {
   type AssignmentResult,
   type AssignmentsRunResult,
 } from './app';
-export { createTw, twWarnings, DEFAULT_TIMEOUT_MS, type Tw, type TwOptions } from './tw';
+export { createTw, twWarnings, fixedDate, DEFAULT_TIMEOUT_MS, type Tw, type TwOptions } from './tw';
 export { runScript, evaluate, type LogEntry, type RunResult, type RunOptions } from './vm';
 export type { GatewayDecision, FlowTest } from './gateway';
 export { createList, isTwList, type TwList } from './list';
@@ -33,4 +33,31 @@ export { extractScripts, type ExtractedFile, type ExtractOptions, type ExtractRe
 export { initProject, type InitOptions } from './init';
 export { safeSegment } from './paths';
 export { runCli, type CliIo, type CliOptions } from './cli';
+export {
+  runScenario,
+  expandCases,
+  checkScenario,
+  stepsOf,
+  STEP_KINDS,
+  TwMockStubError,
+  type Scenario,
+  type ScenarioCase,
+  type ScenarioInputs,
+  type ScenarioExpect,
+  type ScenarioStep,
+  type ServiceStub,
+  type StepKind,
+  type RunScenarioOptions,
+  type ScenarioResult,
+  type CaseResult,
+  type CaseStatus,
+  type RanStep,
+  type ServiceCall,
+  type ScriptFailure,
+  type SnapshotStatus,
+} from './scenario';
+export { match, matches, checkExpectation, describe as describeValue, MATCHERS, DEFAULT_TOLERANCE, type Mismatch, type MatcherName, type ExpectationProblem } from './match';
+export { toSnapshotValue, diffSnapshots, renderSnapshotFile, parseSnapshotFile, SNAPSHOT_VERSION, type CaseSnapshot } from './snapshot';
+export { parseScenarioYaml, TwMockScenarioFileError, type ScenarioFile, type ScenarioFileProblem } from './yamlScenario';
+export { runTests, snapshotPathOf, DEFAULT_RESULTS, RESULTS_SCHEMA, type TestOptions } from './testCommand';
 export { VERSION } from './version';

@@ -2,7 +2,7 @@
 
 tw-mock runs the server-side JavaScript of a BAW `.twx` export in Node with a mock `tw`. It reads the export with twx-kit (its raw model, see [twx-kit's design](../../twx-kit/docs/design.md): "Added for tw-mock", "Addressing scripts", "Spike: a runner on the raw model" and the run-time facts in "Next steps"). Where a behaviour was observed on a BAW server, tw-mock follows it; everything else is an assumption, listed under **Open run-time questions** at the end. That list is the input of the golden tests against a server.
 
-The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. The command line checks scripts against strict ES5, extracts them and prepares a project (see "Strict ES5" and "Command line"). YAML test files, `tw-mock test`, scaffolding, snapshots, nested calls and running a whole flow come later.
+The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. Scenarios run a list of such steps per test case, from YAML files with `tw-mock test` or from a TypeScript test with `runScenario` (see "Scenarios"). The command line also checks scripts against strict ES5, extracts them and prepares a project (see "Strict ES5" and "Command line"). An HTML report, scaffolding, nested calls and running a whole flow come later.
 
 ## API
 
@@ -30,12 +30,17 @@ TwMockGateway      .decide(tw, { timeout? }): GatewayDecision            .compil
 GatewayDecision = { id, name, targetId, targetName, isDefault, tested: FlowTest[], logs, warnings }
 
 type TwMockRef = string | { name?: string; id?: string }
-AppTwOptions = { local?, epv?, env?, system?, environment?, timeout? }
+AppTwOptions = { local?, epv?, env?, system?, environment?, clock?, timeout? }
 
-createTw(options?: { local?, epv?, env?, system?, timeout?, businessObjects? }): Tw    // without an export
+createTw(options?: { local?, epv?, env?, system?, clock?, timeout?, businessObjects? }): Tw    // without an export
 runScript(tw, text, { name?, timeout? }): RunResult
 evaluate(tw, expression, { name?, timeout? }): { value } & RunResult
 twWarnings(tw): readonly string[]
+
+runScenario(app, scenario: Scenario, options?: { filter?, snapshots?, updateSnapshots?, ci? }): ScenarioResult
+match(actual, expected, path?): Mismatch[]        matches(actual, expected): boolean
+parseScenarioYaml(text, file): { scenario, twx?, positionOf(keyPath) }
+runTests(options, io): Promise<number>            // tw-mock test
 ```
 
 Deviations from the first proposal of the API, and why:
@@ -148,6 +153,127 @@ Index access (`list[i]`, writing past the end lengthens the list), `listLength` 
 
 Both: a gateway with one outgoing flow and no condition takes it (a merging gateway); an empty condition counts as none; a condition that throws is a `TwMockScriptError` naming the gateway and the flow. A condition is compiled only when its turn comes, not when the export is loaded or the decision starts: one that does not compile (seen in exports: an operator without a right side) fails then, with the gateway, the flow, the condition text and the syntax error; when an earlier condition holds (service flows), it is never looked at, as on BAW. Only exclusive gateways are decided in this version.
 
+### The clock
+
+`clock` (an ISO text, a `Date` or milliseconds) fixes the time scripts see: in the script's context `Date` is replaced by a stand-in whose `new Date()` and `Date.now()` give the clock's time and whose `Date()` gives its text; with arguments it is `Date`. `new tw.object.Date()` gives the clock's time too. Without `clock`, the real time (the context's own `Date`). A text that is not a date is an error when the `tw` is made.
+
+## Scenarios
+
+A scenario is the test cases of one service or BPD. `tw-mock test` reads it from a YAML file; `runScenario` takes it as an object (the same shape), so a Vitest or Jest test uses the same rules and messages.
+
+```yaml
+twx: ../exports/OrderApp.twx       # optional
+service: Price Order               # or process; a name, an id, or { name, id }
+defaults: { environment, epv, env, system, clock, services, timeout, local }
+cases:
+  - name: …                        # unique in the file (after each)
+    local / epv / env / system / environment / clock / services / timeout
+    script | preAssignment | postAssignment | gateway: <node>   # or steps: [ { script: … }, { gateway: … } ]
+    each: { <local name>: [values] }
+    expect: { local, path, throws, error, logs, warnings, calls }
+```
+
+### Running a case
+
+1. `defaults` and the case are merged: `local`, `epv`, `env` and `system` deep (plain objects key by key), `services` by service name, the rest replaced. `each` makes one case per value (per combination of several keys, in key order), setting `tw.local.<key>` and adding `(<key>: <value>, …)` to the name.
+2. The object and every step's node are found by identity (see "Identity") before anything runs. One that is not found gives the case the status **error** (the closest names in the message, the line in the file); the CLI exits 2.
+3. `createTw` of the object with the merged inputs, `clock` and the time limit; `tw.system.executeServiceByName` is the stub (unless `system` passes one: only possible from TypeScript).
+4. The steps run in order on that `tw`, each with what is left of the case's `timeout` (default 5000 ms: the limit is per case, not per step). The first error stops the case.
+5. The expectations are checked, every one, and each mismatch becomes a sentence. When the case stopped on an error it does not expect, that error is the only failure (what it expected after that point follows from it).
+
+A case is **passed**, **failed** (an expectation not met, a script that failed, a snapshot that differs) or **error** (it cannot run as written). Cases are isolated: a `tw` each, a stub call list each.
+
+### Decisions on the format
+
+- **YAML 1.2 core schema** (`yaml`, ISC), nothing else: `resolveKnownTags: false` (no `!!binary`, `!!timestamp`, …), no custom tags, no merge keys, unique keys, one document. Dates stay text, so a value is what it looks like. Anchors and aliases are allowed (a step list used twice); at most 100 aliases, each checked where it is used.
+- **Checked when read.** Every key of the format is known: an unknown one is reported with its line and column and the closest known key (edit distance, as for node names). Values have their type checked (an envTypeId written as a number, `2093.0`, is an error that says to quote it: YAML reads it as `2093`). Free maps (`local`, `epv`, `env`, `system`, stub `returns` and `when`) are not checked, but a `$` key inside an expectation is. All problems of a file are reported at once, in line order.
+- **One target key or `steps`.** The single-target form is a shorthand for a one-step list. A step is a map with exactly one key, so that it reads as a line (`- gateway: Has Total?`).
+- **`path`** is a string (the last gateway decided) or a list (every gateway, in order). It matches the target node's name or the flow's name: BAW developers name either. When a name is a flow of the gateway and also the target of another flow, the case gets a warning. When it fails, the conditions tested are listed and, when the name is neither a target nor a flow of that gateway, its targets.
+- **Plain values are equal only with the same type:** `"100"` is not `100`, and the message says so (YAML quoting is a common slip). A date equals its ISO text. `null` is a value; `$absent` is undefined or missing. Objects match partly, lists exactly.
+- **`throws` and `error`:** `throws` is a BPM error (`TwMockBpmError`): `code` (exact, or a matcher) and `message` (a part). `error` is a part of the message of any other error (a `TwMockScriptError`, a `TwMockNotMockedError`, a stub that did not match). A BPM error the case does not expect fails it, with the line to write.
+- **Service stubs** are data, as YAML holds no functions: `returns`, or `calls` tried in order (the first whose `when` matches the inputs, partly and with matchers; no `when` matches any call). The returned value is copied and its lists made into tw lists. A call no stub answers is an error that shows the inputs and the stubs' `when`. Inputs are recorded as plain data (lists as lists, dates as ISO text).
+- **`warnings: none`** fails on any warning a case collected: lookups (a rename, an id that changed), `createTw` (an undeclared local), the run (a list's `.length`).
+- **Names are unique** in a file (after `each`): snapshots and reports key on them.
+
+### Snapshots
+
+A case without `expect` is compared with its stored snapshot. Its snapshot data is `{ local, path?, throws?, calls? }`: `tw.local` with keys sorted, lists as lists, dates as ISO text, maps as objects, `undefined` keys left out; `path` the target of each gateway decided; `throws` the BPM error's code and message; `calls` the inputs of each call by service. Logs are never part of it (they change with wording). A script error is never recorded: the case fails.
+
+File: `<folder of the test>/__snapshots__/<test file without .tw.yaml>.snap.yaml`, written through `writeInside` (no symbolic link followed).
+
+```yaml
+# tw-mock snapshots of quote.tw.yaml: what each case without "expect" gave.
+# Written by `tw-mock test --update-snapshots` from the inputs of the test file.
+# Review changes like code. Never make snapshots from real customer data.
+version: 1
+cases:
+  big quote:
+    local:
+      amount: 2000
+      customerId: c1
+      customerName: Alice
+      quotedAt: 2026-01-15T09:00:00.000Z
+      total: 2400
+    path:
+      - Review
+    calls:
+      Get Customer:
+        - id: c1
+```
+
+Cases are in the order of the test file, the keys of each case in the order above. `--update-snapshots` writes the file only when something changed, and reports each change in the same sentences a failing comparison uses (`tw.local.total changed: 2400 → 600`, `tw.local.x added: 1`, `tw.local.y removed (was 2)`, `path changed: ["Review"] → ["Auto Approve"]`). A full run (no `--filter`, no case that cannot run) drops the snapshots of cases that are gone or now have `expect`. Without a snapshot a case passes with a note, or fails with `--ci`; `--ci` and `--update-snapshots` together are a usage error.
+
+### `tw-mock test`
+
+`tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose]`
+
+- Files: the paths given (files, or folders searched for `*.tw.yaml` / `*.tw.yml`, skipping `node_modules`, `__snapshots__`, `.git`, `.tw-mock`), else the `tests` folder of `tw-mock.config.json` in the current folder (default `tests`).
+- Export: `twx:` relative to the test file; else the one `.twx` in the `exports` folder of `tw-mock.config.json` (default `exports`); none or several is an error of that file. Each export is opened once per run (by its full path).
+- Text output: per file, `✓` / `✗` per case and each failure as a sentence; details (the conditions a gateway tested, the line of a script that failed) indented below, on the terminal only. `--verbose` adds the logs and warnings of every case. No stack traces.
+- Exit code: 0 every case passed, 1 a case failed, 2 a test file, the configuration or an export could not be used, or a case cannot run as written. A file that cannot be used does not stop the others.
+- `--junit`: one `testsuite` per file (`name` the file), one `testcase` per case (`classname` the file without `.tw.yaml`, `/` as `.`), `failure` for a failed case and `error` for one that cannot run (message: the first sentence; text: all), a `testcase` named `(test file)` with an `error` for a file that cannot be used. Characters XML 1.0 does not allow are dropped.
+
+### The results file
+
+Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; `--no-results`: none); `--json` prints the same document on stdout. It is what a later Lanescope "Run with mock" overlay and the HTML report read: which object, node and flow ran in which case, and how it ended. It holds no script text and no condition text (failure sentences hold the values of the test).
+
+```jsonc
+{
+  "schema": "tw-mock-results/1",
+  "version": "0.0.0",                        // tw-mock
+  "startedAt": "2026-12-21T19:28:28.985Z",
+  "durationMs": 33,
+  "summary": {
+    "files": 2, "fileErrors": 0, "cases": 10, "passed": 7, "failed": 3, "errors": 0, "filteredOut": 0,
+    "snapshots": { "written": 0, "updated": 0, "matched": 1, "changed": 0, "missing": 0 }
+  },
+  "files": [{
+    "file": "tests/quote.tw.yaml",           // relative to the current folder, "/" separators
+    "twx": "exports/OrderApp.twx",           // or null
+    "object": { "kind": "service", "name": "Quote Order", "id": "1.…" },   // or null
+    "problems": [{ "line": 12, "column": 5, "message": "…" }],              // the file could not be used
+    "cases": [{
+      "name": "full quote",
+      "status": "passed",                    // passed | failed | error
+      "durationMs": 1.5,
+      "failures": [],                        // sentences
+      "warnings": [],
+      "snapshot": null,                      // matched | changed | missing | written | updated | unchanged | null (has expect)
+      "ran": [                               // each step that ran, in order
+        { "kind": "script", "node": { "name": "Validate", "id": "quote:validate" }, "outcome": "ok" },
+        { "kind": "gateway", "node": { "name": "Large?", "id": "quote:large" }, "outcome": "ok",
+          "flow": { "name": "large", "id": "quote:flow:large", "targetName": "Review", "targetId": "quote:review", "isDefault": false } }
+      ],                                     // outcome: ok | bpmError | scriptError | error
+      "thrown": null,                        // { code, message, node } of a BPM error
+      "scriptError": null,                   // { object, node, kind, line, message }
+      "calls": { "Get Customer": 1 }         // calls per service
+    }]
+  }]
+}
+```
+
+A new field may be added within `tw-mock-results/1`; a field removed or changed in meaning gives `tw-mock-results/2`.
+
 ## Strict ES5
 
 BAW runs server scripts in Rhino. Which ES2015+ features its Rhino accepts depends on the BAW version, and newer versions may accept some; the export does not say. The check is therefore **strict ES5** (the safest default); allowing single features is not offered yet (a design note: an option per feature, or per BAW version, once the golden tests tell what each version accepts).
@@ -166,20 +292,21 @@ Flow, activity, loop and completion conditions, the loop maximum and instance co
 
 ## Command line
 
-`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 18+, with twx-kit, acorn, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI).
+`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 18+, with twx-kit, acorn, yaml, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI).
 
 | Command | What |
 | --- | --- |
 | `tw-mock check <twx...> --es5 [--include-client-side] [--include-toolkits] [--json]` | The strict ES5 check. Text: object > script (holder and kind) > `line:column`, message, feature, the line quoted; a summary per export ("4 problems in 2 scripts of 48 checked") and a total for several. `--json`: `{ version, checked, withProblems, problems, files: [{ file, checked, withProblems, problems: [...] }] }` on stdout, no script text. `--es5` is required (the only check so far). |
 | `tw-mock extract <twx> [--out <dir>] [--force]` | Every script (client-side ones too, their kind in the name) to `<dir>/<service\|bpd>/<object>/<holder>.<kind>.js`, an assignment list as `target = value;` lines; `index.json` with each file's object, holder, ids, kind, language and client-side flag. Default `<dir>`: `.tw-mock/extract/<app>/` in the current folder. A folder that is not empty needs `--force` (files of the same name are overwritten, others stay). |
 | `tw-mock init [dir] [--track-exports]` | `.gitignore`: created, or the missing lines appended (`local/`, `.tw-mock/`, `reports/`, `tw-mock-results*.json`, and `*.twx` under the comment "Exports can contain business data. Remove this line only in a private repository if CI needs the exports."); `--track-exports` leaves `*.twx` out and prints the same warning. `exports/` and `tests/` with a `.gitkeep` when missing or empty, `tw-mock.config.json` (`{ "exports": "exports", "tests": "tests" }`) when missing. Nothing else that exists is changed; each step is one line of output. |
+| `tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> \| --no-results] [--update-snapshots] [--ci] [--verbose]` | Runs the YAML test files (see "Scenarios" and "The results file"). |
 | `--help`, `--version` | |
 
-Exit codes (as twx-diff): **0** clean, **1** check found problems, **2** a usage or read error (one line on stderr, `tw-mock: …`, without the folders of the paths given).
+Exit codes (as twx-diff): **0** clean, **1** check found problems or a test case failed, **2** a usage or read error (one line on stderr, `tw-mock: …`, without the folders of the paths given).
 
 **Writing files.** Every write stays inside the folder the user gave: names from the export become safe path segments (separators, `..`, control and reserved characters replaced, Windows device names prefixed, at most 80 characters), a name another object or holder already has gets its id added (`Log Step~ship_log-2`), each path is checked against the folder, folders are walked one by one and a symbolic link is refused before anything is made inside it, and no file is written through a symbolic link.
 
-**Licences of the bundle.** acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT) are inside `dist/tw-mock.cjs`; none carries a `/*!` licence comment, so esbuild keeps no notice, as with twx-diff's CLI. Before the bin is distributed, it should get the same third-party notices file as lanescope-action (`scripts/notices.mjs` over the build's metafile).
+**Licences of the bundle.** yaml (ISC), acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT) are inside `dist/tw-mock.cjs`; none carries a `/*!` licence comment, so esbuild keeps no notice, as with twx-diff's CLI. Before the bin is distributed, it should get the same third-party notices file as lanescope-action (`scripts/notices.mjs` over the build's metafile).
 
 ## Out of scope (explicit errors)
 

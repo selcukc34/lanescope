@@ -25,6 +25,11 @@ export function literalByType(text: string | undefined, typeName: string | undef
   return text;
 }
 
+/** A Date, also one made in a script's context (another realm). */
+export function isDate(value: unknown): value is Date {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
+
 /** A plain object (an object literal or JSON), as opposed to a list, a date or a class instance. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || isTwList(value)) return false;

@@ -65,6 +65,8 @@ const SYSTEM_TYPES = new Set(SYSTEM_TYPE_NAMES);
 /** What tw.object needs from its tw. */
 export interface ObjectHost extends ListHost {
   registry: TypeRegistry;
+  /** A fixed time for new tw.object.Date() (milliseconds). */
+  clock?: number;
   warn(message: string): void;
 }
 
@@ -131,7 +133,7 @@ export function objectNamespace(host: ObjectHost): Record<string, unknown> {
   const constructorOf = (name: string): unknown => {
     const bo = host.registry.byName.get(name);
     if (name === 'Date') return function TwDate(...args: unknown[]) {
-      return new (Date as unknown as new (...a: unknown[]) => Date)(...args);
+      return new (Date as unknown as new (...a: unknown[]) => Date)(...(args.length === 0 && host.clock !== undefined ? [host.clock] : args));
     };
     if (name === 'Map') return function TwMockMap() {
       return new TwMap();

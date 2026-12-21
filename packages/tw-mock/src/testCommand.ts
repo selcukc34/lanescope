@@ -1,0 +1,424 @@
+// `tw-mock test [paths...]`: runs the YAML test files (*.tw.yaml).
+//
+//   paths        files or folders; none: the "tests" folder of
+//                tw-mock.config.json (else ./tests), every *.tw.yaml below
+//   the export   "twx:" in the file (relative to it); else the one .twx in the
+//                "exports" folder of tw-mock.config.json (else ./exports)
+//
+// Each export is opened once. Each case runs on a tw of its own; a case that
+// fails does not stop the others. Output: the cases by file (✓ / ✗) and why
+// each failed, in sentences; the line of a script that failed is quoted on
+// the terminal only (never in --json, --junit or the results file).
+// Exit code: 0 every case passed, 1 a case failed, 2 a test file, the
+// configuration or an export could not be used.
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
+import { loadTwx, type TwMockApp } from './app';
+import { TwMockError } from './errors';
+import { runScenario, type CaseResult, type ScenarioResult } from './scenario';
+import { parseSnapshotFile, renderSnapshotFile, type CaseSnapshot } from './snapshot';
+import { writeInside } from './paths';
+import { VERSION } from './version';
+import { parseScenarioYaml, TwMockScenarioFileError, type ScenarioFile, type ScenarioFileProblem } from './yamlScenario';
+
+export interface TestOptions {
+  /** The folder relative paths are read against. */
+  cwd: string;
+  /** Files or folders; none: the tests folder. */
+  paths?: readonly string[];
+  /** Run only the cases whose name contains this text (any case). */
+  filter?: string;
+  /** Write the result as JSON on stdout instead of text. */
+  json?: boolean;
+  /** Write JUnit XML to this file. */
+  junit?: string;
+  /** Write the results file here (default .tw-mock/tw-mock-results.json); false: none. */
+  results?: string | false;
+  /** Write the result of each case without expect as its snapshot. */
+  updateSnapshots?: boolean;
+  /** A case with neither expect nor a snapshot fails. */
+  ci?: boolean;
+  /** Logs and warnings of every case. */
+  verbose?: boolean;
+}
+
+export interface TestIo {
+  stdout(text: string): void;
+  stderr(text: string): void;
+}
+
+/** The default results file, relative to the current folder. */
+export const DEFAULT_RESULTS = path.join('.tw-mock', 'tw-mock-results.json');
+
+/** The JSON schema name of the results file (and of --json). */
+export const RESULTS_SCHEMA = 'tw-mock-results/1';
+
+/** tw-mock.config.json. */
+interface Config {
+  exports: string;
+  tests: string;
+}
+
+/** What one test file gave. */
+interface FileRun {
+  /** Relative to cwd, with "/". */
+  file: string;
+  twx?: string;
+  problems: ScenarioFileProblem[];
+  result?: ScenarioResult;
+  parsed?: ScenarioFile;
+  /** Snapshot file: what --update-snapshots did. */
+  snapshotFile?: string;
+  snapshotsWritten?: number;
+  snapshotsRemoved?: number;
+}
+
+/** Runs the test files; returns the exit code. */
+export async function runTests(options: TestOptions, io: TestIo): Promise<number> {
+  const cwd = options.cwd;
+  const started = Date.now();
+  const startedAt = new Date(started).toISOString();
+  const config = readConfig(cwd);
+  const files = discover(options.paths ?? [], config, cwd);
+  const apps = new Map<string, Promise<TwMockApp>>();
+  const runs: FileRun[] = [];
+
+  for (const file of files) {
+    const run: FileRun = { file: rel(cwd, file), problems: [] };
+    runs.push(run);
+    try {
+      run.parsed = parseScenarioYaml(readFileSync(file, 'utf8'), run.file);
+    } catch (err) {
+      run.problems.push(...problemsOf(err));
+      continue;
+    }
+    let twxPath: string;
+    try {
+      twxPath = run.parsed.twx !== undefined ? path.resolve(path.dirname(file), run.parsed.twx) : findExport(config, cwd);
+      run.twx = rel(cwd, twxPath);
+    } catch (err) {
+      run.problems.push({ ...twxAt(run.parsed), message: messageOf(err) });
+      continue;
+    }
+    if (!existsSync(twxPath)) {
+      run.problems.push({ ...twxAt(run.parsed), message: `${run.twx}: no such file${run.parsed.twx !== undefined ? ' (twx: is relative to the test file)' : ''}.` });
+      continue;
+    }
+    let app: TwMockApp;
+    try {
+      if (!apps.has(twxPath)) apps.set(twxPath, loadTwx(twxPath));
+      app = await (apps.get(twxPath) as Promise<TwMockApp>);
+    } catch (err) {
+      run.problems.push({ ...twxAt(run.parsed), message: `${run.twx}: ${messageOf(err)}` });
+      continue;
+    }
+    const snapshotPath = snapshotPathOf(file);
+    let snapshots: Map<string, CaseSnapshot> | undefined;
+    if (existsSync(snapshotPath)) {
+      try {
+        snapshots = parseSnapshotFile(readFileSync(snapshotPath, 'utf8'), rel(cwd, snapshotPath));
+      } catch (err) {
+        if (!options.updateSnapshots) {
+          run.problems.push({ message: messageOf(err) });
+          continue;
+        }
+      }
+    }
+    run.result = runScenario(app, run.parsed.scenario, { filter: options.filter, snapshots, updateSnapshots: options.updateSnapshots, ci: options.ci });
+    if (options.updateSnapshots) writeSnapshots(run, snapshotPath, snapshots, options, cwd);
+    for (const c of run.result.cases) {
+      if (c.status === 'error' && c.errorAt) {
+        const pos = run.parsed.positionOf(c.errorAt);
+        if (pos) c.failures = c.failures.map((f) => `line ${pos.line}:${pos.column}: ${f}`);
+      }
+    }
+  }
+
+  const durationMs = Date.now() - started;
+  const summary = summarize(runs);
+  const document = resultsDocument(runs, startedAt, durationMs, summary);
+  if (options.json) io.stdout(`${JSON.stringify(document, null, 2)}\n`);
+  else io.stdout(renderText(runs, summary, durationMs, options));
+  if (options.junit !== undefined) writeFile(path.resolve(cwd, options.junit), renderJunit(runs, durationMs));
+  if (options.results !== false) writeFile(path.resolve(cwd, options.results ?? DEFAULT_RESULTS), `${JSON.stringify(document, null, 2)}\n`);
+  return summary.fileErrors > 0 || summary.errors > 0 ? 2 : summary.failed > 0 ? 1 : 0;
+}
+
+/** Where the file names its export (nothing when it does not). */
+function twxAt(parsed: ScenarioFile): { line?: number; column?: number } {
+  return parsed.twx !== undefined ? (parsed.positionOf(['twx']) ?? {}) : {};
+}
+
+function readConfig(cwd: string): Config {
+  const file = path.join(cwd, 'tw-mock.config.json');
+  const config: Config = { exports: 'exports', tests: 'tests' };
+  if (!existsSync(file)) return config;
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new TwMockError(`tw-mock.config.json is not valid JSON: ${messageOf(err)}`);
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new TwMockError('tw-mock.config.json is not a JSON object.');
+  for (const key of ['exports', 'tests'] as const) {
+    const value = (data as Record<string, unknown>)[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value === '') throw new TwMockError(`tw-mock.config.json: "${key}" is a folder name (text).`);
+    config[key] = value;
+  }
+  return config;
+}
+
+const TEST_FILE = /\.tw\.ya?ml$/i;
+const SKIPPED_FOLDERS = new Set(['node_modules', '__snapshots__', '.git', '.tw-mock']);
+
+function discover(paths: readonly string[], config: Config, cwd: string): string[] {
+  const roots = paths.length > 0 ? paths : [config.tests];
+  const out: string[] = [];
+  for (const p of roots) {
+    const full = path.resolve(cwd, p);
+    if (!existsSync(full)) throw new TwMockError(paths.length > 0 ? `${p}: no such file or folder.` : `no test folder: ${p}/ does not exist (tw-mock init makes it; or give test files).`);
+    if (statSync(full).isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  const unique = [...new Set(out)].sort();
+  if (unique.length === 0) throw new TwMockError(`no test files (*.tw.yaml) in ${roots.join(', ')}.`);
+  return unique;
+}
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : 1))
+    .flatMap((e) => {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) return SKIPPED_FOLDERS.has(e.name) ? [] : walk(full);
+      return e.isFile() && TEST_FILE.test(e.name) ? [full] : [];
+    });
+}
+
+function findExport(config: Config, cwd: string): string {
+  const dir = path.resolve(cwd, config.exports);
+  const found = existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.twx')) : [];
+  if (found.length === 1) return path.join(dir, found[0]);
+  if (found.length === 0) throw new TwMockError(`no export: give twx: <file> in the test file, or put the one .twx in ${config.exports}/.`);
+  throw new TwMockError(`${found.length} exports in ${config.exports}/ (${found.sort().join(', ')}): give twx: <file> in the test file.`);
+}
+
+/** <folder of the test>/__snapshots__/<name without .tw.yaml>.snap.yaml */
+export function snapshotPathOf(testFile: string): string {
+  return path.join(path.dirname(testFile), '__snapshots__', `${path.basename(testFile).replace(TEST_FILE, '')}.snap.yaml`);
+}
+
+function writeSnapshots(run: FileRun, snapshotPath: string, stored: Map<string, CaseSnapshot> | undefined, options: TestOptions, cwd: string): void {
+  const result = run.result as ScenarioResult;
+  const fresh = new Map(result.cases.filter((c) => c.snapshotStatus !== undefined && c.status === 'passed').map((c) => [c.name, c.snapshot] as const));
+  const keep = new Map(stored ?? []);
+  // A full run of the file drops the snapshots of cases that no longer exist (or now have expect).
+  const full = !options.filter && result.errors === 0;
+  const snapshotCases = new Set(result.cases.filter((c) => !c.expects).map((c) => c.name));
+  let removed = 0;
+  if (full) {
+    for (const name of [...keep.keys()]) {
+      if (!snapshotCases.has(name)) {
+        keep.delete(name);
+        removed++;
+      }
+    }
+  }
+  for (const [name, snap] of fresh) keep.set(name, snap);
+  const changed = result.cases.some((c) => c.snapshotStatus === 'written' || c.snapshotStatus === 'updated') || removed > 0;
+  if (!changed) return;
+  const order = result.cases.map((c) => c.name);
+  const entries = [...keep.entries()].sort(([a], [b]) => rank(order, a) - rank(order, b));
+  writeInside(path.dirname(path.dirname(snapshotPath)), path.join('__snapshots__', path.basename(snapshotPath)), renderSnapshotFile(path.basename(run.file), entries));
+  run.snapshotFile = rel(cwd, snapshotPath);
+  run.snapshotsWritten = result.cases.filter((c) => c.snapshotStatus === 'written' || c.snapshotStatus === 'updated').length;
+  run.snapshotsRemoved = removed;
+}
+
+function rank(order: string[], name: string): number {
+  const i = order.indexOf(name);
+  return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+}
+
+function writeFile(file: string, content: string): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, content);
+}
+
+function problemsOf(err: unknown): ScenarioFileProblem[] {
+  if (err instanceof TwMockScenarioFileError) return [...err.problems];
+  return [{ message: messageOf(err) }];
+}
+
+function messageOf(err: unknown): string {
+  const e = err as NodeJS.ErrnoException;
+  if (e?.code === 'ENOENT') return `${path.basename(e.path ?? '')}: no such file.`;
+  if (e?.code === 'EACCES') return `${path.basename(e.path ?? '')}: permission denied.`;
+  if (e?.code === 'EISDIR') return `${path.basename(e.path ?? '')}: is a folder.`;
+  return err instanceof Error ? err.message : String(err);
+}
+
+function rel(cwd: string, file: string): string {
+  const r = path.relative(cwd, file);
+  return (r.startsWith('..') || path.isAbsolute(r) ? path.basename(file) : r).split(path.sep).join('/');
+}
+
+interface Summary {
+  files: number;
+  fileErrors: number;
+  cases: number;
+  passed: number;
+  failed: number;
+  errors: number;
+  filteredOut: number;
+  snapshots: { written: number; updated: number; matched: number; changed: number; missing: number };
+}
+
+function summarize(runs: readonly FileRun[]): Summary {
+  const s: Summary = { files: runs.length, fileErrors: 0, cases: 0, passed: 0, failed: 0, errors: 0, filteredOut: 0, snapshots: { written: 0, updated: 0, matched: 0, changed: 0, missing: 0 } };
+  for (const run of runs) {
+    if (run.problems.length > 0) s.fileErrors++;
+    if (!run.result) continue;
+    s.cases += run.result.cases.length;
+    s.passed += run.result.passed;
+    s.failed += run.result.failed;
+    s.errors += run.result.errors;
+    s.filteredOut += run.result.filteredOut;
+    for (const c of run.result.cases) if (c.snapshotStatus && c.snapshotStatus !== 'unchanged') s.snapshots[c.snapshotStatus]++;
+  }
+  return s;
+}
+
+// --- Text ---------------------------------------------------------------
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, options: TestOptions): string {
+  const lines: string[] = [];
+  for (const run of runs) {
+    const object = run.result?.object;
+    if (run.problems.length === 0 && run.result && run.result.cases.length === 0 && run.result.filteredOut > 0) continue;
+    lines.push(`${run.file}${object ? ` (${object.kind} ${JSON.stringify(object.name)})` : ''}`);
+    for (const p of run.problems) lines.push(`  ✗ ${p.line !== undefined ? `line ${p.line}:${p.column}: ` : ''}${p.message}`);
+    for (const c of run.result?.cases ?? []) lines.push(...renderCase(c, options));
+    if (run.snapshotFile) lines.push(`  snapshots: ${plural(run.snapshotsWritten ?? 0, 'case')} written${run.snapshotsRemoved ? `, ${run.snapshotsRemoved} obsolete removed` : ''} to ${run.snapshotFile}`);
+    lines.push('');
+  }
+  const parts = [s.failed > 0 ? `${s.failed} failed` : '', s.errors > 0 ? `${plural(s.errors, 'error')}` : '', `${s.passed} passed`].filter(Boolean);
+  lines.push(`Cases: ${parts.join(', ')}, ${s.cases} total${s.filteredOut > 0 ? ` (${s.filteredOut} filtered out)` : ''}`);
+  if (s.fileErrors > 0) lines.push(`Files: ${s.fileErrors} of ${s.files} could not be used`);
+  const snaps = [
+    s.snapshots.written ? `${s.snapshots.written} written` : '',
+    s.snapshots.updated ? `${s.snapshots.updated} updated` : '',
+    s.snapshots.matched ? `${s.snapshots.matched} matched` : '',
+    s.snapshots.changed ? `${s.snapshots.changed} changed` : '',
+    s.snapshots.missing ? `${s.snapshots.missing} missing` : '',
+  ].filter(Boolean);
+  if (snaps.length > 0) lines.push(`Snapshots: ${snaps.join(', ')}`);
+  lines.push(`Time: ${(durationMs / 1000).toFixed(2)} s`, '');
+  return lines.join('\n');
+}
+
+function renderCase(c: CaseResult, options: TestOptions): string[] {
+  const mark = c.status === 'passed' ? '✓' : '✗';
+  const tag =
+    c.snapshotStatus === 'written'
+      ? ' (snapshot written)'
+      : c.snapshotStatus === 'updated'
+        ? ' (snapshot updated)'
+        : c.snapshotStatus === 'matched'
+          ? ' (snapshot)'
+          : c.status === 'error'
+            ? ' (cannot run)'
+            : '';
+  const lines = [`  ${mark} ${c.name}${tag}`];
+  const indent = (text: string, n: number) => text.split('\n').map((l) => `${' '.repeat(n)}${l}`);
+  for (const f of c.failures) lines.push(...indent(f, 4));
+  if (c.status !== 'passed') for (const d of c.details) lines.push(...indent(d, 6));
+  for (const change of c.status === 'passed' ? (c.snapshotChanges ?? []) : []) lines.push(`    ${change}`);
+  for (const n of c.notes) lines.push(`    note: ${n}`);
+  if (options.verbose) {
+    for (const l of c.logs) lines.push(`    log ${l.level}: ${l.message}`);
+    for (const w of c.warnings) lines.push(`    warning: ${w}`);
+  }
+  return lines;
+}
+
+// --- Results file and --json --------------------------------------------
+
+function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs: number, summary: Summary) {
+  return {
+    schema: RESULTS_SCHEMA,
+    version: VERSION,
+    startedAt,
+    durationMs: Math.round(durationMs),
+    summary,
+    files: runs.map((run) => ({
+      file: run.file,
+      twx: run.twx ?? null,
+      object: run.result?.object ?? null,
+      problems: run.problems,
+      cases: (run.result?.cases ?? []).map((c) => ({
+        name: c.name,
+        status: c.status,
+        durationMs: Math.round(c.durationMs * 10) / 10,
+        failures: c.failures,
+        warnings: c.warnings,
+        snapshot: c.snapshotStatus ?? null,
+        ran: c.ran,
+        thrown: c.thrown ? { code: c.thrown.code, message: c.thrown.message ?? null, node: c.thrown.node ?? null } : null,
+        scriptError: c.scriptError ? { object: c.scriptError.object, node: c.scriptError.node, kind: c.scriptError.kind, line: c.scriptError.line ?? null, message: c.scriptError.message } : null,
+        calls: countCalls(c),
+      })),
+    })),
+  };
+}
+
+function countCalls(c: CaseResult): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const call of c.calls) out[call.service] = (out[call.service] ?? 0) + 1;
+  return out;
+}
+
+// --- JUnit --------------------------------------------------------------
+
+/** JUnit XML (Jenkins, GitHub Actions reporters): a suite per file, a test case per case. */
+function renderJunit(runs: readonly FileRun[], durationMs: number): string {
+  const seconds = (ms: number) => (ms / 1000).toFixed(3);
+  const suites = runs.map((run) => {
+    const cases = run.result?.cases ?? [];
+    const failures = cases.filter((c) => c.status === 'failed').length;
+    const errors = cases.filter((c) => c.status === 'error').length + (run.problems.length > 0 ? 1 : 0);
+    const time = cases.reduce((t, c) => t + c.durationMs, 0);
+    const classname = run.file.replace(TEST_FILE, '').replace(/[/\\]/g, '.');
+    const body = cases.map((c) => {
+      const open = `    <testcase name="${xml(c.name)}" classname="${xml(classname)}" time="${seconds(c.durationMs)}"`;
+      if (c.status === 'passed') return `${open}/>`;
+      const tag = c.status === 'failed' ? 'failure' : 'error';
+      return `${open}>\n      <${tag} message="${xml(c.failures[0] ?? c.status)}" type="${c.status === 'failed' ? 'AssertionError' : 'ScenarioError'}">${xml(c.failures.join('\n'))}</${tag}>\n    </testcase>`;
+    });
+    if (run.problems.length > 0) {
+      const text = run.problems.map((p) => `${p.line !== undefined ? `line ${p.line}:${p.column}: ` : ''}${p.message}`).join('\n');
+      body.push(`    <testcase name="(test file)" classname="${xml(classname)}" time="0.000">\n      <error message="${xml(text.split('\n')[0])}" type="TestFileError">${xml(text)}</error>\n    </testcase>`);
+    }
+    return `  <testsuite name="${xml(run.file)}" tests="${cases.length + (run.problems.length > 0 ? 1 : 0)}" failures="${failures}" errors="${errors}" skipped="0" time="${seconds(time)}">\n${body.join('\n')}\n  </testsuite>`;
+  });
+  const all = runs.flatMap((r) => r.result?.cases ?? []);
+  const tests = all.length + runs.filter((r) => r.problems.length > 0).length;
+  const failures = all.filter((c) => c.status === 'failed').length;
+  const errors = all.filter((c) => c.status === 'error').length + runs.filter((r) => r.problems.length > 0).length;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="tw-mock" tests="${tests}" failures="${failures}" errors="${errors}" time="${seconds(durationMs)}">\n${suites.join('\n')}\n</testsuites>\n`;
+}
+
+/** Text for an XML attribute or element: escaped, characters XML 1.0 does not allow dropped. */
+function xml(text: string): string {
+  return text
+    .replace(/[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/\n/g, '&#10;');
+}

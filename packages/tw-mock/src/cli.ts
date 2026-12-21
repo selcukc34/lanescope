@@ -3,11 +3,14 @@
 //   tw-mock check <twx...> --es5 [--include-client-side] [--include-toolkits] [--json]
 //   tw-mock extract <twx> [--out <dir>] [--force]
 //   tw-mock init [dir] [--track-exports]
+//   tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>]
+//                [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose]
 //
-// Exit code 0 when clean, 1 when check finds problems, 2 on a usage or
-// read error (as twx-diff). Errors are one line on stderr: "tw-mock: <message>".
+// Exit code 0 when clean, 1 when check finds problems or a test fails, 2 on
+// a usage or read error (as twx-diff). Errors are one line on stderr: "tw-mock: <message>".
 // Script lines are quoted only on the terminal (check without --json);
-// nothing is written to a file but by extract and init.
+// nothing is written to a file but by extract, init and test (its results
+// file, --junit, snapshots).
 
 import * as path from 'node:path';
 import { loadTwx, type TwMockApp } from './app';
@@ -16,6 +19,7 @@ import { TwMockError } from './errors';
 import { extractScripts } from './extract';
 import { initProject } from './init';
 import { safeSegment } from './paths';
+import { runTests } from './testCommand';
 import { VERSION } from './version';
 
 export interface CliIo {
@@ -41,9 +45,19 @@ Commands:
       --force                 write into a folder that is not empty
   init [dir]               Prepare a project: .gitignore, exports/, tests/, tw-mock.config.json.
       --track-exports         do not ignore *.twx (private repositories only)
+  test [paths...]          Run the YAML test files (*.tw.yaml; default: the tests folder).
+      --filter <text>         only the cases whose name contains the text
+      --json                  the result as JSON on stdout
+      --junit <file>          also write JUnit XML (Jenkins, GitHub Actions)
+      --results <file>        the results file (default .tw-mock/tw-mock-results.json)
+      --no-results            write no results file
+      --update-snapshots      record the result of each case without expect
+      --ci                    a case with neither expect nor a snapshot fails
+      --verbose               the logs and warnings of every case
 
 Options: --help, --version
-Exit code: 0 clean, 1 problems found, 2 usage or read error.
+Exit code: 0 clean or every case passed, 1 problems found or a case failed,
+2 usage or read error (a test file, the configuration or an export).
 `;
 
 class UsageError extends Error {}
@@ -68,6 +82,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: CliOpt
     if (command === 'check') return await check(rest, io, cwd);
     if (command === 'extract') return await extract(rest, io, cwd);
     if (command === 'init') return init(rest, io, cwd);
+    if (command === 'test') return await test(rest, io, cwd);
     throw new UsageError(`unknown command ${command}.`);
   } catch (err) {
     if (err instanceof UsageError) {
@@ -181,6 +196,26 @@ function init(args: readonly string[], io: CliIo, cwd: string): number {
   const dir = positional[0] ?? '.';
   for (const line of initProject(path.resolve(cwd, dir), { trackExports: set.has('--track-exports'), label: dir })) io.stdout(`${line}\n`);
   return 0;
+}
+
+async function test(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
+  const { set, values, positional } = parseArgs(args, ['--json', '--no-results', '--update-snapshots', '--ci', '--verbose'], ['--filter', '--junit', '--results']);
+  if (set.has('--update-snapshots') && set.has('--ci')) throw new UsageError('test: --update-snapshots and --ci do not go together (CI checks snapshots, it does not write them).');
+  if (set.has('--no-results') && values.has('--results')) throw new UsageError('test: give --results or --no-results, not both.');
+  return runTests(
+    {
+      cwd,
+      paths: positional,
+      filter: values.get('--filter'),
+      json: set.has('--json'),
+      junit: values.get('--junit'),
+      results: set.has('--no-results') ? false : values.get('--results'),
+      updateSnapshots: set.has('--update-snapshots'),
+      ci: set.has('--ci'),
+      verbose: set.has('--verbose'),
+    },
+    io,
+  );
 }
 
 /** One line, without the folders of the paths given. */

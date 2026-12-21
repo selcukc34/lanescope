@@ -198,7 +198,7 @@ export class TwMockApp {
 
   /** A tw with the export's types, EPVs and environment variables, and tw.local as given. */
   createTw(options: AppTwOptions = {}): Tw {
-    const state = newState(this.registry, options.timeout ?? this.timeout);
+    const state = newState(this.registry, options.timeout ?? this.timeout, options.clock);
     const local: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(options.local ?? {})) local[key] = fromCaller(value, state);
     return assembleTw({ state, local, epv: this.epvFor(options), env: this.envFor(options), system: options.system ?? {} });
@@ -281,7 +281,7 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
    * other variable null.
    */
   createTw(options: AppTwOptions = {}): Tw {
-    const state = newState(this.app.registry, options.timeout ?? this.app.timeout);
+    const state = newState(this.app.registry, options.timeout ?? this.app.timeout, options.clock);
     const given = options.local ?? {};
     const local: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(given)) local[key] = fromCaller(value, state);

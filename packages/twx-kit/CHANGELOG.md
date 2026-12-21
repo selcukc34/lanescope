@@ -8,6 +8,7 @@
 
 ### Added
 
+- `twx-kit/testing`: the `scenarios` option adds a service flow "Quote Order" for tw-mock's YAML tests (a script that calls `tw.system.throwError`, one that calls a service by name, one that reads the time, a gateway). Without it the export is unchanged.
 - `twx-kit/testing`: the `characterReferences` option adds a service flow "Format Address" whose CRs are written as `&#xD;` and `&#13;`, with escaped text in its script. Without it the export is unchanged.
 
 - `twx-kit/core`: a Node-free entry for browsers. The package root's API, except that `openTwx` takes bytes only, plus `readTwxArchive`, `readPackageXml`, `docText`, `htmlToPlainText`, the DOCTYPE guard, `decodeText`, `baseName`, `ZipLimitError` and the text entries (`listTextEntries`, `readTextEntries`). Nothing reachable from it imports `node:*` or uses `Buffer` or `process`. The package root and `twx-kit/archive` are unchanged (`openTwx` still takes a path, `readTwxFile` is still exported); reading from disk is in `src/node.ts`.
