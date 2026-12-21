@@ -8,7 +8,7 @@
 
 import * as vm from 'node:vm';
 import { TwMockBpmError, TwMockNotMockedError, TwMockScriptError, type TwMockScriptSource } from './errors';
-import { stateOf, type Tw } from './tw';
+import { fixedDate, stateOf, type Tw } from './tw';
 
 /** One log call of a script. */
 export interface LogEntry {
@@ -66,6 +66,7 @@ export function execute(
   };
   const sandbox: Record<string, unknown> = { ...globals, tw, log: { info: logAt('info'), debug: logAt('debug'), warn: logAt('warn'), error: logAt('error') } };
   for (const name of Object.keys(OUT_OF_SCOPE)) sandbox[name] = outOfScope(name);
+  if (state.clock !== undefined) sandbox.Date = fixedDate(state.clock);
   const before = state.warnings.length;
   try {
     const value = script.runInContext(vm.createContext(sandbox), { timeout });

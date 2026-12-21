@@ -3,15 +3,18 @@
 // compiling every script, assignment and condition without running it, a
 // BPD pre-assignment run, and (second sample) the service walked from its
 // start to its gateway in each environment type; the strict ES5 check and
-// extract. Skipped when the files are not there (CI). Writes counts only (no
-// names or values) to local/output/tw-mock/, and the extracted scripts to
-// local/output/tw-mock/extract/<sample>/.
+// extract; and (second sample) YAML test files made up for it, run with
+// `tw-mock test`. Skipped when the files are not there (CI). Writes counts
+// only (no names or values) to local/output/tw-mock/, the extracted scripts
+// to local/output/tw-mock/extract/<sample>/ and the YAML project to
+// local/output/tw-mock/yaml/<sample>/.
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { TwxNode, TwxProcess, TwxService } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
-import { extractScripts, loadTwx, type TwMockApp } from '../src/index';
+import { stringify } from 'yaml';
+import { extractScripts, loadTwx, runCli, type TwMockApp } from '../src/index';
 import { LOCAL_FIXTURE_DIR, LOCAL_OUTPUT_DIR } from './localFixtures';
 
 const SAMPLES = ['tw-mock-sample.twx', 'tw-mock-sample-2.twx'];
@@ -118,6 +121,53 @@ for (const sample of SAMPLES) {
         taken.push(runner.gateway(gateway.id).decide(tw).isDefault);
       }
       expect(taken.filter((isDefault) => !isDefault)).toHaveLength(1);
+    }, 120_000);
+
+    it.runIf(sample === 'tw-mock-sample-2.twx' && LOCAL_OUTPUT_DIR !== undefined)('runs made-up YAML cases with tw-mock test: the gateway path in each environment type, a snapshot', async () => {
+      const app = await loadTwx(file!);
+      const service = flowObjects(app).find((m): m is TwxService => m.kind === 'service' && m.nodes.some((n) => n.kind === 'gateway'))!;
+      const runner = app.service(service.id);
+      const gateway = service.nodes.find((n) => n.kind === 'gateway')!;
+      const start = service.nodes.find((n) => n.kind === 'event' && n.position === 'start')!;
+      // The steps from the start event to the gateway, by id.
+      const steps: Array<Record<string, string>> = [];
+      for (let at: string | undefined = start.id, n = 0; at !== undefined && at !== gateway.id && n < 20; n++) {
+        const node = service.nodes.find((x) => x.id === at)!;
+        if ((node as { preAssignment?: unknown }).preAssignment) steps.push({ preAssignment: at });
+        if (node.kind === 'script') steps.push({ script: at });
+        if ((node as { postAssignment?: unknown }).postAssignment) steps.push({ postAssignment: at });
+        at = service.flows.find((f) => f.sourceId === at)?.targetId;
+      }
+      steps.push({ gateway: gateway.id });
+      // What each environment type takes, from the library, as the expectation.
+      const environments = ['development', 'test', 'staging', 'production'];
+      const cases = environments.map((environment) => {
+        const tw = runner.createTw({ environment });
+        for (const step of steps.slice(0, -1)) {
+          const [kind, id] = Object.entries(step)[0];
+          if (kind === 'script') runner.script(id).run(tw);
+          else if (kind === 'preAssignment') runner.preAssignment(id).run(tw);
+          else runner.postAssignment(id).run(tw);
+        }
+        const decision = runner.gateway(gateway.id).decide(tw);
+        return { name: `gateway in ${environment}`, environment, steps, expect: { path: decision.targetName || decision.name } };
+      });
+      const project = path.join(LOCAL_OUTPUT_DIR!, 'yaml', sample.replace(/\.twx$/, ''));
+      rmSync(project, { recursive: true, force: true });
+      mkdirSync(path.join(project, 'tests'), { recursive: true });
+      const twx = path.relative(path.join(project, 'tests'), file!);
+      const doc = { twx, service: { id: service.id }, defaults: { clock: '2026-01-15T09:00:00Z' }, cases: [...cases, { name: 'snapshot in development', environment: 'development', steps }] };
+      writeFileSync(path.join(project, 'tests', 'sample.tw.yaml'), stringify(doc, { aliasDuplicateObjects: false }));
+      let out = '';
+      const io = { stdout: (t: string) => (out += t), stderr: (t: string) => (out += t) };
+      expect(await runCli(['test', '--update-snapshots'], io, { cwd: project })).toBe(0);
+      out = '';
+      expect(await runCli(['test', '--ci', '--junit', 'junit.xml'], io, { cwd: project })).toBe(0);
+      expect(out).toContain(`Cases: ${environments.length + 1} passed`);
+      const results = JSON.parse(readFileSync(path.join(project, '.tw-mock', 'tw-mock-results.json'), 'utf8'));
+      const taken = results.files[0].cases.slice(0, environments.length).map((c: { ran: Array<{ flow?: { isDefault: boolean } }> }) => c.ran[c.ran.length - 1].flow?.isDefault);
+      expect(taken.filter((isDefault: boolean) => !isDefault)).toHaveLength(1);
+      writeFileSync(path.join(LOCAL_OUTPUT_DIR!, `${sample}.yaml.json`), `${JSON.stringify({ sample, cases: results.summary.cases, passed: results.summary.passed, steps: steps.length }, null, 2)}\n`);
     }, 120_000);
   });
 }

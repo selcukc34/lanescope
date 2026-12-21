@@ -12,6 +12,7 @@
 // script sees holds only what BAW's tw holds.
 
 import type { TwxBusinessObject } from 'twx-kit';
+import { TwMockError } from './errors';
 import type { ListHost } from './list';
 import { createRegistry, objectNamespace, type TypeRegistry } from './objects';
 import { DEFAULT_SYSTEM, systemProxy } from './system';
@@ -34,6 +35,12 @@ export interface TwOptions {
   timeout?: number;
   /** Business objects new tw.object.<Name>() can build (twx-kit raw model). */
   businessObjects?: readonly TwxBusinessObject[];
+  /**
+   * A fixed time for the scripts: `new Date()`, `Date.now()` and
+   * `new tw.object.Date()` give it (an ISO text, a Date or milliseconds).
+   * Without it, the real time.
+   */
+  clock?: Date | string | number;
 }
 
 /** The mock `tw`. */
@@ -49,6 +56,8 @@ export interface Tw {
 export interface TwState extends ListHost {
   registry: TypeRegistry;
   timeout: number;
+  /** The fixed time scripts see (milliseconds), or undefined for the real time. */
+  clock: number | undefined;
   /** Every warning so far: creating the tw and each run. */
   warnings: string[];
   warn(message: string): void;
@@ -71,11 +80,12 @@ export function twWarnings(tw: Tw): readonly string[] {
   return stateOf(tw).warnings;
 }
 
-export function newState(registry: TypeRegistry, timeout: number): TwState {
+export function newState(registry: TypeRegistry, timeout: number, clock?: Date | string | number): TwState {
   const warned = new Set<string>();
   const state: TwState = {
     registry,
     timeout,
+    clock: clockOf(clock),
     warnings: [],
     warn: (message) => state.warnings.push(message),
     warnOnce: (key, message) => {
@@ -85,6 +95,26 @@ export function newState(registry: TypeRegistry, timeout: number): TwState {
     },
   };
   return state;
+}
+
+/** A clock option as milliseconds; an error for a text that is not a date. */
+export function clockOf(clock: Date | string | number | undefined): number | undefined {
+  if (clock === undefined) return undefined;
+  const ms = clock instanceof Date ? clock.getTime() : typeof clock === 'number' ? clock : Date.parse(clock);
+  if (!Number.isFinite(ms)) throw new TwMockError(`clock: ${JSON.stringify(String(clock))} is not a date and time (write it as 2026-01-15T09:00:00Z).`);
+  return ms;
+}
+
+/**
+ * Date as scripts see it with a fixed clock: `new Date()` and `Date.now()`
+ * give the clock's time, `Date()` its text; with arguments it is Date.
+ */
+export function fixedDate(now: number): DateConstructor {
+  return new Proxy(Date, {
+    construct: (target, args, newTarget) => Reflect.construct(target, args.length === 0 ? [now] : args, newTarget),
+    apply: () => new Date(now).toString(),
+    get: (target, prop, receiver) => (prop === 'now' ? () => now : Reflect.get(target, prop, receiver)),
+  });
 }
 
 /** The parts of a tw a runner fills in. */
@@ -111,7 +141,7 @@ export function assembleTw(parts: TwParts): Tw {
 
 /** A tw without an export: what the options give, nothing more. */
 export function createTw(options: TwOptions = {}): Tw {
-  const state = newState(createRegistry(options.businessObjects ?? []), options.timeout ?? DEFAULT_TIMEOUT_MS);
+  const state = newState(createRegistry(options.businessObjects ?? []), options.timeout ?? DEFAULT_TIMEOUT_MS, options.clock);
   const local: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(options.local ?? {})) local[key] = fromCaller(value, state);
   return assembleTw({
