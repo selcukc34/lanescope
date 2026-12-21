@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Scripts and conditions BAW wrote with `&#xD;` line ends no longer show `&#xD;` at the end of each line in code diffs: twx-kit decodes the reference to a CR and the line diff normalises line ends. Both sides are decoded the same way, so it makes no change appear; an export compared with itself is still unchanged.
+
 ### Added
 
 - First version of the comparison of two `.twx` exports of one app, on twx-kit's raw model (result `schemaVersion` 1).

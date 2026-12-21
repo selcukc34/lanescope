@@ -59,6 +59,12 @@
 // an EPV "KitSettings", an environment variable KIT_URL and a service flow
 // "Format Label" whose script is not ES5.
 //
+// With `characterReferences`, the export also holds service flow "Format
+// Address", written as BAW writes text with CRs: each CR of its script,
+// condition and documentation is a character reference (&#xD; or &#13;),
+// and its script holds the text "&#13;" and "&amp;" written once escaped
+// (see "Character reference objects").
+//
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
 //   BPD "Handle Returns"   Start -> Approve Return -> Second Look -> End;
@@ -825,6 +831,8 @@ export interface SyntheticOptions {
   generated?: boolean;
   /** Also the objects tw-mock runs scripts on (see "Scripting objects" below). */
   scripting?: boolean;
+  /** Also a service flow whose CRs are written as character references (see "Character reference objects" below). */
+  characterReferences?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1096,6 +1104,52 @@ const helperService = (id: string, tag: string) => `<?xml version="1.0" encoding
           <startEvent id="helper-${tag}:start" name="Start"/>
           <endEvent id="helper-${tag}:end" name="End"/>
           <sequenceFlow id="helper-${tag}:flow" sourceRef="helper-${tag}:start" targetRef="helper-${tag}:end"/>
+        </process>
+      </definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+// ---------------------------------------------------------------------------
+// Character reference objects (`characterReferences`): BAW writes a CR in
+// script text, conditions, documentation and descriptions as &#xD; (the
+// line end is CR LF: "&#xD;" and a line feed). The reader decodes each
+// reference once: the script's "&amp;#13;" is the text "&#13;", never a CR.
+//
+//   service flow "Format Address"   Start -> Join Lines (script task) ->
+//     Has City? (one condition with &#13;, a default) -> End
+
+export const ADDRESS_SERVICE_ID = '1.00000000-0000-4000-8000-000000000050';
+
+const CHARACTER_REFERENCE_OBJECTS = `
+    <object id="${ADDRESS_SERVICE_ID}" name="Format Address" type="process"/>`;
+
+/** The script of Join Lines as the reader gives it: CR LF line ends, "&#13;" and "&amp;" as text. */
+export const ADDRESS_SCRIPT_TEXT = ['var parts = [tw.local.street, tw.local.city];', 'tw.local.address = parts.join(", ");', 'tw.local.note = "&#13; and &amp; stay as text";'].join('\r\n');
+/** The condition of Has City? as the reader gives it. */
+export const ADDRESS_CONDITION_TEXT = 'tw.local.city != null\r\n&& tw.local.city != ""';
+
+const ADDRESS_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${ADDRESS_SERVICE_ID}" name="Format Address">
+    <processType>12</processType>
+    <description>Joins an address.&#xD;
+Second line.</description>
+    <bpmn2Model>
+      <definitions>
+        <process id="address">
+          <startEvent id="address:start" name="Start"/>
+          <scriptTask id="address:join" name="Join Lines" scriptFormat="text/x-javascript"><documentation>Joins the parts.&#xD;
+Then notes.</documentation><script>var parts = [tw.local.street, tw.local.city];&#xD;
+tw.local.address = parts.join(", ");&#xD;
+tw.local.note = "&amp;#13; and &amp;amp; stay as text";</script></scriptTask>
+          <exclusiveGateway id="address:has-city" name="Has City?" default="address:flow:no"/>
+          <endEvent id="address:end" name="End"/>
+          <sequenceFlow id="address:flow:start" sourceRef="address:start" targetRef="address:join"/>
+          <sequenceFlow id="address:flow:join" sourceRef="address:join" targetRef="address:has-city"/>
+          <sequenceFlow id="address:flow:yes" sourceRef="address:has-city" targetRef="address:end"><conditionExpression>tw.local.city != null&#13;
+&amp;&amp; tw.local.city != ""</conditionExpression></sequenceFlow>
+          <sequenceFlow id="address:flow:no" sourceRef="address:has-city" targetRef="address:end"/>
         </process>
       </definitions>
     </bpmn2Model>
@@ -1434,6 +1488,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   }
   if (options.generated) packageXml = packageXml.replace('\n  </objects>', `${GENERATED_OBJECTS}\n  </objects>`);
   if (options.scripting) packageXml = packageXml.replace('\n  </objects>', `${SCRIPTING_OBJECTS}\n  </objects>`);
+  if (options.characterReferences) packageXml = packageXml.replace('\n  </objects>', `${CHARACTER_REFERENCE_OBJECTS}\n  </objects>`);
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -1471,6 +1526,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
     zip.file(`objects/${HELPER_A_ID}.xml`, helperService(HELPER_A_ID, 'a'));
     zip.file(`objects/${HELPER_B_ID}.xml`, helperService(HELPER_B_ID, 'b'));
   }
+  if (options.characterReferences) zip.file(`objects/${ADDRESS_SERVICE_ID}.xml`, ADDRESS_SERVICE);
   if (options.toolkits) {
     zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);
     zip.file(KIT_ENTRY, await syntheticKitBytes({ scripting: options.scripting }));

@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Character references are decoded: BAW writes the CR of a CR LF line end in script text, conditions, documentation and descriptions as `&#xD;`, which stayed in the text as written. The reader now decodes the five XML entities and decimal and hexadecimal character references itself, in one pass (`&amp;#13;` is the text `&#13;`, not a CR), in text and attribute values but not in CDATA; fast-xml-parser's own entity decoding is off. Script text keeps the CR (line ends are the consumer's job); `docText` gives LF line ends.
+
 ### Added
+
+- `twx-kit/testing`: the `characterReferences` option adds a service flow "Format Address" whose CRs are written as `&#xD;` and `&#13;`, with escaped text in its script. Without it the export is unchanged.
 
 - `twx-kit/core`: a Node-free entry for browsers. The package root's API, except that `openTwx` takes bytes only, plus `readTwxArchive`, `readPackageXml`, `docText`, `htmlToPlainText`, the DOCTYPE guard, `decodeText`, `baseName`, `ZipLimitError` and the text entries (`listTextEntries`, `readTextEntries`). Nothing reachable from it imports `node:*` or uses `Buffer` or `process`. The package root and `twx-kit/archive` are unchanged (`openTwx` still takes a path, `readTwxFile` is still exported); reading from disk is in `src/node.ts`.
 - Packed toolkits read on demand: `TwxFile.toolkits()` lists them without reading them (`TwxToolkit`: `entry`, `snapshotId`, the export's `dependency` on it, `state`); `readIndex()` / `package()` read a toolkit's `package.xml` and object list, `open()` reads it into a `TwxFile` of its own with the same readers (`TwxFile.toolkit` names it). `TwxFile.locate(ref)` tells where a reference points (`TwxLocation`: the export or a toolkit, with a `key` that tells the same id in two places apart): the toolkit its prefix names, else this file, its dependencies' toolkits, the other toolkits. Toolkits are read under the export's remaining limits (bytes, entries, entry size); a toolkit that cannot be read is a `toolkit-unreadable` issue and nothing else is affected; toolkits inside a toolkit are not read (`toolkit-nested`). Opening the export still inflates nothing of the toolkits.

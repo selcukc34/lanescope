@@ -6,8 +6,12 @@
 //    finding per use. A failure the tree does not explain (e.g. a trailing
 //    comma in a call) is reported with the ES5 parser's message.
 // 3. Neither parses: one syntax error finding; Rhino's own extensions
-//    (E4X XML literals, for each) and XML character references the export
-//    reader left in the text (&#13;) are named as such.
+//    (E4X XML literals, for each) and XML character references in the
+//    text (&#13;: twx-kit decodes them, so one left is written escaped
+//    twice, or the text did not come from an export) are named as such.
+//
+// Lines are counted as acorn and V8 count them: a line ends at LF, CR LF,
+// a lone CR, U+2028 or U+2029 (twx-kit gives a CR BAW wrote as &#xD;).
 //
 // Conditions, default values, loop settings and BPD assignment targets and
 // values are single expressions; everything else is a program. Which
@@ -15,6 +19,9 @@
 // open question (docs/design.md): the check is strict ES5 by default.
 
 import { parse, parseExpressionAt, type Node, type Options } from 'acorn';
+
+/** Line ends as acorn counts them. */
+export const LINE_BREAK = /\r\n?|\n|\u2028|\u2029/;
 
 /** One problem found. Line from 1, column from 1. */
 export interface Es5Finding {
@@ -97,9 +104,9 @@ export function checkEs5(text: string, options: Es5Options = {}): Es5Finding[] {
 
 /** A syntax error named after what causes it, when the line shows it. */
 function classify(text: string, finding: Es5Finding): Es5Finding {
-  const line = text.split('\n')[finding.line - 1] ?? '';
+  const line = text.split(LINE_BREAK)[finding.line - 1] ?? '';
   if (/&#(\d+|x[0-9a-f]+);/i.test(line)) {
-    return { ...finding, feature: 'xml-character-reference', message: `${finding.message.replace(/\.$/, '')}: the text holds an XML character reference (such as &#13;) that was not decoded when the export was read.` };
+    return { ...finding, feature: 'xml-character-reference', message: `${finding.message.replace(/\.$/, '')}: the text holds an XML character reference (such as &#13;) as text: escaped twice in the export, or not read from one.` };
   }
   if (/\bfor\s+each\s*\(/.test(line)) {
     return { ...finding, feature: 'for-each', message: 'for each (...) is a Rhino extension, not ES5; tw-mock cannot run it.' };
@@ -132,7 +139,7 @@ function afterExpression(text: string, from: number): number | undefined {
   let i = from;
   while (i < text.length) {
     const rest = text.slice(i);
-    const skip = /^(\s+|;|\/\/[^\n]*|\/\*[\s\S]*?\*\/)/.exec(rest);
+    const skip = /^(\s+|;|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)/.exec(rest);
     if (!skip) return i;
     i += skip[0].length;
   }
@@ -140,7 +147,7 @@ function afterExpression(text: string, from: number): number | undefined {
 }
 
 function position(text: string, offset: number): { line: number; column: number } {
-  const before = text.slice(0, offset).split('\n');
+  const before = text.slice(0, offset).split(LINE_BREAK);
   return { line: before.length, column: before[before.length - 1].length + 1 };
 }
 

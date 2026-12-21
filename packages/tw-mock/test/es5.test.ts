@@ -1,7 +1,8 @@
 // checkEs5: one test per feature, expression and program modes, syntax errors.
 
 import { describe, expect, it } from 'vitest';
-import { checkEs5, ES5_FEATURES } from '../src/index';
+import { checkScripts } from '../src/check';
+import { checkEs5, ES5_FEATURES, sourceLineOf } from '../src/index';
 
 const features = (text: string, kind?: string) => checkEs5(text, kind !== undefined ? { kind } : {}).map((f) => f.feature);
 
@@ -94,6 +95,16 @@ describe('checkEs5: modes and syntax errors', () => {
     expect(features('var x = <order id="1"/>;')).toEqual(['e4x']);
     expect(features('for each (var a in list) { f(a); }')).toEqual(['for-each']);
     expect(checkEs5('var a = 1;&#13;\nvar b = 2;')[0]).toMatchObject({ feature: 'xml-character-reference', line: 1 });
+  });
+
+  it('counts lines as acorn does: CR LF, a lone CR, LF', () => {
+    expect(checkEs5('var a = 1;\r\nvar b = 2;\r\nlet c = 3;')).toEqual([expect.objectContaining({ feature: 'let-const', line: 3, column: 1 })]);
+    expect(checkEs5('var a = 1;\rlet c = 3;')).toEqual([expect.objectContaining({ feature: 'let-const', line: 2, column: 1 })]);
+    expect(checkEs5('var a = 1;\r\nvar x = <order/>;')[0]).toMatchObject({ feature: 'e4x', line: 2 });
+    expect(checkEs5('tw.local.a == 1; // ok\rtw.local.b', { kind: 'flowCondition' })).toEqual([expect.objectContaining({ feature: 'syntax-error', line: 2, column: 1 })]);
+    const text = 'var a = 1;\rvar b = 2;\r\nlet c = 3;';
+    const entry = { scope: 'app', objectKind: 'service' as const, objectName: 'S', objectId: '1.s', holder: 'N', holderId: 'n', holderKind: 'node' as const, kind: 'server', clientSide: false, text, parts: [{ text, checkKind: 'server' }] };
+    expect(sourceLineOf(checkScripts([entry], { es5: true }).problems[0])).toBe('let c = 3;');
   });
 
   it('reports one syntax error when neither parser takes the text', () => {
