@@ -90,15 +90,20 @@ export function parseScenarioYaml(text: string, file: string): ScenarioFile {
       return target.clone() as YamlNode;
     },
   });
-  if (problems.length > 0) throw new TwMockScenarioFileError(file, problems);
 
   const add = (node: YamlNode | Pair | null | undefined, message: string) => problems.push({ ...at(offsetOf(node)), message });
   new Checker(add).top(doc);
-  if (problems.length > 0) throw new TwMockScenarioFileError(file, sorted(problems));
 
-  const data = doc.toJS() as Record<string, unknown>;
+  // Every problem of the file at once: the rules across cases (unique names, one target per case) are checked too,
+  // on the parts that have the right shape, even when the checks above found problems.
+  let data: Record<string, unknown> = {};
+  try {
+    data = (doc.toJS() ?? {}) as Record<string, unknown>;
+  } catch {
+    // An alias without an anchor, already reported above.
+  }
   const scenario: Scenario = {
-    cases: data.cases as Scenario['cases'],
+    cases: (Array.isArray(data.cases) ? data.cases : []).filter((c) => typeof c === 'object' && c !== null && !Array.isArray(c)) as Scenario['cases'],
     ...(data.service !== undefined ? { service: data.service as Scenario['service'] } : {}),
     ...(data.process !== undefined ? { process: data.process as Scenario['process'] } : {}),
     ...(data.defaults !== undefined && data.defaults !== null ? { defaults: data.defaults as Scenario['defaults'] } : {}),
@@ -114,7 +119,12 @@ export function parseScenarioYaml(text: string, file: string): ScenarioFile {
     }
     return undefined;
   };
-  for (const p of checkScenario(scenario)) problems.push({ ...(positionOf(p.at) ?? {}), message: p.message });
+  try {
+    // Only the rules on cases: the top level (service or process) is checked above.
+    for (const p of checkScenario(scenario)) if (p.at[0] === 'cases') problems.push({ ...(positionOf(p.at) ?? {}), message: p.message });
+  } catch {
+    // A part of the wrong shape, already reported above.
+  }
   if (problems.length > 0) throw new TwMockScenarioFileError(file, sorted(problems));
   return { scenario, ...(typeof data.twx === 'string' ? { twx: data.twx } : {}), positionOf };
 }

@@ -216,3 +216,23 @@ describe('snapshots in runScenario', () => {
     expect(failed.status).toBe('failed');
   });
 });
+
+describe('each in case names', () => {
+  it('writes empty text, spaces, null and text that looks like another type in quotes; plain text as it is', () => {
+    const names = expandCases({ service: 'x', cases: [{ name: 'e', script: 's', each: { v: ['', 'pending', 'two words', ' lead', null, '100', 'true', 'null', 5, true, ['a'], { k: 1 }] } }] }).map((c) => c.name);
+    expect(names).toEqual([
+      'e (v: "")',
+      'e (v: pending)',
+      'e (v: "two words")',
+      'e (v: " lead")',
+      'e (v: null)',
+      'e (v: "100")',
+      'e (v: "true")',
+      'e (v: "null")',
+      'e (v: 5)',
+      'e (v: true)',
+      'e (v: ["a"])',
+      'e (v: {"k":1})',
+    ]);
+  });
+});

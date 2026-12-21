@@ -139,3 +139,28 @@ describe('parseScenarioYaml', () => {
     );
   });
 });
+
+describe('every problem of a file at once', () => {
+  it('reports key, type and cross-case problems together, in line order, and the file is not used', () => {
+    const text = lines(
+      'service: S',
+      'cases:',
+      '  - name: a',
+      '    scrpt: s',
+      '    expect: { local: { total: { $contain: 1 } } }',
+      '  - name: b',
+      '    script: s',
+      '    timeout: soon',
+      '  - name: b',
+      '    script: s',
+    );
+    expect(problems(text)).toEqual([
+      { line: 3, column: 5, message: 'case "a" runs nothing: give script, preAssignment, postAssignment, gateway or steps.' },
+      { line: 4, column: 5, message: 'unknown key "scrpt" in a case — did you mean "script"?' },
+      { line: 5, column: 33, message: 'unknown matcher "$contain" — did you mean "$contains"? (matchers: $any, $absent, $gt, $gte, $lt, $lte, $approx, $contains, $length)' },
+      { line: 8, column: 14, message: 'timeout is a number of milliseconds (more than 0).' },
+      { line: 9, column: 5, message: 'two cases are named "b"; names must be unique (snapshots and reports use them).' },
+    ]);
+    expect(() => parseScenarioYaml(text, 'x.tw.yaml')).toThrow(TwMockScenarioFileError);
+  });
+});

@@ -194,12 +194,23 @@ export function expandCases(scenario: Scenario): ExpandedCase[] {
     if (!each || Object.keys(each).length === 0) return void out.push(merged);
     for (const combination of combinations(each)) {
       const label = Object.entries(combination)
-        .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : describe(v)}`)
+        .map(([k, v]) => `${k}: ${eachLabel(v)}`)
         .join(', ');
       out.push({ ...merged, name: `${c.name} (${label})`, local: { ...(merged.local ?? {}), ...combination } });
     }
   });
   return out;
+}
+
+/**
+ * A value of `each` in a case name: plain text as it is, but in quotes when it
+ * could be misread (empty, spaces at an end or inside, or text that looks like
+ * a number, a boolean or null); anything else as a test writes it.
+ */
+function eachLabel(v: unknown): string {
+  if (typeof v !== 'string') return describe(v);
+  const plain = v !== '' && !/\s/.test(v) && !/^(null|true|false|~|[-+]?(\d|\.\d))/i.test(v) && !/["(),:]/.test(v);
+  return plain ? v : JSON.stringify(v);
 }
 
 function combinations(each: Record<string, unknown[]>): Array<Record<string, unknown>> {
