@@ -7,12 +7,13 @@
 //                    [--include-toolkits] [--force] [--dry-run] [--no-header-date]
 //   tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>]
 //                [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose]
+//                [--report <file.html> [--report-include-code]] [--coverage-all]
 //
 // Exit code 0 when clean, 1 when check finds problems or a test fails, 2 on
 // a usage or read error (as twx-diff). Errors are one line on stderr: "tw-mock: <message>".
 // Script lines are quoted only on the terminal (check without --json);
 // nothing is written to a file but by extract, init, scaffold and test (its
-// results file, --junit, snapshots).
+// results file, --junit, --report, snapshots).
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import * as path from 'node:path';
@@ -66,6 +67,9 @@ Commands:
       --update-snapshots      record the result of each case without expect
       --ci                    a case with neither expect nor a snapshot fails
       --verbose               the logs and warnings of every case
+      --report <file.html>    also write an HTML report (one file, no network, no code)
+      --report-include-code   quote script lines and conditions in the report
+      --coverage-all          coverage also lists the objects no test file names
 
 Options: --help, --version
 Exit code: 0 clean or every case passed, 1 problems found or a case failed,
@@ -292,9 +296,10 @@ export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; 
 }
 
 async function test(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
-  const { set, values, positional } = parseArgs(args, ['--json', '--no-results', '--update-snapshots', '--ci', '--verbose'], ['--filter', '--junit', '--results']);
+  const { set, values, positional } = parseArgs(args, ['--json', '--no-results', '--update-snapshots', '--ci', '--verbose', '--report-include-code', '--coverage-all'], ['--filter', '--junit', '--results', '--report']);
   if (set.has('--update-snapshots') && set.has('--ci')) throw new UsageError('test: --update-snapshots and --ci do not go together (CI checks snapshots, it does not write them).');
   if (set.has('--no-results') && values.has('--results')) throw new UsageError('test: give --results or --no-results, not both.');
+  if (set.has('--report-include-code') && !values.has('--report')) throw new UsageError('test: --report-include-code needs --report <file.html>.');
   return runTests(
     {
       cwd,
@@ -306,6 +311,9 @@ async function test(args: readonly string[], io: CliIo, cwd: string): Promise<nu
       updateSnapshots: set.has('--update-snapshots'),
       ci: set.has('--ci'),
       verbose: set.has('--verbose'),
+      report: values.get('--report'),
+      reportIncludeCode: set.has('--report-include-code'),
+      coverageAll: set.has('--coverage-all'),
     },
     io,
   );

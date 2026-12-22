@@ -149,8 +149,10 @@ export interface CaseResult {
   skipReason?: string;
   /** Why it failed: one sentence each. */
   failures: string[];
-  /** For a terminal: the conditions a gateway tested, the line of a script that failed. Never written to a report. */
+  /** For a terminal: the conditions a gateway tested, the line of a script that failed, what to change. */
   details: string[];
+  /** The details that quote no script or condition text: what a results file and a report without code hold. */
+  plainDetails: string[];
   /** Notes such as "no expectation and no snapshot". */
   notes: string[];
   /** For an error: the key path of what is wrong in the scenario (e.g. ["cases", 2, "gateway"]). */
@@ -346,7 +348,7 @@ export function runScenario(app: TwMockApp, scenario: Scenario, options: RunScen
 }
 
 function emptyResult(c: ExpandedCase): CaseResult {
-  return { name: c.name, index: c.index, expects: c.expect !== undefined, status: 'passed', failures: [], details: [], notes: [], logs: [], warnings: [], ran: [], calls: [], snapshot: { local: {} }, durationMs: 0 };
+  return { name: c.name, index: c.index, expects: c.expect !== undefined, status: 'passed', failures: [], details: [], plainDetails: [], notes: [], logs: [], warnings: [], ran: [], calls: [], snapshot: { local: {} }, durationMs: 0 };
 }
 
 function errorCase(c: ExpandedCase, problem: { at: Array<string | number>; message: string }): CaseResult {
@@ -492,7 +494,7 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
   } else if (stopped !== undefined) {
     unexpected = errorText(stopped);
   }
-  if (r.scriptError?.sourceLine !== undefined) r.details.push(`${r.scriptError.line} | ${r.scriptError.sourceLine.trim()}`);
+  if (r.scriptError?.sourceLine !== undefined) detail(r, `${r.scriptError.line} | ${r.scriptError.sourceLine.trim()}`, true);
 
   r.snapshot = snapshotOf(tw, decisions, r.thrown, calls);
   const e = c.expect;
@@ -665,18 +667,24 @@ function checkPath(r: CaseResult, path: string | string[], decisions: ReadonlyAr
     }
     if (decision.targetName === want || decision.name === want) return;
     r.failures.push(`${runner.node.name} went to ${quote(decision.targetName || decision.name)}, expected ${quote(want)}.`);
-    for (const t of decision.tested) r.details.push(`tested: ${oneLine(t.condition)} → ${t.result}`);
-    if (decision.isDefault) r.details.push(`no condition held: the default flow${decision.name ? ` ${quote(decision.name)}` : ''} was taken`);
+    for (const t of decision.tested) detail(r, `tested: ${oneLine(t.condition)} → ${t.result}`, true);
+    if (decision.isDefault) detail(r, `no condition held: the default flow${decision.name ? ` ${quote(decision.name)}` : ''} was taken`);
     if (byFlow.length === 0 && byTarget.length === 0) {
-      r.details.push(`${runner.node.name} has no flow or target named ${quote(want)}; its targets: ${[...new Set(names.map((n) => quote(n.target)))].join(', ')}`);
+      detail(r, `${runner.node.name} has no flow or target named ${quote(want)}; its targets: ${[...new Set(names.map((n) => quote(n.target)))].join(', ')}`);
       return;
     }
     // What to change: the condition of the flow the case expects.
     const wanted = runner.flows.find((f) => f.name === want) ?? runner.flows.find((f) => f.targetName === want);
-    if (wanted?.condition !== undefined) r.details.push(`to go to ${quote(want)}, adjust local so that this holds: ${oneLine(wanted.condition)}`);
-    else if (wanted?.isDefault) r.details.push(`${quote(want)} is the default flow: adjust local so that no condition holds`);
-    else if (wanted) r.details.push(`the flow to ${quote(want)} has no condition and is not the default flow: the gateway does not take it`);
+    if (wanted?.condition !== undefined) detail(r, `to go to ${quote(want)}, adjust local so that this holds: ${oneLine(wanted.condition)}`, true);
+    else if (wanted?.isDefault) detail(r, `${quote(want)} is the default flow: adjust local so that no condition holds`);
+    else if (wanted) detail(r, `the flow to ${quote(want)} has no condition and is not the default flow: the gateway does not take it`);
   });
+}
+
+/** A detail of a failure; `code`: it quotes a script line or a condition (the terminal shows it, a shared report only when asked). */
+function detail(r: CaseResult, text: string, code = false): void {
+  r.details.push(text);
+  if (!code) r.plainDetails.push(text);
 }
 
 function oneLine(text: string): string {

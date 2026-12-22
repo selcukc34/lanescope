@@ -34,6 +34,7 @@ describe('runScenario', () => {
     expect([result.passed, result.failed, result.errors]).toEqual([2, 1, 0]);
     expect(result.cases[2].failures).toEqual(['Has Total? went to "Priced", expected "Unpriced".']);
     expect(result.cases[2].details).toEqual(['tested: tw.local.total > 0 → true', '"Unpriced" is the default flow: adjust local so that no condition holds']);
+    expect(result.cases[2].plainDetails).toEqual(['"Unpriced" is the default flow: adjust local so that no condition holds']);
     expect(result.cases[2].ran.map((r) => [r.kind, r.node.name, r.flow?.targetName])).toEqual([
       ['script', 'Compute Total', undefined],
       ['gateway', 'Has Total?', 'Priced'],
@@ -112,6 +113,7 @@ describe('errors', () => {
     const [f, g] = run.cases;
     expect(f.failures).toEqual(['Script "Fail" of service "Ship Order" failed at line 2: missingHelper is not defined']);
     expect(f.details).toEqual(['2 | missingHelper(weight);']);
+    expect(f.plainDetails).toEqual([]); // the quoted line is code: not for a report
     expect(f.scriptError).toMatchObject({ object: 'Ship Order', node: 'Fail', kind: 'server', line: 2, message: 'missingHelper is not defined' });
     expect(f.ran[0].outcome).toBe('scriptError');
     expect(g.status).toBe('passed');

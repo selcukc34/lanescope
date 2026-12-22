@@ -34,12 +34,14 @@ export { initProject, type InitOptions } from './init';
 export { analyzeScript, type ScriptAnalysis, type PathUse, type PathAccess, type PathHint, type UnmockedUse } from './analyze';
 export {
   summarizeObject,
+  stepScriptsOf,
   type ObjectSummary,
   type AnalysedScript,
   type VariableSummary,
   type NeedsValue,
   type GatewaySummary,
   type GatewayFlowSummary,
+  type StepScript,
 } from './summary';
 export {
   planScaffold,
@@ -80,5 +82,22 @@ export {
 export { match, matches, checkExpectation, describe as describeValue, MATCHERS, DEFAULT_TOLERANCE, type Mismatch, type MatcherName, type ExpectationProblem } from './match';
 export { toSnapshotValue, diffSnapshots, renderSnapshotFile, parseSnapshotFile, SNAPSHOT_VERSION, type CaseSnapshot } from './snapshot';
 export { parseScenarioYaml, TwMockScenarioFileError, type ScenarioFile, type ScenarioFileProblem } from './yamlScenario';
-export { runTests, snapshotPathOf, DEFAULT_RESULTS, RESULTS_SCHEMA, type TestOptions } from './testCommand';
+export { runTests, snapshotPathOf, DEFAULT_RESULTS, type TestOptions } from './testCommand';
+export {
+  RESULTS_SCHEMA,
+  coverageLine,
+  percent as coveragePercent,
+  type TestResults,
+  type ResultsSummary,
+  type ResultsExport,
+  type ResultsFile,
+  type ResultsCase,
+  type Coverage,
+  type CoverageCount,
+  type ObjectCoverage,
+  type UncoveredScript,
+  type UncoveredFlow,
+} from './results';
+export { coverageOf, coverableFlowsOf, totalCoverage } from './coverage';
+export { renderReport, reportContentSecurityPolicy, type ReportOptions } from './report';
 export { VERSION } from './version';

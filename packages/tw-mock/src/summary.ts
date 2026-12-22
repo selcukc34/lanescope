@@ -107,15 +107,24 @@ type PrePostNode = TwxNode & {
   postAssignments?: Array<{ target: string; value: string }>;
 };
 
-/** Every server script, pre/post script or assignment list and exclusive gateway condition of an object, analysed, in node order then flow order. */
-export function analysedScriptsOf(model: TwxService | TwxProcess): AnalysedScript[] {
-  const out: AnalysedScript[] = [];
-  const clientSide = model.kind === 'service' && model.serviceType === 'clientSideHumanService';
-  if (clientSide) return out;
+/** A server script, pre/post script or assignment list of an object: what a scenario step runs. */
+export interface StepScript {
+  kind: 'script' | 'preAssignment' | 'postAssignment';
+  node: { name: string; id: string };
+  /** The text (a BPD assignment list as "target = value;" lines). */
+  text: string;
+  /** The kind analyzeScript reads it as. */
+  analysisKind: string;
+}
+
+/** Every server script, pre/post script and BPD assignment list of an object that is not empty, in node order (pre, script, post); none for a client-side human service. */
+export function stepScriptsOf(model: TwxService | TwxProcess): StepScript[] {
+  const out: StepScript[] = [];
+  if (model.kind === 'service' && model.serviceType === 'clientSideHumanService') return out;
   for (const n of model.nodes as PrePostNode[]) {
     const node = { name: n.name, id: n.id };
-    const add = (kind: AnalysedScript['kind'], text: string, analysisKind: string) => {
-      if (text.trim() !== '') out.push({ kind, node, text, analysis: analyzeScript(text, analysisKind) });
+    const add = (kind: StepScript['kind'], text: string, analysisKind: string) => {
+      if (text.trim() !== '') out.push({ kind, node, text, analysisKind });
     };
     if (model.kind === 'service') {
       if (n.preAssignment) add('preAssignment', n.preAssignment.text, 'preAssignment');
@@ -129,6 +138,13 @@ export function analysedScriptsOf(model: TwxService | TwxProcess): AnalysedScrip
       add('postAssignment', assignmentText(n.postAssignments), 'postAssignments');
     }
   }
+  return out;
+}
+
+/** Every server script, pre/post script or assignment list and exclusive gateway condition of an object, analysed, in node order then flow order. */
+export function analysedScriptsOf(model: TwxService | TwxProcess): AnalysedScript[] {
+  if (model.kind === 'service' && model.serviceType === 'clientSideHumanService') return [];
+  const out: AnalysedScript[] = stepScriptsOf(model).map((s) => ({ kind: s.kind, node: s.node, text: s.text, analysis: analyzeScript(s.text, s.analysisKind) }));
   for (const g of model.nodes) {
     if (g.kind !== 'gateway' || g.gatewayType !== 'exclusive') continue;
     for (const f of model.flows) {

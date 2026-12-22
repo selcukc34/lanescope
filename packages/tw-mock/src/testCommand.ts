@@ -9,17 +9,25 @@
 // fails does not stop the others. Output: the cases by file (✓ / ✗ / ○
 // skipped) and why
 // each failed, in sentences; the line of a script that failed is quoted on
-// the terminal only (never in --json, --junit or the results file).
+// the terminal only (never in --json, --junit or the results file; in the
+// HTML report only with --report-include-code).
+// Coverage (coverage.ts) is in the results file, the report and one line of
+// the summary: which scripts, pre/post assignments and gateway flows of the
+// objects tested ran in at least one case.
 // Exit code: 0 every case passed, 1 a case failed, 2 a test file, the
 // configuration or an export could not be used.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { loadTwx, type TwMockApp } from './app';
+import { coverageOf, totalCoverage } from './coverage';
 import { TwMockError } from './errors';
-import { runScenario, type CaseResult, type ScenarioResult } from './scenario';
+import { runScenario, type CaseResult, type RanStep, type ScenarioResult } from './scenario';
 import { parseSnapshotFile, renderSnapshotFile, type CaseSnapshot } from './snapshot';
 import { writeInside } from './paths';
+import { renderReport } from './report';
+import { coverageLine, RESULTS_SCHEMA, type Coverage, type ObjectCoverage, type ResultsExport, type ResultsSummary, type TestResults } from './results';
+import { flowObjectsOf } from './scripts';
 import { VERSION } from './version';
 import { parseScenarioYaml, TwMockScenarioFileError, type ScenarioFile, type ScenarioFileProblem } from './yamlScenario';
 
@@ -42,6 +50,12 @@ export interface TestOptions {
   ci?: boolean;
   /** Logs and warnings of every case. */
   verbose?: boolean;
+  /** Write the HTML report to this file. */
+  report?: string;
+  /** Quote script lines and conditions in the report (as the terminal does). */
+  reportIncludeCode?: boolean;
+  /** Coverage also lists the services and BPDs of the exports that no test file names (0 %). */
+  coverageAll?: boolean;
 }
 
 export interface TestIo {
@@ -52,8 +66,7 @@ export interface TestIo {
 /** The default results file, relative to the current folder. */
 export const DEFAULT_RESULTS = path.join('.tw-mock', 'tw-mock-results.json');
 
-/** The JSON schema name of the results file (and of --json). */
-export const RESULTS_SCHEMA = 'tw-mock-results/1';
+export { RESULTS_SCHEMA };
 
 /** tw-mock.config.json. */
 export interface Config {
@@ -66,6 +79,7 @@ interface FileRun {
   /** Relative to cwd, with "/". */
   file: string;
   twx?: string;
+  app?: TwMockApp;
   problems: ScenarioFileProblem[];
   result?: ScenarioResult;
   parsed?: ScenarioFile;
@@ -110,6 +124,7 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
     try {
       if (!apps.has(twxPath)) apps.set(twxPath, loadTwx(twxPath));
       app = await (apps.get(twxPath) as Promise<TwMockApp>);
+      run.app = app;
     } catch (err) {
       run.problems.push({ ...twxAt(run.parsed), message: `${run.twx}: ${messageOf(err)}` });
       continue;
@@ -136,13 +151,18 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
     }
   }
 
+  const coverage = coverageOfRuns(runs, options.coverageAll === true);
   const durationMs = Date.now() - started;
   const summary = summarize(runs);
-  const document = resultsDocument(runs, startedAt, durationMs, summary);
+  const document = resultsDocument(runs, startedAt, durationMs, summary, coverage);
   if (options.json) io.stdout(`${JSON.stringify(document, null, 2)}\n`);
-  else io.stdout(renderText(runs, summary, durationMs, options));
+  else io.stdout(renderText(runs, summary, durationMs, options, coverage));
   if (options.junit !== undefined) writeFile(path.resolve(cwd, options.junit), renderJunit(runs, durationMs));
   if (options.results !== false) writeFile(path.resolve(cwd, options.results ?? DEFAULT_RESULTS), `${JSON.stringify(document, null, 2)}\n`);
+  if (options.report !== undefined) {
+    const forReport = options.reportIncludeCode ? resultsDocument(runs, startedAt, durationMs, summary, coverage, true) : document;
+    writeFile(path.resolve(cwd, options.report), renderReport(forReport, { includeCode: options.reportIncludeCode === true }));
+  }
   return summary.fileErrors > 0 || summary.errors > 0 ? 2 : summary.failed > 0 ? 1 : 0;
 }
 
@@ -267,16 +287,69 @@ function rel(cwd: string, file: string): string {
   return (r.startsWith('..') || path.isAbsolute(r) ? path.basename(file) : r).split(path.sep).join('/');
 }
 
-interface Summary {
-  files: number;
-  fileErrors: number;
-  cases: number;
-  passed: number;
-  failed: number;
-  errors: number;
-  skipped: number;
-  filteredOut: number;
-  snapshots: { written: number; updated: number; matched: number; changed: number; missing: number };
+type Summary = ResultsSummary;
+
+// --- Coverage -----------------------------------------------------------
+
+/**
+ * What the cases ran of each object a test file names (several files on one
+ * object add up), in the order the files name them; with `all`, then every
+ * other service and BPD of the exports that has something to count
+ * (client-side human services and external services left out).
+ */
+function coverageOfRuns(runs: readonly FileRun[], all: boolean): Coverage {
+  const objects = new Map<string, { run: FileRun; ran: RanStep[] }>();
+  for (const run of runs) {
+    const object = run.result?.object;
+    if (!object || !run.app || run.twx === undefined) continue;
+    const key = `${run.twx}\u0000${object.kind}\u0000${object.id}`;
+    const entry = objects.get(key) ?? { run, ran: [] };
+    for (const c of run.result?.cases ?? []) entry.ran.push(...c.ran);
+    objects.set(key, entry);
+  }
+  const out: ObjectCoverage[] = [];
+  const seen = new Set<string>();
+  for (const [key, { run, ran }] of objects) {
+    const app = run.app as TwMockApp;
+    const object = run.result?.object as NonNullable<ScenarioResult['object']>;
+    const before = app.warnings.length;
+    try {
+      const found = object.kind === 'service' ? app.service({ id: object.id }) : app.process({ id: object.id });
+      out.push({ twx: run.twx as string, kind: object.kind, name: found.name, id: found.id, ...(found.scope !== undefined ? { toolkit: found.scope } : {}), tested: true, ...coverageOf(found.model, ran) });
+      seen.add(key);
+    } catch {
+      // The object was found when the cases ran; it cannot go missing here.
+    } finally {
+      app.warnings.length = before;
+    }
+  }
+  if (all) {
+    const done = new Set<string>();
+    for (const run of runs) {
+      if (!run.app || run.twx === undefined || done.has(run.twx)) continue;
+      done.add(run.twx);
+      for (const model of flowObjectsOf(run.app.twx)) {
+        if (model.kind === 'service' && (model.serviceType === 'clientSideHumanService' || model.serviceType === 'externalService')) continue;
+        const kind = model.kind === 'service' ? 'service' : 'process';
+        if (seen.has(`${run.twx}\u0000${kind}\u0000${model.id}`)) continue;
+        const c = coverageOf(model, []);
+        if (c.scripts.total + c.assignments.total + c.flows.total === 0) continue;
+        out.push({ twx: run.twx, kind, name: model.name, id: model.id, tested: false, ...c });
+      }
+    }
+  }
+  return totalCoverage(out, all);
+}
+
+/** The exports the run opened, by package.xml. */
+function exportsOf(runs: readonly FileRun[]): ResultsExport[] {
+  const out = new Map<string, ResultsExport>();
+  for (const run of runs) {
+    if (!run.app || run.twx === undefined || out.has(run.twx)) continue;
+    const pkg = run.app.twx.archive.package;
+    out.set(run.twx, { file: run.twx, name: pkg?.project.name ?? null, acronym: pkg?.project.shortName ?? null, snapshot: pkg?.snapshot?.name ?? null, branch: pkg?.branch?.name ?? null });
+  }
+  return [...out.values()];
 }
 
 function summarize(runs: readonly FileRun[]): Summary {
@@ -299,7 +372,7 @@ function summarize(runs: readonly FileRun[]): Summary {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, options: TestOptions): string {
+function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, options: TestOptions, coverage: Coverage): string {
   const lines: string[] = [];
   for (const run of runs) {
     const object = run.result?.object;
@@ -321,6 +394,8 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
     s.snapshots.missing ? `${s.snapshots.missing} missing` : '',
   ].filter(Boolean);
   if (snaps.length > 0) lines.push(`Snapshots: ${snaps.join(', ')}`);
+  if (coverage.objects.length > 0) lines.push(`${coverageLine(coverage)} (${options.report !== undefined ? `details in ${options.report}` : 'run with --report for details'})`);
+  else if (options.report !== undefined) lines.push(`Report: ${options.report}`);
   lines.push(`Time: ${(durationMs / 1000).toFixed(2)} s`, '');
   return lines.join('\n');
 }
@@ -353,13 +428,16 @@ function renderCase(c: CaseResult, options: TestOptions): string[] {
 
 // --- Results file and --json --------------------------------------------
 
-function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs: number, summary: Summary) {
+/** The results document; `withCode` adds each case's details with code (for --report-include-code only, never written as JSON). */
+function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs: number, summary: Summary, coverage: Coverage, withCode = false): TestResults {
   return {
     schema: RESULTS_SCHEMA,
     version: VERSION,
     startedAt,
     durationMs: Math.round(durationMs),
     summary,
+    exports: exportsOf(runs),
+    coverage,
     files: runs.map((run) => ({
       file: run.file,
       twx: run.twx ?? null,
@@ -371,6 +449,8 @@ function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs
         skipReason: c.skipReason ?? null,
         durationMs: Math.round(c.durationMs * 10) / 10,
         failures: c.failures,
+        details: c.plainDetails,
+        ...(withCode ? { detailsWithCode: c.details } : {}),
         warnings: c.warnings,
         snapshot: c.snapshotStatus ?? null,
         ran: c.ran,

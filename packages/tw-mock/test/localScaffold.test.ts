@@ -5,6 +5,9 @@
 //   (init → scaffold → test --update-snapshots → test), each command exiting
 //   0, in local/output/tw-mock/scaffold/<sample>/
 //
+//   tw-mock-sample-2.twx: test --report --coverage-all writes the HTML report
+//   to local/output/tw-mock/report.html
+//
 //   every other export: scaffold and test --update-snapshots only, in
 //   local/output/tw-mock/scaffold/other-<n>/
 //
@@ -101,6 +104,25 @@ describe.skipIf(all.length === 0 || !LOCAL_OUTPUT_DIR)('scaffold on local export
       expect(totals.test).toMatchObject({ failed: 0, errors: 0 });
     }, 120_000);
   }
+
+  const sample2 = LOCAL_FIXTURE_DIR ? path.join(LOCAL_FIXTURE_DIR, 'tw-mock-sample-2.twx') : '';
+  it.skipIf(!existsSync(sample2))('tw-mock-sample-2.twx: test --report writes local/output/tw-mock/report.html', async () => {
+    const dir = path.join(out, 'report-sample-2');
+    await flow(sample2, dir, false);
+    const file = path.join(LOCAL_OUTPUT_DIR!, 'report.html');
+    rmSync(file, { force: true });
+    const started = Date.now();
+    const run = await cli(dir, 'test', '--report', file, '--coverage-all');
+    const ms = Date.now() - started;
+    expect(run.code).toBe(0);
+    const html = readFileSync(file, 'utf8');
+    expect(html).toContain("script-src 'none'");
+    expect(html).not.toMatch(/https?:\/\//);
+    const line = /^Coverage: .*$/m.exec(run.out)?.[0] ?? '';
+    expect(line).not.toBe('');
+    // Counts only: the line, the page's size, the time.
+    writeFileSync(path.join(LOCAL_OUTPUT_DIR!, 'report-totals.json'), `${JSON.stringify({ coverageLine: line.replace(/ \(details in .*\)$/, ''), bytes: Buffer.byteLength(html), ms }, null, 2)}\n`);
+  }, 120_000);
 
   it('other exports: scaffold and test --update-snapshots (counts only)', async () => {
     const others = all.filter((f) => !SAMPLES.includes(path.basename(f)));

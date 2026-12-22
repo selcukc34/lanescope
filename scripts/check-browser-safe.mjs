@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Browser-safe check: lanescope-core, lanescope-browser, twx-kit's Node-free
-// entry (twx-kit/core), twx-diff's root entry and twx-diff-report's root
-// entry and page must run in a browser without Node. Bundles every source
-// file of packages/lanescope-core/src and packages/lanescope-browser/src,
-// packages/twx-kit/src/core.ts, packages/twx-diff/src/index.ts,
-// packages/twx-diff-report/src/index.ts and its page
-// (src/ui/standalone.ts) (with what they import; the Node parts, src/node.ts
-// and the CLIs, are not reachable from them), with esbuild (platform
+// entry (twx-kit/core), twx-diff's root entry, twx-diff-report's root
+// entry and page and tw-mock's HTML report must run in a browser without
+// Node. Bundles every source file of packages/lanescope-core/src and
+// packages/lanescope-browser/src, packages/twx-kit/src/core.ts,
+// packages/twx-diff/src/index.ts, packages/twx-diff-report/src/index.ts and
+// its page (src/ui/standalone.ts), and packages/tw-mock/src/report.ts (with
+// what they import; the Node parts, src/node.ts and the CLIs, are not
+// reachable from them), with esbuild (platform
 // "browser", no shims, nothing written) and fails when
 //
 //   - anything resolves to vscode, a node:* module or a Node builtin
@@ -86,7 +87,7 @@ function nodeGlobalsOf(file) {
   return NODE_GLOBALS.filter((g) => code.includes(`__NODE_GLOBAL_${g}__`));
 }
 
-/** Problems of the bundle of root's lanescope-core, lanescope-browser, twx-kit/core, twx-diff and twx-diff-report, and the size of lanescope-core's root entry. */
+/** Problems of the bundle of root's lanescope-core, lanescope-browser, twx-kit/core, twx-diff, twx-diff-report and tw-mock's report, and the size of lanescope-core's root entry. */
 export async function checkBrowserSafe(rootDir) {
   // esbuild reports real paths (on macOS the temp folder is under a symlink).
   const root = existsSync(rootDir) ? realpathSync(rootDir) : rootDir;
@@ -97,6 +98,7 @@ export async function checkBrowserSafe(rootDir) {
     path.join(root, 'packages', 'twx-diff', 'src', 'index.ts'),
     path.join(root, 'packages', 'twx-diff-report', 'src', 'index.ts'),
     path.join(root, 'packages', 'twx-diff-report', 'src', 'ui', 'standalone.ts'),
+    path.join(root, 'packages', 'tw-mock', 'src', 'report.ts'),
   ].filter((f) => existsSync(f));
   const problems = [];
   if (entryPoints.length === 0) return { entryPoints, inputs: 0, problems, size: undefined };
