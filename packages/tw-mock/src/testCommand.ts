@@ -22,7 +22,7 @@ import * as path from 'node:path';
 import { loadTwx, type TwMockApp } from './app';
 import { coverageOf, totalCoverage } from './coverage';
 import { TwMockError } from './errors';
-import { runScenario, type CaseResult, type RanStep, type ScenarioResult } from './scenario';
+import { expandCases, runScenario, type CaseResult, type RanStep, type ScenarioResult } from './scenario';
 import { parseSnapshotFile, renderSnapshotFile, type CaseSnapshot } from './snapshot';
 import { writeInside } from './paths';
 import { renderReport } from './report';
@@ -83,10 +83,12 @@ interface FileRun {
   problems: ScenarioFileProblem[];
   result?: ScenarioResult;
   parsed?: ScenarioFile;
-  /** Snapshot file: what --update-snapshots did. */
+  /** Snapshot file: what was written to it (new snapshots; with --update-snapshots also changed ones and removals). */
   snapshotFile?: string;
   snapshotsWritten?: number;
   snapshotsRemoved?: number;
+  /** Stored snapshots no case without expect has the name of (removed with --update-snapshots). */
+  obsoleteSnapshots?: string[];
 }
 
 /** Runs the test files; returns the exit code. */
@@ -141,12 +143,19 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
         }
       }
     }
-    run.result = runScenario(app, run.parsed.scenario, { filter: options.filter, snapshots, updateSnapshots: options.updateSnapshots, ci: options.ci });
-    if (options.updateSnapshots) writeSnapshots(run, snapshotPath, snapshots, options, cwd);
+    run.result = runScenario(app, run.parsed.scenario, { filter: options.filter, snapshots, updateSnapshots: options.updateSnapshots, ci: options.ci, writeNewSnapshots: !options.ci });
+    writeSnapshots(run, snapshotPath, snapshots, options, cwd);
     for (const c of run.result.cases) {
       if (c.status === 'error' && c.errorAt) {
         const pos = run.parsed.positionOf(c.errorAt);
         if (pos) c.failures = c.failures.map((f) => `line ${pos.line}:${pos.column}: ${f}`);
+      }
+      // A failed expectation names where it is written: "(tests/quote.tw.yaml:14:9)".
+      if (c.status === 'failed' && c.failureAt) {
+        for (const [i, at] of c.failureAt) {
+          const pos = run.parsed.positionOf(['cases', c.index, 'expect', ...at]);
+          if (pos && c.failures[i] !== undefined) c.failures[i] = `${c.failures[i]} (${run.file}:${pos.line}:${pos.column})`;
+        }
       }
     }
   }
@@ -232,26 +241,42 @@ export function snapshotPathOf(testFile: string): string {
   return path.join(path.dirname(testFile), '__snapshots__', `${path.basename(testFile).replace(TEST_FILE, '')}.snap.yaml`);
 }
 
+/**
+ * Stores what the run gave: every new snapshot (a case without expect and
+ * without one); with --update-snapshots also the changed ones, and the
+ * obsolete snapshots are removed (stored names that no case without expect
+ * of the file has: a case removed or renamed, or one that now has expect).
+ * Without --update-snapshots (or with --filter) an obsolete snapshot is
+ * only reported. With --ci nothing is written.
+ */
 function writeSnapshots(run: FileRun, snapshotPath: string, stored: Map<string, CaseSnapshot> | undefined, options: TestOptions, cwd: string): void {
   const result = run.result as ScenarioResult;
-  const fresh = new Map(result.cases.filter((c) => c.snapshotStatus !== undefined && c.status === 'passed').map((c) => [c.name, c.snapshot] as const));
+  const scenario = (run.parsed as ScenarioFile).scenario;
+  // The names come from the file (every case, filtered out or not), so a --filter run finds the same obsolete snapshots.
+  const snapshotCases = new Set(expandCases(scenario).filter((c) => c.expect === undefined).map((c) => c.name));
+  const obsolete = [...(stored?.keys() ?? [])].filter((name) => !snapshotCases.has(name));
+  if (options.ci) {
+    run.obsoleteSnapshots = obsolete;
+    return;
+  }
+  const fresh = new Map(
+    result.cases.filter((c) => c.status === 'passed' && (c.snapshotStatus === 'written' || (options.updateSnapshots && c.snapshotStatus !== undefined))).map((c) => [c.name, c.snapshot] as const),
+  );
   const keep = new Map(stored ?? []);
-  // A full run of the file drops the snapshots of cases that no longer exist (or now have expect).
-  const full = !options.filter && result.errors === 0;
-  const snapshotCases = new Set(result.cases.filter((c) => !c.expects).map((c) => c.name));
   let removed = 0;
-  if (full) {
-    for (const name of [...keep.keys()]) {
-      if (!snapshotCases.has(name)) {
-        keep.delete(name);
-        removed++;
-      }
+  // --update-snapshots removes them, but not with --filter: accepting one case's change touches nothing else.
+  if (options.updateSnapshots && !options.filter) {
+    for (const name of obsolete) {
+      keep.delete(name);
+      removed++;
     }
+  } else {
+    run.obsoleteSnapshots = obsolete;
   }
   for (const [name, snap] of fresh) keep.set(name, snap);
   const changed = result.cases.some((c) => c.snapshotStatus === 'written' || c.snapshotStatus === 'updated') || removed > 0;
   if (!changed) return;
-  const order = result.cases.map((c) => c.name);
+  const order = expandCases(scenario).map((c) => c.name);
   const entries = [...keep.entries()].sort(([a], [b]) => rank(order, a) - rank(order, b));
   writeInside(path.dirname(path.dirname(snapshotPath)), path.join('__snapshots__', path.basename(snapshotPath)), renderSnapshotFile(path.basename(run.file), entries));
   run.snapshotFile = rel(cwd, snapshotPath);
@@ -353,9 +378,21 @@ function exportsOf(runs: readonly FileRun[]): ResultsExport[] {
 }
 
 function summarize(runs: readonly FileRun[]): Summary {
-  const s: Summary = { files: runs.length, fileErrors: 0, cases: 0, passed: 0, failed: 0, errors: 0, skipped: 0, filteredOut: 0, snapshots: { written: 0, updated: 0, matched: 0, changed: 0, missing: 0 } };
+  const s: Summary = {
+    files: runs.length,
+    fileErrors: 0,
+    cases: 0,
+    passed: 0,
+    failed: 0,
+    errors: 0,
+    skipped: 0,
+    filteredOut: 0,
+    snapshots: { written: 0, updated: 0, matched: 0, changed: 0, missing: 0, obsolete: 0, removed: 0 },
+  };
   for (const run of runs) {
     if (run.problems.length > 0) s.fileErrors++;
+    s.snapshots.obsolete = (s.snapshots.obsolete ?? 0) + (run.obsoleteSnapshots?.length ?? 0);
+    s.snapshots.removed = (s.snapshots.removed ?? 0) + (run.snapshotsRemoved ?? 0);
     if (!run.result) continue;
     s.cases += run.result.cases.length;
     s.passed += run.result.passed;
@@ -378,9 +415,17 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
     const object = run.result?.object;
     if (run.problems.length === 0 && run.result && run.result.cases.length === 0 && run.result.filteredOut > 0) continue;
     lines.push(`${run.file}${object ? ` (${object.kind} ${JSON.stringify(object.name)})` : ''}`);
-    for (const p of run.problems) lines.push(`  ✗ ${p.line !== undefined ? `line ${p.line}:${p.column}: ` : ''}${p.message}`);
+    for (const p of run.problems) {
+      lines.push(`  ✗ ${p.line !== undefined ? `line ${p.line}:${p.column}: ` : ''}${p.message}`);
+      for (const l of p.excerpt ?? []) lines.push(`      ${l}`);
+      if (options.verbose) for (const l of p.parser ?? []) lines.push(`    parser: ${l}`);
+    }
     for (const c of run.result?.cases ?? []) lines.push(...renderCase(c, options));
-    if (run.snapshotFile) lines.push(`  snapshots: ${plural(run.snapshotsWritten ?? 0, 'case')} written${run.snapshotsRemoved ? `, ${run.snapshotsRemoved} obsolete removed` : ''} to ${run.snapshotFile}`);
+    if (run.snapshotFile) {
+      const removed = run.snapshotsRemoved ? `${run.snapshotsRemoved} obsolete removed` : '';
+      lines.push(`  snapshots: ${run.snapshotsWritten ? `${plural(run.snapshotsWritten, 'case')} written${removed ? `, ${removed}` : ''} to` : `${removed} from`} ${run.snapshotFile}`);
+    }
+    if (options.verbose && run.obsoleteSnapshots?.length) lines.push(`  obsolete snapshots (no case without expect has these names): ${run.obsoleteSnapshots.map((n) => JSON.stringify(n)).join(', ')}`);
     lines.push('');
   }
   const parts = [s.failed > 0 ? `${s.failed} failed` : '', s.errors > 0 ? `${plural(s.errors, 'error')}` : '', `${s.passed} passed`, s.skipped > 0 ? `${s.skipped} skipped` : ''].filter(Boolean);
@@ -392,9 +437,17 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
     s.snapshots.matched ? `${s.snapshots.matched} matched` : '',
     s.snapshots.changed ? `${s.snapshots.changed} changed` : '',
     s.snapshots.missing ? `${s.snapshots.missing} missing` : '',
+    s.snapshots.obsolete ? `${s.snapshots.obsolete} obsolete` : '',
+    s.snapshots.removed ? `${s.snapshots.removed} obsolete removed` : '',
   ].filter(Boolean);
   if (snaps.length > 0) lines.push(`Snapshots: ${snaps.join(', ')}`);
-  if (coverage.objects.length > 0) lines.push(`${coverageLine(coverage)} (${options.report !== undefined ? `details in ${options.report}` : 'run with --report for details'})`);
+  if (s.snapshots.obsolete) {
+    const what = `${plural(s.snapshots.obsolete, 'obsolete snapshot')} (a case removed or renamed, or one that now has expect): tw-mock test --update-snapshots removes ${s.snapshots.obsolete === 1 ? 'it' : 'them'}${options.verbose ? '' : `; --verbose names ${s.snapshots.obsolete === 1 ? 'it' : 'them'}`}.`;
+    lines.push(options.ci ? `Warning: ${what}` : `  ${what}`);
+  }
+  const unread = runs.filter((r) => r.problems.length > 0 && !r.result).length;
+  const unreadNote = unread > 0 ? `; ${unread} file${unread === 1 ? '' : 's'} could not be read; ${unread === 1 ? 'its' : 'their'} objects are not counted` : '';
+  if (coverage.objects.length > 0 || unread > 0) lines.push(`${coverageLine(coverage)} (${options.report !== undefined ? `details in ${options.report}` : 'run with --report for details'}${unreadNote})`);
   else if (options.report !== undefined) lines.push(`Report: ${options.report}`);
   lines.push(`Time: ${(durationMs / 1000).toFixed(2)} s`, '');
   return lines.join('\n');
@@ -442,7 +495,8 @@ function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs
       file: run.file,
       twx: run.twx ?? null,
       object: run.result?.object ?? null,
-      problems: run.problems,
+      problems: run.problems.map((p) => ({ ...(p.line !== undefined ? { line: p.line, column: p.column } : {}), message: p.message })),
+      ...(run.obsoleteSnapshots?.length ? { obsoleteSnapshots: run.obsoleteSnapshots } : {}),
       cases: (run.result?.cases ?? []).map((c) => ({
         name: c.name,
         status: c.status,

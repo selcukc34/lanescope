@@ -102,8 +102,10 @@ export interface RunScenarioOptions {
   snapshots?: ReadonlyMap<string, CaseSnapshot>;
   /** Take the result of each case without expect as its new snapshot. */
   updateSnapshots?: boolean;
-  /** A case with neither expect nor a snapshot fails (instead of passing with a note). */
+  /** A case with neither expect nor a snapshot fails (instead of passing with a note); no snapshot is written. */
   ci?: boolean;
+  /** A case with neither expect nor a snapshot takes its result as its first snapshot (status "written"; the caller stores it). tw-mock test sets it unless --ci. */
+  writeNewSnapshots?: boolean;
 }
 
 /** A step that ran, for reports: the node by name and id, and for a gateway the flow it took. */
@@ -157,6 +159,8 @@ export interface CaseResult {
   notes: string[];
   /** For an error: the key path of what is wrong in the scenario (e.g. ["cases", 2, "gateway"]). */
   errorAt?: Array<string | number>;
+  /** For a failed expectation: the index of its sentence in failures, and the key path of the expectation inside the case's expect (["local", "total"]). */
+  failureAt?: Map<number, Array<string | number>>;
   logs: LogEntry[];
   warnings: string[];
   ran: RanStep[];
@@ -574,35 +578,44 @@ function snapshotCheck(r: CaseResult, c: ExpandedCase, options: RunScenarioOptio
     else {
       r.snapshotStatus = 'changed';
       r.snapshotChanges = changes;
-      r.failures.push(...changes, 'The result differs from the snapshot: run tw-mock test --update-snapshots if the change is intended.');
+      r.failures.push(...changes, `If this change is intended, run: tw-mock test --update-snapshots --filter ${JSON.stringify(c.name)} (or add an expect to the case).`);
     }
     return;
   }
-  r.snapshotStatus = 'missing';
-  if (options.ci) r.failures.push('no expectation and no snapshot (with --ci a case needs one): run tw-mock test --update-snapshots and commit the snapshot.');
-  else r.notes.push('no expectation and no snapshot: run tw-mock test --update-snapshots to record one.');
+  if (options.ci) {
+    r.snapshotStatus = 'missing';
+    r.failures.push('no expectation and no snapshot: with --ci no snapshot is written. Run tw-mock test to record it and commit the snapshot file (or add an expect to the case).');
+  } else if (options.writeNewSnapshots) {
+    r.snapshotStatus = 'written';
+  } else {
+    r.snapshotStatus = 'missing';
+    r.notes.push('no expectation and no snapshot: tw-mock test records one (runScenario: pass writeNewSnapshots or updateSnapshots and store result.snapshot).');
+  }
 }
 
 function checkExpect(r: CaseResult, e: ScenarioExpect, unexpected: string | undefined, decisions: ReadonlyArray<{ runner: Extract<Runner, { kind: 'gateway' }>; decision: GatewayDecision }>, tw: Tw | undefined): void {
-  const fail = (m: string) => r.failures.push(m);
-  const mismatches = (list: Mismatch[]) => list.forEach((m) => fail(m.message));
+  const fail = (m: string, at?: Array<string | number>) => {
+    r.failures.push(m);
+    if (at) (r.failureAt ??= new Map()).set(r.failures.length - 1, at);
+  };
+  const mismatches = (list: Mismatch[], base: Array<string | number>) => list.forEach((m) => fail(m.message, [...base, ...(m.at ?? [])]));
 
   // Errors.
   if (e.throws !== undefined) {
     if (r.thrown) {
       if (e.throws.code !== undefined) {
         const m = match(r.thrown.code, e.throws.code, 'the BPM error code');
-        if (m.length > 0) fail(`The BPM error code is ${quote(r.thrown.code)}, expected ${describe(e.throws.code)}.`);
+        if (m.length > 0) fail(`The BPM error code is ${quote(r.thrown.code)}, expected ${describe(e.throws.code)}.`, ['throws', 'code']);
       }
       if (e.throws.message !== undefined && !(r.thrown.message ?? '').includes(e.throws.message)) {
-        fail(`The BPM error message is ${r.thrown.message === undefined ? 'not set' : quote(r.thrown.message)}, expected it to contain ${quote(e.throws.message)}.`);
+        fail(`The BPM error message is ${r.thrown.message === undefined ? 'not set' : quote(r.thrown.message)}, expected it to contain ${quote(e.throws.message)}.`, ['throws', 'message']);
       }
     } else {
-      fail(`Expected the BPM error ${e.throws.code !== undefined ? describe(e.throws.code) : ''} (tw.system.throwError), but ${unexpected !== undefined ? `instead: ${unexpected}` : 'no error was thrown'}.`.replace('  ', ' '));
+      fail(`Expected the BPM error ${e.throws.code !== undefined ? describe(e.throws.code) : ''} (tw.system.throwError), but ${unexpected !== undefined ? `instead: ${unexpected}` : 'no error was thrown'}.`.replace('  ', ' '), ['throws']);
     }
   } else if (e.error !== undefined) {
-    if (unexpected === undefined) fail(`Expected a script error containing ${quote(e.error)}, but ${r.thrown ? `the BPM error ${quote(r.thrown.code)} was thrown` : 'no error was thrown'}.`);
-    else if (!unexpected.includes(e.error)) fail(`${unexpected}\n(expected an error containing ${quote(e.error)})`);
+    if (unexpected === undefined) fail(`Expected a script error containing ${quote(e.error)}, but ${r.thrown ? `the BPM error ${quote(r.thrown.code)} was thrown` : 'no error was thrown'}.`, ['error']);
+    else if (!unexpected.includes(e.error)) fail(`${unexpected}\n(expected an error containing ${quote(e.error)})`, ['error']);
   } else if (unexpected !== undefined) {
     // The case stopped: what it expects after that point follows from the error.
     return void fail(unexpected);
@@ -610,35 +623,42 @@ function checkExpect(r: CaseResult, e: ScenarioExpect, unexpected: string | unde
     fail(`BPM error ${quote(r.thrown.code)}${r.thrown.message !== undefined ? ` (${r.thrown.message})` : ''} was thrown by ${quote(r.thrown.node ?? '?')}; to expect it, write expect: { throws: { code: ${r.thrown.code} } }.`);
   }
 
-  if (e.local !== undefined && tw) mismatches(match(tw.local, e.local, 'tw.local'));
+  if (e.local !== undefined && tw) mismatches(match(tw.local, e.local, 'tw.local'), ['local']);
 
-  if (e.path !== undefined) checkPath(r, e.path, decisions);
+  if (e.path !== undefined) {
+    const before = r.failures.length;
+    checkPath(r, e.path, decisions);
+    for (let i = before; i < r.failures.length; i++) (r.failureAt ??= new Map()).set(i, ['path']);
+  }
 
-  for (const expected of e.logs ?? []) {
+  for (const [j, expected] of (e.logs ?? []).entries()) {
     const want = expected.$contains !== undefined ? { $contains: expected.$contains } : expected.message;
     const hit = r.logs.some((l) => (expected.level === undefined || l.level === expected.level) && (want === undefined || matches(l.message, want)));
     if (!hit) {
       const what = [expected.level !== undefined ? `level ${expected.level}` : '', want !== undefined ? `message ${describe(want)}` : ''].filter(Boolean).join(', ');
-      fail(`No log matches ${what || 'the expectation'}; ${r.logs.length === 0 ? 'nothing was logged' : `logs: ${r.logs.map((l) => `${l.level} ${quote(l.message)}`).join('; ')}`}.`);
+      fail(`No log matches ${what || 'the expectation'}; ${r.logs.length === 0 ? 'nothing was logged' : `logs: ${r.logs.map((l) => `${l.level} ${quote(l.message)}`).join('; ')}`}.`, ['logs', j]);
     }
   }
 
   if (e.warnings === 'none') {
-    if (r.warnings.length > 0) fail(`Expected no warnings, got ${r.warnings.length}: ${r.warnings.join(' | ')}`);
+    if (r.warnings.length > 0) fail(`Expected no warnings, got ${r.warnings.length}: ${r.warnings.join(' | ')}`, ['warnings']);
   } else if (Array.isArray(e.warnings)) {
-    for (const w of e.warnings) if (!r.warnings.some((x) => matches(x, w))) fail(`No warning matches ${describe(w)}; ${r.warnings.length === 0 ? 'there were none' : `warnings: ${r.warnings.join(' | ')}`}.`);
+    e.warnings.forEach((w, j) => {
+      if (!r.warnings.some((x) => matches(x, w))) fail(`No warning matches ${describe(w)}; ${r.warnings.length === 0 ? 'there were none' : `warnings: ${r.warnings.join(' | ')}`}.`, ['warnings', j]);
+    });
   }
 
   for (const [service, want] of Object.entries(e.calls ?? {})) {
     const made = r.calls.filter((call) => call.service === service);
     if (want.count !== undefined && !matches(made.length, want.count)) {
-      fail(`${quote(service)} was called ${times(made.length)}, expected ${typeof want.count === 'number' ? times(want.count) : describe(want.count)}.`);
+      fail(`${quote(service)} was called ${times(made.length)}, expected ${typeof want.count === 'number' ? times(want.count) : describe(want.count)}.`, ['calls', service, 'count']);
     }
     if (want.inputs !== undefined && !made.some((call) => matches(call.inputs, want.inputs))) {
       fail(
         made.length === 0
           ? `${quote(service)} was not called; expected a call with inputs ${describe(want.inputs)}.`
           : `No call of ${quote(service)} had inputs matching ${describe(want.inputs)}; calls: ${made.map((call) => describe(call.inputs)).join(', ')}.`,
+        ['calls', service, 'inputs'],
       );
     }
   }

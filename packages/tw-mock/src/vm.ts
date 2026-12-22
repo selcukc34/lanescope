@@ -69,11 +69,38 @@ export function execute(
   if (state.clock !== undefined) sandbox.Date = fixedDate(state.clock);
   const before = state.warnings.length;
   try {
-    const value = script.runInContext(vm.createContext(sandbox), { timeout });
+    const context = vm.createContext(sandbox);
+    guardNativeListLength(context, state);
+    const value = script.runInContext(context, { timeout });
     return { value, logs, warnings: state.warnings.slice(before) };
   } catch (err) {
     throw scriptError(err, text, source, filenameOf(source), timeout);
   }
+}
+
+/** The warning when a script reads listLength of a value that is not a list. */
+export const NATIVE_LIST_LENGTH_WARNING =
+  'A script read listLength of a JavaScript array or object (not a TWList): it is undefined there, so a loop over it never runs. Use .length, or create the list with new tw.object.listOf.<Type>().';
+
+/**
+ * listLength on the context's Object.prototype: reading it on a value the
+ * script made ([] or {}) warns once per tw and gives undefined, as on BAW;
+ * writing it sets an own property, as without the guard. Lists (TWList),
+ * business objects and tw.local live in the host's realm and do not see it.
+ */
+function guardNativeListLength(context: vm.Context, state: { warnOnce(key: string, message: string): void }): void {
+  const contextObject = vm.runInContext('Object', context) as ObjectConstructor;
+  Object.defineProperty(contextObject.prototype, 'listLength', {
+    configurable: true,
+    enumerable: false,
+    get() {
+      state.warnOnce('listLength.native', NATIVE_LIST_LENGTH_WARNING);
+      return undefined;
+    },
+    set(this: unknown, value: unknown) {
+      if (typeof this === 'object' && this !== null) Object.defineProperty(this, 'listLength', { value, writable: true, enumerable: true, configurable: true });
+    },
+  });
 }
 
 /** Globals of Rhino and BAW that are out of scope: reading them throws. */

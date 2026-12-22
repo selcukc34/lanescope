@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import JSZip from 'jszip';
-import { SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
+import { DIGEST_SERVICE_ID, SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pkg from '../package.json';
 import { EXPORTS_COMMENT, TRACK_EXPORTS_WARNING } from '../src/init';
@@ -95,16 +95,64 @@ describe('tw-mock check', () => {
     expect(out).toContain('app.twx\n  service "Ship Order"\n    "Modern Step" (server)\n      1:1    let and const declarations are not supported');
     expect(out).toContain('             | tw.local.cost = ((w) => w * rate)(tw.local.weight);');
     expect(out).toContain('    flow "Modern? -> Heavy" (flowCondition)');
-    expect(out).toMatch(/app\.twx: 4 problems in 2 scripts of \d+ checked\n$/);
+    expect(out).toMatch(/app\.twx: 4 problems in 2 of \d+ scripts\n$/);
   });
 
   it('exits 0 for a clean export, and totals several exports', async () => {
     const clean = await writeExport('clean.twx', {});
-    expect(await run('check', clean, '--es5')).toMatchObject({ code: 0, out: 'clean.twx\nclean.twx: 0 problems in 0 scripts of 3 checked\n' });
+    expect(await run('check', clean, '--es5')).toMatchObject({ code: 0, out: '✓ clean.twx: 3 scripts checked, no problems.\n' });
+    expect(await run('check', clean, clean)).toMatchObject({ code: 0, out: '✓ clean.twx: 3 scripts checked, no problems.\n✓ clean.twx: 3 scripts checked, no problems.\n✓ Total: 6 scripts checked, no problems.\n' });
     const dirty = await writeExport('dirty.twx');
     const both = await run('check', clean, dirty, '--es5');
     expect(both.code).toBe(1);
-    expect(both.out).toMatch(/Total: 4 problems in 2 scripts of \d+ checked\n$/);
+    expect(both.out).toMatch(/Total: 4 problems in 2 of \d+ scripts\n$/);
+  });
+
+  it('checks ES5 and lint by default; --es5 or --lint picks one; empty scripts are a note that changes no exit code', async () => {
+    const file = await writeExport('digest.twx', { usability: true });
+    const both = await run('check', file);
+    expect(both.code).toBe(1);
+    expect(both.out).toBe(
+      [
+        'digest.twx',
+        '  service "Send Digest"',
+        '    "Collect Users" (server)',
+        '      4:27   listLength is undefined on a JavaScript array (the loop never runs); use .length, or create the list with new tw.object.listOf.<Type>() [twlist-on-native]',
+        '             | for (var i = 0; i < users.listLength; i++) {',
+        'digest.twx: 1 problem in 1 of 4 scripts',
+        '  note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"',
+        '',
+      ].join('\n'),
+    );
+    expect(await run('check', file, '--lint')).toMatchObject({ code: 1 });
+    expect(await run('check', file, '--es5')).toMatchObject({
+      code: 0,
+      out: '✓ digest.twx: 4 scripts checked, no problems.\n  note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"\n',
+    });
+    const json = JSON.parse((await run('check', file, '--json')).out);
+    expect(json).toMatchObject({ checks: ['es5', 'lint'], problems: 1, empty: 1 });
+    expect(json.files[0].problems[0]).toMatchObject({ check: 'lint', feature: 'twlist-on-native', line: 4, column: 27 });
+    expect(json.files[0].empty).toEqual([{ scope: 'app', objectKind: 'service', objectName: 'Send Digest', objectId: DIGEST_SERVICE_ID, holder: 'Timer fired', holderId: 'digest:timer' }]);
+  });
+
+  it('uses the exports folder of tw-mock.config.json when no export is given (check: all of them)', async () => {
+    expect(await run('check')).toMatchObject({ code: 2, err: 'tw-mock: No export given and no tw-mock.config.json found. Run tw-mock init or pass a .twx file.\n' });
+    expect((await run('scaffold')).err).toBe('tw-mock: No export given and no tw-mock.config.json found. Run tw-mock init or pass a .twx file.\n');
+    expect((await run('extract')).err).toBe('tw-mock: No export given and no tw-mock.config.json found. Run tw-mock init or pass a .twx file.\n');
+    await run('init');
+    expect(await run('check')).toMatchObject({ code: 2, err: 'tw-mock: No export given and none in exports/: put the .twx file there or pass one (tw-mock check <file.twx>).\n' });
+    writeFileSync(path.join(dir, 'exports', 'b.twx'), await syntheticTwxBytes({}));
+    expect(await run('check')).toMatchObject({ code: 0, out: '✓ b.twx: 3 scripts checked, no problems.\n' });
+    const extracted = await run('extract');
+    expect(extracted.code).toBe(0);
+    writeFileSync(path.join(dir, 'exports', 'a.twx'), await syntheticTwxBytes({}));
+    expect((await run('check')).out).toBe('✓ a.twx: 3 scripts checked, no problems.\n✓ b.twx: 3 scripts checked, no problems.\n✓ Total: 6 scripts checked, no problems.\n');
+    for (const command of ['scaffold', 'extract']) {
+      expect(await run(command)).toMatchObject({
+        code: 2,
+        err: `tw-mock: 2 exports in exports/ (a.twx, b.twx): give one (tw-mock ${command} exports/a.twx).\nRun 'tw-mock ${command} --help' for the options.\n`,
+      });
+    }
   });
 
   it('writes JSON without script text with --json', async () => {
@@ -114,6 +162,7 @@ describe('tw-mock check', () => {
     const json = JSON.parse(out);
     expect(json).toMatchObject({ version: VERSION, problems: 4, withProblems: 2, files: [{ file: 'app.twx' }] });
     expect(json.files[0].problems[0]).toEqual({
+      check: 'es5',
       scope: 'app',
       objectKind: 'service',
       objectName: 'Ship Order',
@@ -133,13 +182,24 @@ describe('tw-mock check', () => {
 
   it('exits 2 on usage and read errors', async () => {
     expect((await run('check', 'app.twx')).code).toBe(2);
-    expect((await run('check', '--es5')).err).toContain('check: give one or more exports');
     expect(await run('check', 'missing.twx', '--es5')).toMatchObject({ code: 2, err: 'tw-mock: missing.twx: no such file or folder.\n' });
     writeFileSync(path.join(dir, 'broken.twx'), 'not a zip');
     expect((await run('check', 'broken.twx', '--es5')).code).toBe(2);
-    expect((await run('check', 'a.twx', '--es5', '--bogus')).err).toContain('unknown option --bogus');
-    expect((await run('nope')).code).toBe(2);
+    expect(await run('check', 'a.twx', '--es5', '--bogus')).toMatchObject({ code: 2, out: '', err: "tw-mock: unknown option --bogus.\nRun 'tw-mock check --help' for the options.\n" });
+    expect(await run('nope')).toMatchObject({ code: 2, out: '', err: "tw-mock: unknown command nope.\nRun 'tw-mock --help' for the commands.\n" });
     expect((await run()).code).toBe(2);
+  });
+
+  it('prints the help of one command with <command> --help, and a usage error in one line', async () => {
+    const help = await run('scaffold', '--help');
+    expect(help.code).toBe(0);
+    expect(help.out.startsWith('Usage: tw-mock scaffold [options]\n\n  scaffold [twx]')).toBe(true);
+    expect(help.out).toContain('--no-header-date');
+    expect(help.out).not.toContain('--update-snapshots');
+    expect((await run('help', 'test')).out).toContain('--update-snapshots');
+    expect((await run('check', '-h')).out).toContain('--lint');
+    const usage = await run('test', '--filter');
+    expect(usage).toMatchObject({ code: 2, out: '', err: "tw-mock: --filter needs a value.\nRun 'tw-mock test --help' for the options.\n" });
   });
 
   it('prints help and the version', async () => {

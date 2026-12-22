@@ -25,6 +25,43 @@ export function safeSegment(name: string): string {
   return s.length > 80 ? s.slice(0, 80).replace(/[. ]+$/, '') : s;
 }
 
+/** Letters that do not decompose into an ASCII letter and a mark (NFKD), with their ASCII spelling. */
+const ASCII_LETTERS: Readonly<Record<string, string>> = {
+  ı: 'i',
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  ø: 'o',
+  đ: 'd',
+  ð: 'd',
+  ł: 'l',
+  þ: 'th',
+  ħ: 'h',
+};
+
+/**
+ * A name as a kebab-case file name (without extension): letters folded to
+ * ASCII ("Günlük Özet" → "gunluk-ozet", "İş" → "is"), lowercase, every run of
+ * other characters one "-", at most 60 characters; "" when nothing is left.
+ */
+export function kebabName(name: string): string {
+  const folded = name
+    .toLowerCase()
+    .replace(/[ıßæœøđðłþħ]/g, (c) => ASCII_LETTERS[c] ?? c)
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '');
+  let s = folded.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length > 60) s = s.slice(0, 60).replace(/-+$/, '');
+  if (WINDOWS_RESERVED.test(s)) s = `${s}-object`;
+  return s;
+}
+
+/** The last characters of an id that tell it apart ("1.00000000-0000-4000-8000-000000000060" → "000060"), for a file name another object already has. */
+export function shortId(id: string, length = 6): string {
+  const alnum = id.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return alnum.slice(-length) || 'x';
+}
+
 /** True when `target` is `root` or inside it. */
 export function isInside(root: string, target: string): boolean {
   const rel = path.relative(root, target);

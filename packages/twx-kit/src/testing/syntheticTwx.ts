@@ -69,6 +69,10 @@
 // scripts throw a BPM error, call a service by name and read the time (see
 // "Scenario objects").
 //
+// With `usability`, the export also holds service flow "Send Digest", with an
+// empty script task and a script that uses listLength on a JavaScript array
+// (see "Usability objects").
+//
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
 //   BPD "Handle Returns"   Start -> Approve Return -> Second Look -> End;
@@ -839,6 +843,8 @@ export interface SyntheticOptions {
   characterReferences?: boolean;
   /** Also the service flow tw-mock's YAML tests run (see "Scenario objects" below). */
   scenarios?: boolean;
+  /** Also a service flow with an empty script and a list method on a JavaScript array (see "Usability objects" below). */
+  usability?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1230,6 +1236,53 @@ const QUOTE_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
 </teamworks>`;
 
 // ---------------------------------------------------------------------------
+// Usability objects (`usability`), for tw-mock's checks: an empty script task
+// and a script that reads listLength of a JavaScript array (undefined there:
+// the loop never runs).
+//
+//   service flow "Send Digest"   input count (Integer); output sent (Integer)
+//     Start -> Timer fired (empty script) -> Collect Users (var users = [];
+//     ... users.listLength) -> End
+
+export const DIGEST_SERVICE_ID = '1.00000000-0000-4000-8000-000000000070';
+
+const USABILITY_OBJECTS = `
+    <object id="${DIGEST_SERVICE_ID}" name="Send Digest" type="process"/>`;
+
+const DIGEST_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${DIGEST_SERVICE_ID}" name="Send Digest">
+    <processType>12</processType>
+    <processParameter name="count"><processParameterId>2055.digest-count</processParameterId><parameterType>1</parameterType><classId>${INTEGER}</classId><isArrayOf>false</isArrayOf><seq>1</seq><hasDefault>false</hasDefault></processParameter>
+    <processParameter name="sent"><processParameterId>2055.digest-sent</processParameterId><parameterType>2</parameterType><classId>${INTEGER}</classId><isArrayOf>false</isArrayOf><seq>2</seq><hasDefault>false</hasDefault></processParameter>
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL">
+        <ns3:process id="digest">
+          <ns3:ioSpecification>
+            <ns3:dataInput id="2055.digest-count" name="count" itemSubjectRef="itm.${INTEGER}"/>
+            <ns3:dataOutput id="2055.digest-sent" name="sent" itemSubjectRef="itm.${INTEGER}"/>
+          </ns3:ioSpecification>
+          <ns3:startEvent id="digest:start" name="Start"/>
+          <ns3:scriptTask id="digest:timer" name="Timer fired" scriptFormat="text/x-javascript"><ns3:script></ns3:script></ns3:scriptTask>
+          ${quoteScript('digest:collect', 'Collect Users', [
+            'var users = [];',
+            'users[0] = "a";',
+            'tw.local.sent = 0;',
+            'for (var i = 0; i < users.listLength; i++) {',
+            '  tw.local.sent++;',
+            '}',
+          ])}
+          <ns3:endEvent id="digest:end" name="End"/>
+          <ns3:sequenceFlow id="digest:flow:start" sourceRef="digest:start" targetRef="digest:timer"/>
+          <ns3:sequenceFlow id="digest:flow:timer" sourceRef="digest:timer" targetRef="digest:collect"/>
+          <ns3:sequenceFlow id="digest:flow:collect" sourceRef="digest:collect" targetRef="digest:end"/>
+        </ns3:process>
+      </ns3:definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+// ---------------------------------------------------------------------------
 // Generated objects (`generated`)
 
 export const RETURNS_BPD_ID = '25.00000000-0000-4000-8000-000000000030';
@@ -1563,6 +1616,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   if (options.scripting) packageXml = packageXml.replace('\n  </objects>', `${SCRIPTING_OBJECTS}\n  </objects>`);
   if (options.characterReferences) packageXml = packageXml.replace('\n  </objects>', `${CHARACTER_REFERENCE_OBJECTS}\n  </objects>`);
   if (options.scenarios) packageXml = packageXml.replace('\n  </objects>', `${SCENARIO_OBJECTS}\n  </objects>`);
+  if (options.usability) packageXml = packageXml.replace('\n  </objects>', `${USABILITY_OBJECTS}\n  </objects>`);
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -1602,6 +1656,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   }
   if (options.characterReferences) zip.file(`objects/${ADDRESS_SERVICE_ID}.xml`, ADDRESS_SERVICE);
   if (options.scenarios) zip.file(`objects/${QUOTE_SERVICE_ID}.xml`, QUOTE_SERVICE);
+  if (options.usability) zip.file(`objects/${DIGEST_SERVICE_ID}.xml`, DIGEST_SERVICE);
   if (options.toolkits) {
     zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);
     zip.file(KIT_ENTRY, await syntheticKitBytes({ scripting: options.scripting }));

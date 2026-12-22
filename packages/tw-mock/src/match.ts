@@ -36,6 +36,8 @@ export const DEFAULT_TOLERANCE = 1e-6;
 export interface Mismatch {
   /** Where: "tw.local.total", "tw.local.items[2].name". */
   path: string;
+  /** The key path inside the expectation that did not match (["total"], ["items", 2, "name"]). */
+  at?: Array<string | number>;
   /** One sentence. */
   message: string;
 }
@@ -125,7 +127,7 @@ export function match(actual: unknown, expected: unknown, path = 'value'): Misma
   const problems = checkExpectation(expected);
   if (problems.length > 0) throw new TwMockError(`Expectation of ${path}${problems[0].at.length > 0 ? `${keyPath(problems[0].at)}` : ''}: ${problems[0].message}`);
   const out: Mismatch[] = [];
-  compare(plainValue(actual), expected, path, out);
+  compare(plainValue(actual), expected, path, out, []);
   return out;
 }
 
@@ -136,21 +138,21 @@ export function plainValue(value: unknown): unknown {
   return value;
 }
 
-function compare(actual: unknown, expected: unknown, path: string, out: Mismatch[]): void {
-  const fail = (message: string) => out.push({ path, message });
+function compare(actual: unknown, expected: unknown, path: string, out: Mismatch[], at: Array<string | number> = []): void {
+  const fail = (message: string) => out.push({ path, message, at });
   if (isMatcher(expected)) {
-    for (const [name, operand] of Object.entries(expected)) matcher(name as MatcherName, operand, actual, path, out);
+    for (const [name, operand] of Object.entries(expected)) matcher(name as MatcherName, operand, actual, path, out, at);
     return;
   }
   if (Array.isArray(expected)) {
     if (!Array.isArray(actual)) return void fail(`${path} is ${describe(actual)}, expected a list of ${expected.length}.`);
     if (actual.length !== expected.length) return void fail(`${path} has ${count(actual.length, 'item')}, expected ${expected.length}: ${describe(actual)}.`);
-    expected.forEach((item, i) => compare(plainValue(actual[i]), item, `${path}[${i}]`, out));
+    expected.forEach((item, i) => compare(plainValue(actual[i]), item, `${path}[${i}]`, out, [...at, i]));
     return;
   }
   if (isPlainObject(expected)) {
     if (!isObjectLike(actual)) return void fail(`${path} is ${describe(actual)}, expected an object.`);
-    for (const [key, value] of Object.entries(expected)) compare(plainValue((actual as Record<string, unknown>)[key]), value, `${path}${keyPath([key])}`, out);
+    for (const [key, value] of Object.entries(expected)) compare(plainValue((actual as Record<string, unknown>)[key]), value, `${path}${keyPath([key])}`, out, [...at, key]);
     return;
   }
   if (!equalScalar(actual, expected)) {
@@ -163,8 +165,8 @@ function compare(actual: unknown, expected: unknown, path: string, out: Mismatch
   }
 }
 
-function matcher(name: MatcherName, operand: unknown, actual: unknown, path: string, out: Mismatch[]): void {
-  const fail = (message: string) => out.push({ path, message });
+function matcher(name: MatcherName, operand: unknown, actual: unknown, path: string, out: Mismatch[], at: Array<string | number>): void {
+  const fail = (message: string) => out.push({ path, message, at });
   switch (name) {
     case '$any':
       if (actual === undefined) fail(`${path} is not set, expected any value.`);
@@ -208,7 +210,7 @@ function matcher(name: MatcherName, operand: unknown, actual: unknown, path: str
         if (actual.length !== operand) fail(`${path} has length ${actual.length}, expected ${operand}.`);
         return;
       }
-      compare(actual.length, operand, `the length of ${path}`, out);
+      compare(actual.length, operand, `the length of ${path}`, out, at);
       return;
     }
   }

@@ -4,6 +4,13 @@
 
 ### Added
 
+- `tw-mock check` lints the scripts: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a variable or property path that was last given `[]` or `{}` in the same script (`listLength is undefined on a JavaScript array (the loop never runs); use .length, or create the list with new tw.object.listOf.<Type>()`). `--lint` runs only this check; `lintScript(text, { kind })` in the library. At run time, reading `listLength` of a value that is not a list warns once per case.
+- Empty script tasks: `check` lists them as a note (not a problem, no exit code change); `scaffold` writes a comment instead of a case (`# Timer fired: empty script, nothing to test`) and counts them; the HTML report lists them under "Empty scripts"; coverage leaves them out (`coverage.objects[].empty`).
+- `tw-mock <command> --help` (and `tw-mock help <command>`) prints the options of one command.
+- Obsolete snapshots (a case removed or renamed, or one that now has `expect`) are reported (`Snapshots: 1 written, 13 matched, 1 obsolete`, names with `--verbose`, `summary.snapshots.obsolete` and `files[].obsoleteSnapshots` in the results file); `--update-snapshots` removes them (not with `--filter`); `--ci` prints a warning.
+- A failed expectation ends with its place in the test file: `tw.local.total is 120, expected 125. (tests/quote-order.tw.yaml:14:9)`.
+- YAML syntax errors in plain words: the line before and the line quoted with a `^` under the column, one message for the parser errors at one place, the common cause named (indentation, no space after `:`, a map inside `{ }`, unquoted text with `: `, a tab, an unclosed quote or brace); the parser's message with `--verbose`. The coverage line says when a file could not be read.
+
 - `tw-mock test --report <file.html>`: one self-contained HTML file (no network request, no script, a Content Security Policy that allows only its inline styles by hash; light and dark theme; printable) with the export and the run, summary cards (passed, failed, errors, skipped, coverage), each test file's cases with their status, time and failure sentences, the coverage per service and BPD with what never ran, the skip reasons and the warnings. No script code by default (`--report-include-code` quotes the script lines and conditions the terminal shows); no dump of `tw.local`. `renderReport(results, options)` renders it without Node.
 - Coverage: which server scripts, pre/post assignments and gateway flows of the objects tested ran in at least one case, and which never did; one line in the summary (`Coverage: 14/20 scripts, 9/15 gateway flows`); `--coverage-all` also lists the export's other services and BPDs at 0 %.
 
@@ -28,5 +35,12 @@
 - A flow condition compiles only when its turn comes; its error names the gateway, the flow and the condition text.
 
 ### Changed
+
+- `check`, `extract` and `scaffold` without a file use the exports folder of `tw-mock.config.json` (`check`: every export there; `extract`, `scaffold`: the one there, or a list and "give one").
+- `tw-mock check` runs strict ES5 and lint by default; `--es5` is no longer required (it now picks the ES5 check alone). A clean export is one line (`✓ App.twx: 11 scripts checked, no problems.`); the summary reads `3 problems in 2 of 11 scripts`. `app.check` takes `{ es5?, lint? }`; a problem has `check`, a result `empty`.
+- A usage error is one line and `Run 'tw-mock <command> --help' for the options.`, not the whole help.
+- `tw-mock test` writes the first snapshot of a case without `expect` on its own (`snapshot written`); only `--update-snapshots` changes one that exists; `--ci` writes none and fails a case without one. The flow is `init → scaffold → test`; scaffold's last line is `Next: tw-mock test`. `runScenario` takes `writeNewSnapshots`.
+- A snapshot that differs says what to run: `If this change is intended, run: tw-mock test --update-snapshots --filter "<case>" (or add an expect to the case).`
+- Scaffolded files are named in kebab-case, folded to ASCII (`Test Process 1` → `test-process-1.tw.yaml`, `Günlük Özet` → `gunluk-ozet.tw.yaml`; a name two objects have gets a short id). A file an earlier scaffold named after the object (`Test Process 1.tw.yaml`) is kept and used for its object, not renamed or doubled.
 
 - The results file is schema `tw-mock-results/2`: it adds `exports` (app, acronym, snapshot, branch), `coverage`, and per case `details` (the details below a failure that quote no code). Nothing of version 1 was removed.

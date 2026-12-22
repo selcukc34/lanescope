@@ -10,8 +10,8 @@
 //              export when the test runs); a stub per service called; the
 //              declared inputs and every "needs a value" path, with
 //              placeholders by type
-//   cases      one per server script and pre/post assignment (recorded by
-//              --update-snapshots); one per flow of each conditional gateway,
+//   cases      one per server script and pre/post assignment (recorded as
+//              a snapshot by the first tw-mock test); one per flow of each conditional gateway,
 //              with the scripts on the way, expecting the flow's target
 //              (`path`); a commented-out `throws` suggestion per literal
 //              throwError code
@@ -35,9 +35,9 @@ import type { TwMockApp } from './app';
 import { TwMockError } from './errors';
 import { closestNames, quote, type TwMockRef } from './identity';
 import type { TypeRegistry } from './objects';
-import { safeSegment, writeInside } from './paths';
+import { kebabName, safeSegment, shortId, writeInside } from './paths';
 import { runScenario, type CaseResult, type Scenario, type ScenarioCase, type ScenarioExpect, type ScenarioInputs, type ScenarioStep, type StepKind } from './scenario';
-import { flowObjectsOf } from './scripts';
+import { emptyScriptsOf, flowObjectsOf } from './scripts';
 import { summarizeObject, wayTo, type AnalysedScript, type GatewayFlowSummary, type GatewaySummary, type ObjectSummary, type VariableSummary } from './summary';
 import { deepMerge, isPlainObject } from './values';
 import { parseScenarioYaml } from './yamlScenario';
@@ -68,6 +68,8 @@ export interface ScaffoldOptions {
 export interface ScaffoldFile {
   /** Relative to the output folder, "/" separators. */
   file: string;
+  /** The name an earlier scaffold gave the file (the object's name as it is): when only that file exists, it is the file (kept, or overwritten with --force). */
+  legacyFile?: string;
   kind: 'service' | 'process';
   name: string;
   id: string;
@@ -88,6 +90,8 @@ export interface ScaffoldFile {
   unreachedPaths: number;
   /** Gateway cases that decide the gateway alone (the steps before it never reach the flow). */
   gatewayAlone: number;
+  /** Server script tasks with no script: a comment each, no case. */
+  emptyScripts: string[];
 }
 
 /** An object left out, and why. */
@@ -104,6 +108,8 @@ export interface ScaffoldSkip {
 export interface ScaffoldPlan {
   files: ScaffoldFile[];
   skipped: ScaffoldSkip[];
+  /** Empty server script tasks of the objects looked at (in a file as a comment, or in an object that got no file). */
+  emptyScripts: Array<{ kind: 'service' | 'process'; name: string; node: string; toolkit?: string }>;
 }
 
 interface Candidate {
@@ -112,6 +118,8 @@ interface Candidate {
   toolkit?: string;
   /** The file, relative to the output folder. */
   out: string;
+  /** The name scaffold gave the file before file names were kebab-case. */
+  legacyOut: string;
 }
 
 /** The files `tw-mock scaffold` writes for an export opened with loadTwx (toolkits loaded). Writes nothing. */
@@ -119,10 +127,11 @@ export function planScaffold(app: TwMockApp, options: ScaffoldOptions = {}): Sca
   const warningsBefore = app.warnings.length;
   try {
     const candidates = candidatesOf(app, options);
-    const plan: ScaffoldPlan = { files: [], skipped: [] };
+    const plan: ScaffoldPlan = { files: [], skipped: [], emptyScripts: [] };
     for (const c of candidates) {
       const kind = c.model.kind === 'service' ? 'service' : 'process';
       const base = { kind, name: c.model.name, id: c.model.id, ...(c.toolkit !== undefined ? { toolkit: c.toolkit } : {}) } as const;
+      for (const e of emptyScriptsOf(c.model)) plan.emptyScripts.push({ kind, name: c.model.name, node: e.holder, ...(c.toolkit !== undefined ? { toolkit: c.toolkit } : {}) });
       if (c.model.kind === 'service' && c.model.serviceType === 'clientSideHumanService') {
         plan.skipped.push({ ...base, reason: 'client-side human service' });
         continue;
@@ -155,14 +164,22 @@ function candidatesOf(app: TwMockApp, options: ScaffoldOptions): Candidate[] {
   const seen = new Set<string>();
   for (const scope of scopes) {
     const taken = new Set<string>();
+    const legacyTaken = new Set<string>();
     for (const model of flowObjectsOf(scope.file)) {
       // Two packed snapshots of one toolkit: the first is kept.
       if (seen.has(model.id)) continue;
       seen.add(model.id);
-      let name = safeSegment(model.name || model.id);
-      if (taken.has(name.toLowerCase())) name = safeSegment(`${model.name}~${model.id}`);
-      taken.add(name.toLowerCase());
-      all.push({ model, file: scope.file, ...(scope.toolkit !== undefined ? { toolkit: scope.toolkit } : {}), out: `${scope.folder}${name}.tw.yaml` });
+      // Kebab-case ("Test Process 1" → test-process-1); a name another object has gets a short id ("helper-000045").
+      const base = kebabName(model.name) || `object-${shortId(model.id)}`;
+      let name = base;
+      if (taken.has(name)) name = `${base}-${shortId(model.id)}`;
+      for (let n = 2; taken.has(name); n++) name = `${base}-${shortId(model.id)}-${n}`;
+      taken.add(name);
+      // The name scaffold gave files before (the object's name as it is): a file of that name is kept, not written again under the new name.
+      let legacy = safeSegment(model.name || model.id);
+      if (legacyTaken.has(legacy.toLowerCase())) legacy = safeSegment(`${model.name}~${model.id}`);
+      legacyTaken.add(legacy.toLowerCase());
+      all.push({ model, file: scope.file, ...(scope.toolkit !== undefined ? { toolkit: scope.toolkit } : {}), out: `${scope.folder}${name}.tw.yaml`, legacyOut: `${scope.folder}${legacy}.tw.yaml` });
     }
   }
   const services = options.services ?? [];
@@ -343,6 +360,8 @@ interface DraftCase {
   expect?: ScenarioExpect;
   /** Written as comments (not run). */
   commented: boolean;
+  /** A comment only, not a case (an empty script): not counted as commented out. */
+  note?: boolean;
 }
 
 class FileBuilder {
@@ -359,6 +378,7 @@ class FileBuilder {
   private readonly cases: DraftCase[] = [];
   private readonly names = new Set<string>();
   private counts = { skipped: 0, unreachedPaths: 0, gatewayAlone: 0 };
+  private readonly emptyScripts: ReturnType<typeof emptyScriptsOf>;
   /** The first problem a probe met (for an object without a case that runs). */
   private problem?: string;
   /** What every probe starts from. */
@@ -373,6 +393,7 @@ class FileBuilder {
     this.registry = app.registry;
     this.kind = candidate.model.kind === 'service' ? 'service' : 'process';
     this.ref = { name: candidate.model.name, id: candidate.model.id };
+    this.emptyScripts = emptyScriptsOf(candidate.model);
   }
 
   build(): { file: ScaffoldFile; cases: number; problem?: string } {
@@ -393,16 +414,18 @@ class FileBuilder {
     parseScenarioYaml(content, this.candidate.out);
     const file: ScaffoldFile = {
       file: this.candidate.out,
+      ...(this.candidate.legacyOut !== this.candidate.out ? { legacyFile: this.candidate.legacyOut } : {}),
       kind: this.kind,
       name: this.ref.name,
       id: this.ref.id,
       ...(this.candidate.toolkit !== undefined ? { toolkit: this.candidate.toolkit } : {}),
       content,
       cases: active.length,
-      commented: this.cases.length - active.length,
+      commented: this.cases.filter((c) => c.commented && !c.note).length,
       needsValue: this.summary.needsValue.length,
       ...this.counts,
       skips: active.filter((c) => c.skip !== undefined).map((c) => ({ name: c.name, reason: c.skip as string })),
+      emptyScripts: this.emptyScripts.map((e) => e.holder),
     };
     return { file, cases: active.length };
   }
@@ -496,7 +519,10 @@ class FileBuilder {
     const byNode = new Map<string, AnalysedScript[]>();
     for (const s of this.summary.scripts) if (s.kind !== 'condition') byNode.set(s.node.id, [...(byNode.get(s.node.id) ?? []), s]);
     const gateways = new Map(this.summary.gateways.map((g) => [g.id, g]));
+    const empty = new Set(this.emptyScripts.map((e) => e.holderId));
     for (const node of this.candidate.model.nodes) {
+      // An empty script: nothing to test, a comment where its case would be.
+      if (empty.has(node.id)) this.cases.push({ name: '', above: [`${node.name || node.id}: empty script, nothing to test`], notes: [], steps: [], commented: true, note: true });
       for (const s of byNode.get(node.id) ?? []) this.scriptCase(s);
       const g = gateways.get(node.id);
       if (g) this.gatewayCases(g);
@@ -774,7 +800,7 @@ class FileBuilder {
     const what = `${this.kind} ${quote(this.ref.name)}${this.candidate.toolkit !== undefined ? ` of toolkit ${this.candidate.toolkit}` : ''}`;
     const date = this.options.date === false ? '' : ` on ${this.options.date ?? new Date().toISOString().slice(0, 10)}`;
     lines.push(`# tw-mock tests for ${what}, scaffolded from ${this.options.source ?? 'the export'}${date}.`);
-    lines.push('# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.');
+    lines.push('# Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.');
     if (s.needsValue.length > 0) lines.push('# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.');
     const twx = this.options.twxFor?.(this.candidate.out);
     if (twx !== undefined) lines.push(`twx: ${scalar(twx)}`);
@@ -1026,19 +1052,24 @@ export interface WriteScaffoldResult {
   overwritten: string[];
   /** Left as they are: they exist and force was not given. */
   kept: string[];
+  /** Files an earlier scaffold named after the object (plan file → that file): used in place of the kebab-case name, never renamed. */
+  legacy: Record<string, string>;
 }
 
 /** Writes the plan's files inside `dir`; a file that exists is kept unless force (never through a symbolic link). */
 export function writeScaffold(plan: ScaffoldPlan, dir: string, options: WriteScaffoldOptions = {}): WriteScaffoldResult {
-  const out: WriteScaffoldResult = { written: [], overwritten: [], kept: [] };
+  const out: WriteScaffoldResult = { written: [], overwritten: [], kept: [], legacy: {} };
+  const there = (file: string) => existsSync(path.resolve(dir, file)) || isLink(path.resolve(dir, file));
   for (const f of plan.files) {
-    const full = path.resolve(dir, f.file);
-    const exists = existsSync(full) || isLink(full);
+    // A file of the old name ("Quote Order.tw.yaml") stands for the object: it is kept (or overwritten), not doubled under the new name.
+    const target = !there(f.file) && f.legacyFile !== undefined && there(f.legacyFile) ? f.legacyFile : f.file;
+    if (target !== f.file) out.legacy[f.file] = target;
+    const exists = there(target);
     if (exists && !options.force) {
       out.kept.push(f.file);
       continue;
     }
-    if (!options.dryRun) writeInside(dir, f.file, f.content);
+    if (!options.dryRun) writeInside(dir, target, f.content);
     out.written.push(f.file);
     if (exists) out.overwritten.push(f.file);
   }

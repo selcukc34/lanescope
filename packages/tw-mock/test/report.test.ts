@@ -170,7 +170,7 @@ describe('tw-mock test --report', () => {
   it('usage: --report-include-code needs --report; --report needs a file', async () => {
     const a = await run('--report-include-code');
     expect(a.code).toBe(2);
-    expect(a.err).toContain('tw-mock: test: --report-include-code needs --report <file.html>.');
+    expect(a.err).toContain('tw-mock: --report-include-code needs --report <file.html>.');
     const b = await run('--report');
     expect(b.code).toBe(2);
     expect(b.err).toContain('--report needs a value.');

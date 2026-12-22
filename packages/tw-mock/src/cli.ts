@@ -1,16 +1,20 @@
 // The tw-mock command line:
 //
-//   tw-mock check <twx...> --es5 [--include-client-side] [--include-toolkits] [--json]
-//   tw-mock extract <twx> [--out <dir>] [--force]
+//   tw-mock check [twx...] [--es5] [--lint] [--include-client-side] [--include-toolkits] [--json]
+//   tw-mock extract [twx] [--out <dir>] [--force]
 //   tw-mock init [dir] [--track-exports]
-//   tw-mock scaffold <twx> [--out <dir>] [--service <name>...] [--process <name>...]
+//   tw-mock scaffold [twx] [--out <dir>] [--service <name>...] [--process <name>...]
 //                    [--include-toolkits] [--force] [--dry-run] [--no-header-date]
 //   tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>]
 //                [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose]
 //                [--report <file.html> [--report-include-code]] [--coverage-all]
 //
-// Exit code 0 when clean, 1 when check finds problems or a test fails, 2 on
-// a usage or read error (as twx-diff). Errors are one line on stderr: "tw-mock: <message>".
+// Without a .twx, check, extract and scaffold use the exports folder of
+// tw-mock.config.json (check: every export there; extract and scaffold: the
+// one there). Exit code 0 when clean, 1 when check finds problems or a test
+// fails, 2 on a usage or read error (as twx-diff). Errors are one line on
+// stderr: "tw-mock: <message>"; a usage error adds where the options are
+// ("Run 'tw-mock <command> --help' for the options.").
 // Script lines are quoted only on the terminal (check without --json);
 // nothing is written to a file but by extract, init, scaffold and test (its
 // results file, --junit, --report, snapshots).
@@ -37,20 +41,28 @@ export interface CliOptions {
   cwd?: string;
 }
 
-export const USAGE = `Usage: tw-mock <command> [options]
-
-Commands:
-  check <twx...> --es5     Check every server script, condition, assignment and default
-                           value against strict ES5 (BAW's Rhino engine).
+/** The help of each command (tw-mock <command> --help). */
+export const COMMAND_HELP: Readonly<Record<string, string>> = {
+  check: `  check [twx...]           Check every server script, condition, assignment and default
+                           value: strict ES5 (BAW's Rhino engine) and lint (mistakes that run
+                           but do not work, such as listLength on a JavaScript array).
+                           Without a file: every .twx in the exports folder of tw-mock.config.json.
+      --es5                   only the strict ES5 check
+      --lint                  only the lint check
       --include-client-side   also check client-side scripts (they run in the browser)
       --include-toolkits      also check the scripts of the packed toolkits
       --json                  the result as JSON on stdout (no script text)
-  extract <twx>            Write every script to a file, with index.json.
+`,
+  extract: `  extract [twx]            Write every script to a file, with index.json.
+                           Without a file: the one .twx in the exports folder.
       --out <dir>             the folder (default .tw-mock/extract/<app>/)
       --force                 write into a folder that is not empty
-  init [dir]               Prepare a project: .gitignore, exports/, tests/, tw-mock.config.json.
+`,
+  init: `  init [dir]               Prepare a project: .gitignore, exports/, tests/, tw-mock.config.json.
       --track-exports         do not ignore *.twx (private repositories only)
-  scaffold <twx>           Write a YAML test file per service and BPD that runs as written.
+`,
+  scaffold: `  scaffold [twx]           Write a YAML test file per service and BPD that runs as written.
+                           Without a file: the one .twx in the exports folder.
       --out <dir>             the folder (default: the tests folder of tw-mock.config.json)
       --service <name>        only this service (repeatable; a name or an id)
       --process <name>        only this BPD (repeatable; a name or an id)
@@ -58,41 +70,70 @@ Commands:
       --force                 overwrite test files that exist (default: keep them)
       --dry-run               write nothing; list what would be written
       --no-header-date        leave the date out of each file's first line
-  test [paths...]          Run the YAML test files (*.tw.yaml; default: the tests folder).
+`,
+  test: `  test [paths...]          Run the YAML test files (*.tw.yaml; default: the tests folder).
+                           A case without expect and without a snapshot records one.
       --filter <text>         only the cases whose name contains the text
       --json                  the result as JSON on stdout
       --junit <file>          also write JUnit XML (Jenkins, GitHub Actions)
       --results <file>        the results file (default .tw-mock/tw-mock-results.json)
       --no-results            write no results file
-      --update-snapshots      record the result of each case without expect
-      --ci                    a case with neither expect nor a snapshot fails
-      --verbose               the logs and warnings of every case
+      --update-snapshots      rewrite the snapshots that changed and remove obsolete ones
+      --ci                    write no snapshot: a missing one fails the case
+      --verbose               the logs and warnings of every case, obsolete snapshot names
       --report <file.html>    also write an HTML report (one file, no network, no code)
       --report-include-code   quote script lines and conditions in the report
       --coverage-all          coverage also lists the objects no test file names
+`,
+};
 
-Options: --help, --version
-Exit code: 0 clean or every case passed, 1 problems found or a case failed,
+const EXIT_CODES = `Exit code: 0 clean or every case passed, 1 problems found or a case failed,
 2 usage or read error (a test file, the configuration or an export).
 `;
 
-class UsageError extends Error {}
+export const USAGE = `Usage: tw-mock <command> [options]
+
+Commands:
+${COMMAND_HELP.check}${COMMAND_HELP.extract}${COMMAND_HELP.init}${COMMAND_HELP.scaffold}${COMMAND_HELP.test}
+Options: --help, --version (tw-mock <command> --help: the options of one command)
+${EXIT_CODES}`;
+
+/** The help of one command. */
+export function commandUsage(command: string): string {
+  return `Usage: tw-mock ${command} [options]\n\n${COMMAND_HELP[command]}\n${EXIT_CODES}`;
+}
+
+/** A mistake in the command line: one line on stderr and where to find the options. */
+class UsageError extends Error {
+  constructor(
+    message: string,
+    readonly command?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** Runs the command line; returns the exit code. */
 export async function runCli(argv: readonly string[], io: CliIo, options: CliOptions = {}): Promise<number> {
   const cwd = options.cwd ?? process.cwd();
   const [command, ...rest] = argv;
+  const known = command !== undefined && Object.hasOwn(COMMAND_HELP, command);
   try {
-    if (command === undefined || command === '--help' || command === '-h' || command === 'help') {
+    if (command === undefined || command === '--help' || command === '-h') {
       io.stdout(USAGE);
       return command === undefined ? 2 : 0;
+    }
+    if (command === 'help') {
+      if (rest[0] !== undefined && Object.hasOwn(COMMAND_HELP, rest[0])) io.stdout(commandUsage(rest[0]));
+      else io.stdout(USAGE);
+      return 0;
     }
     if (command === '--version' || command === '-v') {
       io.stdout(`${VERSION}\n`);
       return 0;
     }
-    if (rest.includes('--help') || rest.includes('-h')) {
-      io.stdout(USAGE);
+    if (known && (rest.includes('--help') || rest.includes('-h'))) {
+      io.stdout(commandUsage(command));
       return 0;
     }
     if (command === 'check') return await check(rest, io, cwd);
@@ -103,7 +144,8 @@ export async function runCli(argv: readonly string[], io: CliIo, options: CliOpt
     throw new UsageError(`unknown command ${command}.`);
   } catch (err) {
     if (err instanceof UsageError) {
-      io.stderr(`tw-mock: ${err.message}\n${USAGE}`);
+      const where = err.command ?? (known ? command : undefined);
+      io.stderr(`tw-mock: ${err.message}\n${where !== undefined ? `Run 'tw-mock ${where} --help' for the options.` : "Run 'tw-mock --help' for the commands."}\n`);
     } else {
       io.stderr(`tw-mock: ${errorMessage(err)}\n`);
     }
@@ -112,7 +154,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: CliOpt
 }
 
 /** Flags and positional arguments; `withValue` flags take the next argument (or "=value"); `lists` holds every value of a flag given more than once. */
-function parseArgs(args: readonly string[], flags: readonly string[], withValue: readonly string[] = []) {
+function parseArgs(command: string, args: readonly string[], flags: readonly string[], withValue: readonly string[] = []) {
   const set = new Set<string>();
   const values = new Map<string, string>();
   const lists = new Map<string, string[]>();
@@ -122,13 +164,13 @@ function parseArgs(args: readonly string[], flags: readonly string[], withValue:
     const name = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
     if (withValue.includes(name)) {
       const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : args[++i];
-      if (value === undefined || value === '') throw new UsageError(`${name} needs a value.`);
+      if (value === undefined || value === '') throw new UsageError(`${name} needs a value.`, command);
       values.set(name, value);
       lists.set(name, [...(lists.get(name) ?? []), value]);
     } else if (flags.includes(arg)) {
       set.add(arg);
     } else if (arg.startsWith('-')) {
-      throw new UsageError(`unknown option ${arg}.`);
+      throw new UsageError(`unknown option ${arg}.`, command);
     } else {
       positional.push(arg);
     }
@@ -140,35 +182,59 @@ async function open(file: string, cwd: string, toolkits: boolean): Promise<TwMoc
   return loadTwx(path.resolve(cwd, file), { toolkits });
 }
 
+/**
+ * The exports a command uses when none is given: the .twx files of the
+ * exports folder of tw-mock.config.json (check: all of them; the others: the
+ * one there). Paths relative to cwd.
+ */
+function defaultExports(cwd: string, command: string, all: boolean): string[] {
+  if (!existsSync(path.join(cwd, 'tw-mock.config.json'))) throw new TwMockError('No export given and no tw-mock.config.json found. Run tw-mock init or pass a .twx file.');
+  const config = readConfig(cwd);
+  const dir = path.resolve(cwd, config.exports);
+  const found = existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.twx')).sort() : [];
+  if (found.length === 0) throw new TwMockError(`No export given and none in ${config.exports}/: put the .twx file there or pass one (tw-mock ${command} <file.twx>).`);
+  if (!all && found.length > 1) throw new UsageError(`${found.length} exports in ${config.exports}/ (${found.join(', ')}): give one (tw-mock ${command} ${config.exports}/${found[0]}).`, command);
+  return found.map((n) => path.join(config.exports, n));
+}
+
 async function check(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
-  const { set, positional } = parseArgs(args, ['--es5', '--include-client-side', '--include-toolkits', '--json']);
-  if (positional.length === 0) throw new UsageError('check: give one or more exports (.twx).');
-  if (!set.has('--es5')) throw new UsageError('check: pass --es5 (the only check so far).');
-  const options = { es5: true, includeClientSide: set.has('--include-client-side'), includeToolkits: set.has('--include-toolkits') };
+  const { set, positional } = parseArgs('check', args, ['--es5', '--lint', '--include-client-side', '--include-toolkits', '--json']);
+  const files = positional.length > 0 ? positional : defaultExports(cwd, 'check', true);
+  // Both checks by default; --es5 or --lint picks one.
+  const only = set.has('--es5') || set.has('--lint');
+  const options = { es5: !only || set.has('--es5'), lint: !only || set.has('--lint'), includeClientSide: set.has('--include-client-side'), includeToolkits: set.has('--include-toolkits') };
   const results: Array<{ file: string; result: CheckResult }> = [];
-  for (const file of positional) {
+  for (const file of files) {
     const app = await open(file, cwd, false);
     results.push({ file: path.basename(file), result: await app.check(options) });
   }
-  const total = results.reduce((t, { result }) => ({ checked: t.checked + result.checked, withProblems: t.withProblems + result.withProblems, problems: t.problems + result.problems.length }), {
+  const total = results.reduce((t, { result }) => ({ checked: t.checked + result.checked, withProblems: t.withProblems + result.withProblems, problems: t.problems + result.problems.length, empty: t.empty + result.empty.length }), {
     checked: 0,
     withProblems: 0,
     problems: 0,
+    empty: 0,
   });
   if (set.has('--json')) {
-    io.stdout(`${JSON.stringify({ version: VERSION, ...total, files: results.map(({ file, result }) => ({ file, ...result })) }, null, 2)}\n`);
+    const checks = [options.es5 ? 'es5' : '', options.lint ? 'lint' : ''].filter(Boolean);
+    io.stdout(`${JSON.stringify({ version: VERSION, checks, ...total, files: results.map(({ file, result }) => ({ file, ...result })) }, null, 2)}\n`);
   } else {
     for (const { file, result } of results) io.stdout(renderCheck(file, result));
-    if (results.length > 1) io.stdout(`Total: ${summary(total.problems, total.withProblems, total.checked)}\n`);
+    if (results.length > 1) io.stdout(total.problems === 0 ? `✓ Total: ${plural(total.checked, 'script')} checked, no problems.\n` : `Total: ${summary(total.problems, total.withProblems, total.checked)}\n`);
   }
   return total.problems > 0 ? 1 : 0;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const summary = (problems: number, scripts: number, checked: number) => `${plural(problems, 'problem')} in ${plural(scripts, 'script')} of ${checked} checked`;
+const summary = (problems: number, scripts: number, checked: number) => `${plural(problems, 'problem')} in ${scripts} of ${plural(checked, 'script')}`;
 
-/** Problems by object, then by script, with the line quoted. */
+/** Problems by object, then by script, with the line quoted; a clean export is one line. The empty scripts as a note. */
 export function renderCheck(file: string, result: CheckResult): string {
+  const notes: string[] = [];
+  if (result.empty.length > 0) {
+    const shown = result.empty.slice(0, 10).map((e) => `${e.scope === 'app' ? '' : `[toolkit ${e.scope}] `}${e.objectKind === 'bpd' ? 'process' : 'service'} ${JSON.stringify(e.objectName)} > ${JSON.stringify(e.holder)}`);
+    notes.push(`  note: ${plural(result.empty.length, 'empty script')}, nothing to check: ${shown.join('; ')}${result.empty.length > shown.length ? `; and ${result.empty.length - shown.length} more` : ''}`);
+  }
+  if (result.problems.length === 0) return [`✓ ${file}: ${plural(result.checked, 'script')} checked, no problems.`, ...notes, ''].join('\n');
   const lines: string[] = [file];
   let object = '';
   let script = '';
@@ -189,7 +255,7 @@ export function renderCheck(file: string, result: CheckResult): string {
     const source = sourceLineOf(p)?.trim();
     if (source) lines.push(`      ${' '.repeat(6)} | ${source.length > 100 ? `${source.slice(0, 99)}…` : source}`);
   }
-  lines.push(`${file}: ${summary(result.problems.length, result.withProblems, result.checked)}`, '');
+  lines.push(`${file}: ${summary(result.problems.length, result.withProblems, result.checked)}`, ...notes, '');
   return lines.join('\n');
 }
 
@@ -199,31 +265,33 @@ function holderText(p: CheckProblem): string {
 }
 
 async function extract(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
-  const { set, values, positional } = parseArgs(args, ['--force'], ['--out']);
-  if (positional.length !== 1) throw new UsageError('extract: give one export (.twx).');
-  const app = await open(positional[0], cwd, false);
-  const appName = app.twx.archive.package?.project.name ?? path.basename(positional[0], path.extname(positional[0]));
+  const { set, values, positional } = parseArgs('extract', args, ['--force'], ['--out']);
+  if (positional.length > 1) throw new UsageError('give one export (.twx), not several.', 'extract');
+  const file = positional[0] ?? defaultExports(cwd, 'extract', false)[0];
+  const app = await open(file, cwd, false);
+  const appName = app.twx.archive.package?.project.name ?? path.basename(file, path.extname(file));
   const out = values.get('--out') ?? path.join('.tw-mock', 'extract', safeSegment(appName));
-  const result = await extractScripts(app, path.resolve(cwd, out), { force: set.has('--force'), source: path.basename(positional[0]), label: out });
+  const result = await extractScripts(app, path.resolve(cwd, out), { force: set.has('--force'), source: path.basename(file), label: out });
   io.stdout(`Wrote ${plural(result.files.length, 'script')} and index.json to ${path.relative(cwd, result.dir) || '.'}\n`);
   return 0;
 }
 
 function init(args: readonly string[], io: CliIo, cwd: string): number {
-  const { set, positional } = parseArgs(args, ['--track-exports']);
-  if (positional.length > 1) throw new UsageError('init: give at most one folder.');
+  const { set, positional } = parseArgs('init', args, ['--track-exports']);
+  if (positional.length > 1) throw new UsageError('give at most one folder.', 'init');
   const dir = positional[0] ?? '.';
   for (const line of initProject(path.resolve(cwd, dir), { trackExports: set.has('--track-exports'), label: dir })) io.stdout(`${line}\n`);
   return 0;
 }
 
 async function scaffold(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
-  const { set, values, lists, positional } = parseArgs(args, ['--include-toolkits', '--force', '--dry-run', '--no-header-date'], ['--out', '--service', '--process']);
-  if (positional.length !== 1) throw new UsageError('scaffold: give one export (.twx).');
-  if (set.has('--force') && set.has('--dry-run')) throw new UsageError('scaffold: give --force or --dry-run, not both.');
+  const { set, values, lists, positional } = parseArgs('scaffold', args, ['--include-toolkits', '--force', '--dry-run', '--no-header-date'], ['--out', '--service', '--process']);
+  if (positional.length > 1) throw new UsageError('give one export (.twx), not several.', 'scaffold');
+  if (set.has('--force') && set.has('--dry-run')) throw new UsageError('give --force or --dry-run, not both.', 'scaffold');
+  const file = positional[0] ?? defaultExports(cwd, 'scaffold', false)[0];
   const config = readConfig(cwd);
-  const twxPath = path.resolve(cwd, positional[0]);
-  const app = await open(positional[0], cwd, true);
+  const twxPath = path.resolve(cwd, file);
+  const app = await open(file, cwd, true);
   const label = values.get('--out') ?? config.tests;
   const out = path.resolve(cwd, label);
   // The export a test finds on its own: the one .twx in the exports folder. Any other is named in each file.
@@ -235,13 +303,13 @@ async function scaffold(args: readonly string[], io: CliIo, cwd: string): Promis
     services: lists.get('--service') ?? [],
     processes: lists.get('--process') ?? [],
     includeToolkits: set.has('--include-toolkits'),
-    source: path.basename(positional[0]),
+    source: path.basename(file),
     date: set.has('--no-header-date') ? false : undefined,
     ...(twxFor ? { twxFor } : {}),
   });
   const dryRun = set.has('--dry-run');
   const result = writeScaffold(plan, out, { force: set.has('--force'), dryRun });
-  io.stdout(renderScaffold(plan, result, rel(cwd, out), path.basename(positional[0]), dryRun));
+  io.stdout(renderScaffold(plan, result, rel(cwd, out), path.basename(file), dryRun));
   return 0;
 }
 
@@ -251,14 +319,14 @@ function rel(cwd: string, file: string): string {
 }
 
 /** What scaffold did: each file, the totals, what was skipped and why, and the next command. */
-export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; overwritten: string[]; kept: string[] }, folder: string, source: string, dryRun = false): string {
+export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; overwritten: string[]; kept: string[]; legacy?: Record<string, string> }, folder: string, source: string, dryRun = false): string {
   const lines: string[] = [`${dryRun ? 'Would scaffold' : 'Scaffolding'} tests from ${source} into ${folder}/`];
   const byFile = new Map(plan.files.map((f) => [f.file, f]));
   const describe = (f: (typeof plan.files)[number]) =>
     [plural(f.cases, 'case'), f.skipped > 0 ? `${f.skipped} skipped` : '', f.commented > 0 ? `${f.commented} commented out` : '', f.needsValue > 0 ? `${f.needsValue} ${f.needsValue === 1 ? 'needs' : 'need'} a value` : ''].filter(Boolean).join(', ');
   for (const file of plan.files.map((f) => f.file)) {
     const f = byFile.get(file)!;
-    const where = `${folder}/${file}`;
+    const where = `${folder}/${result.legacy?.[file] ?? file}`;
     if (result.kept.includes(file)) lines.push(`  kept ${where} (exists; --force overwrites it)`);
     else lines.push(`  ${dryRun ? 'would write' : result.overwritten.includes(file) ? 'overwrote' : 'wrote'} ${where} (${describe(f)})`);
     if (!result.kept.includes(file)) for (const skip of f.skips) lines.push(`    ○ ${skip.name} — skip: ${skip.reason}`);
@@ -269,6 +337,7 @@ export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; 
     `${dryRun ? 'Would write' : 'Wrote'} ${plural(written.length, 'test file')} with ${plural(sum('cases'), 'case')}${sum('commented') > 0 ? ` (and ${sum('commented')} commented out)` : ''}; ${plural(sum('needsValue'), 'value')} marked "needs a value".`,
   );
   if (sum('skipped') > 0) lines.push(`${plural(sum('skipped'), 'case')} skipped (reasons above).`);
+  if (plan.emptyScripts.length > 0) lines.push(`${plural(plan.emptyScripts.length, 'empty script')}: nothing to test (a comment in the file; not counted in coverage).`);
   if (result.kept.length > 0) lines.push(`Kept ${plural(result.kept.length, 'file')} that exist (--force overwrites them).`);
   const reasons = new Map<string, number>();
   for (const s of plan.skipped) reasons.set(s.reason, (reasons.get(s.reason) ?? 0) + 1);
@@ -291,15 +360,15 @@ export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; 
   if (notes.length > 0) lines.push(`To look at: ${notes.join('; ')}. The comments in the files say what to change.`);
   if (plan.files.length === 0) lines.push('No test file: no service or BPD of the export has a server script, an assignment or a condition tw-mock runs.');
   if (dryRun) lines.push('Dry run: nothing was written.');
-  else if (written.length > 0) lines.push('', 'Next: tw-mock test --update-snapshots');
+  else if (written.length > 0) lines.push('', 'Next: tw-mock test (records a snapshot for each case without expect)');
   return `${lines.join('\n')}\n`;
 }
 
 async function test(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
-  const { set, values, positional } = parseArgs(args, ['--json', '--no-results', '--update-snapshots', '--ci', '--verbose', '--report-include-code', '--coverage-all'], ['--filter', '--junit', '--results', '--report']);
-  if (set.has('--update-snapshots') && set.has('--ci')) throw new UsageError('test: --update-snapshots and --ci do not go together (CI checks snapshots, it does not write them).');
-  if (set.has('--no-results') && values.has('--results')) throw new UsageError('test: give --results or --no-results, not both.');
-  if (set.has('--report-include-code') && !values.has('--report')) throw new UsageError('test: --report-include-code needs --report <file.html>.');
+  const { set, values, positional } = parseArgs('test', args, ['--json', '--no-results', '--update-snapshots', '--ci', '--verbose', '--report-include-code', '--coverage-all'], ['--filter', '--junit', '--results', '--report']);
+  if (set.has('--update-snapshots') && set.has('--ci')) throw new UsageError('--update-snapshots and --ci do not go together (CI checks snapshots, it does not write them).', 'test');
+  if (set.has('--no-results') && values.has('--results')) throw new UsageError('give --results or --no-results, not both.', 'test');
+  if (set.has('--report-include-code') && !values.has('--report')) throw new UsageError('--report-include-code needs --report <file.html>.', 'test');
   return runTests(
     {
       cwd,

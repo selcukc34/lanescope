@@ -108,7 +108,7 @@ function show(value: unknown): string {
 export function snapshotHeader(testFile: string): string {
   return [
     `# tw-mock snapshots of ${testFile}: what each case without "expect" gave.`,
-    '# Written by `tw-mock test --update-snapshots` from the inputs of the test file.',
+    '# Written by `tw-mock test` (new cases) and `tw-mock test --update-snapshots` (changes) from the inputs of the test file.',
     '# Review changes like code. Never make snapshots from real customer data.',
   ].join('\n');
 }

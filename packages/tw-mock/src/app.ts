@@ -20,7 +20,7 @@ import { findByIdentity, quote, type TwMockRef } from './identity';
 import { createRegistry, typeNameOf, type TypeRegistry } from './objects';
 import { assembleTw, DEFAULT_TIMEOUT_MS, newState, stateOf, type Tw, type TwOptions } from './tw';
 import { clonePlain, deepMerge, fromCaller, fromScript, literalByType } from './values';
-import { flowObjectsOf, scriptsOf, type ScriptEntry } from './scripts';
+import { emptyScriptsOf, flowObjectsOf, scriptsOf, type EmptyScript, type ScriptEntry } from './scripts';
 import { compile, execute, type LogEntry, type RunOptions, type RunResult } from './vm';
 
 /** Environment types by a readable name (proposed from the ids sample exports hold, 2093.0 to 2093.3; unverified on BAW). */
@@ -158,12 +158,21 @@ export class TwMockApp {
   }
 
   /**
-   * Checks the scripts: strict ES5 (es5: true, the only check so far).
-   * Client-side scripts and toolkits are left out unless asked for.
+   * Checks the scripts: strict ES5 (es5: true) and lint (lint: true), one or
+   * both. Client-side scripts and toolkits are left out unless asked for.
+   * The empty server script tasks are listed in the result (`empty`).
    */
   async check(options: CheckOptions): Promise<CheckResult> {
-    if (!options.es5) throw new TwMockError('Nothing to check: pass { es5: true } (the only check so far).');
-    return checkScripts(await this.scripts({ includeToolkits: options.includeToolkits ?? false }), options);
+    if (!options.es5 && !options.lint) throw new TwMockError('Nothing to check: pass { es5: true }, { lint: true } or both.');
+    const includeToolkits = options.includeToolkits ?? false;
+    return checkScripts(await this.scripts({ includeToolkits }), options, await this.emptyScripts({ includeToolkits }));
+  }
+
+  /** The server script tasks with no script, of the export's services and BPDs (and, with includeToolkits, of the packed toolkits'). */
+  async emptyScripts(options: { includeToolkits?: boolean } = {}): Promise<EmptyScript[]> {
+    const out = flowObjectsOf(this.twx).flatMap((m) => emptyScriptsOf(m, 'app'));
+    if (options.includeToolkits) for (const { scope, file } of await this.toolkitFiles()) out.push(...flowObjectsOf(file).flatMap((m) => emptyScriptsOf(m, scope)));
+    return out;
   }
 
   /** The packed toolkits as opened files (opened now when loadTwx was told not to). */

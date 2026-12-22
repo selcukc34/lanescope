@@ -43,6 +43,29 @@ export function flowObjectsOf(file: TwxFile): Array<TwxService | TwxProcess> {
     .filter((m): m is TwxService | TwxProcess => (m?.kind === 'service' || m?.kind === 'bpd') && m.hasModel && !(m.kind === 'bpd' && m.parentBpdId));
 }
 
+/** A server script task with no text: nothing to run, check or test. */
+export interface EmptyScript {
+  scope: string;
+  objectKind: 'service' | 'bpd';
+  objectName: string;
+  objectId: string;
+  /** The script task: its name (else its id). */
+  holder: string;
+  holderId: string;
+}
+
+/** The server script tasks of one service or BPD that hold no script (empty or only spaces), in node order; none for a client-side human service. */
+export function emptyScriptsOf(model: TwxService | TwxProcess, scope = 'app'): EmptyScript[] {
+  if (model.kind === 'service' && model.serviceType === 'clientSideHumanService') return [];
+  const out: EmptyScript[] = [];
+  for (const node of model.nodes as Array<TwxNode & { script?: { kind: string; text: string } }>) {
+    if (node.kind !== 'script') continue;
+    if (node.script && (node.script.kind !== 'server' || node.script.text.trim() !== '')) continue;
+    out.push({ scope, objectKind: model.kind === 'service' ? 'service' : 'bpd', objectName: model.name, objectId: model.id, holder: node.name || node.id, holderId: node.id });
+  }
+  return out;
+}
+
 /** Every script of one service or BPD, in node, flow, variable order. */
 export function scriptsOf(model: TwxService | TwxProcess, scope = 'app'): ScriptEntry[] {
   const out: ScriptEntry[] = [];

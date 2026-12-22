@@ -122,11 +122,11 @@ describe('tw-mock test', () => {
     expect(out).toContain(
       [
         '  ✗ zero amount is unpriced',
-        '    Has Total? went to "Priced", expected "Unpriced".',
+        '    Has Total? went to "Priced", expected "Unpriced". (tests/failing.tw.yaml:9:7)',
         '      tested: tw.local.total > 0 → true',
         '      "Unpriced" is the default flow: adjust local so that no condition holds',
         '  ✗ normal order gets surcharge',
-        '    tw.local.total is 120, expected 125.',
+        '    tw.local.total is 120, expected 125. (tests/failing.tw.yaml:14:16)',
       ].join('\n'),
     );
     expect(out).toContain('Cases: 2 failed, 0 passed, 2 total');
@@ -187,7 +187,7 @@ describe('tw-mock test', () => {
     expect(xml.testsuites).toMatchObject({ name: 'tw-mock', tests: '5', failures: '2', errors: '0' });
     const failing = xml.testsuites.testsuite[0];
     expect(failing).toMatchObject({ name: 'tests/failing.tw.yaml', tests: '2', failures: '2' });
-    expect(failing.testcase[0]).toMatchObject({ name: 'zero amount is unpriced', classname: 'tests.failing', failure: { message: 'Has Total? went to "Priced", expected "Unpriced".', type: 'AssertionError' } });
+    expect(failing.testcase[0]).toMatchObject({ name: 'zero amount is unpriced', classname: 'tests.failing', failure: { message: 'Has Total? went to "Priced", expected "Unpriced". (tests/failing.tw.yaml:9:7)', type: 'AssertionError' } });
     expect(JSON.parse(read('reports/results.json')).summary.failed).toBe(2);
     expect(existsSync(path.join(dir, '.tw-mock'))).toBe(false);
     rmSync(path.join(dir, 'reports'), { recursive: true });
@@ -312,14 +312,48 @@ describe('snapshots', () => {
     '    expect: { local: { total: 1.2 } }',
   ];
 
-  it('passes with a note without a snapshot, and fails with --ci', async () => {
+  it('writes the first snapshot of a case without expect on its own; with --ci writes none and fails', async () => {
     write('tests/quote.tw.yaml', ...SNAP);
-    const plain = await run();
-    expect(plain.code).toBe(0);
-    expect(plain.out).toContain('  ✓ big quote\n    note: no expectation and no snapshot: run tw-mock test --update-snapshots to record one.\n');
     const ci = await run('--ci');
     expect(ci.code).toBe(1);
-    expect(ci.out).toContain('  ✗ big quote\n    no expectation and no snapshot (with --ci a case needs one)');
+    expect(ci.out).toContain('  ✗ big quote\n    no expectation and no snapshot: with --ci no snapshot is written. Run tw-mock test to record it and commit the snapshot file (or add an expect to the case).\n');
+    expect(existsSync(path.join(dir, 'tests/__snapshots__/quote.snap.yaml'))).toBe(false);
+    const first = await run();
+    expect(first.code).toBe(0);
+    expect(first.out).toContain('  ✓ big quote (snapshot written)\n');
+    expect(first.out).toContain('  snapshots: 2 cases written to tests/__snapshots__/quote.snap.yaml');
+    expect(first.out).toContain('Snapshots: 2 written\n');
+    const second = await run();
+    expect(second.out).toContain('  ✓ big quote (snapshot)\n');
+    expect(second.out).toContain('Snapshots: 2 matched\n');
+    expect((await run('--ci')).code).toBe(0);
+  });
+
+  it('reports obsolete snapshots (a case renamed or now with expect); --update-snapshots removes them, --ci warns', async () => {
+    write('tests/quote.tw.yaml', ...SNAP);
+    await run();
+    // "negative" renamed, "big quote" now has expect.
+    write('tests/quote.tw.yaml', ...SNAP.map((l) => l.replace('name: negative', 'name: negative amount')).flatMap((l) => (l.includes('steps: [{ script: Validate }') ? [l, '    expect: { path: Review }'] : [l])));
+    const renamed = await run();
+    expect(renamed.code).toBe(0);
+    expect(renamed.out).toContain('  ✓ negative amount (snapshot written)\n');
+    expect(renamed.out).toContain('Snapshots: 1 written, 2 obsolete\n  2 obsolete snapshots (a case removed or renamed, or one that now has expect): tw-mock test --update-snapshots removes them; --verbose names them.\n');
+    expect(read('tests/__snapshots__/quote.snap.yaml')).toContain('  negative:');
+    expect((await run('--verbose')).out).toContain('  obsolete snapshots (no case without expect has these names): "big quote", "negative"\n');
+    const json = JSON.parse((await run('--json')).out);
+    expect(json.summary.snapshots).toMatchObject({ matched: 1, obsolete: 2, removed: 0 });
+    expect(json.files[0].obsoleteSnapshots).toEqual(['big quote', 'negative']);
+    const ci = await run('--ci');
+    expect(ci.code).toBe(0);
+    expect(ci.out).toContain('Warning: 2 obsolete snapshots');
+    // --filter accepts one case and removes nothing else.
+    await run('--update-snapshots', '--filter', 'negative amount');
+    expect(read('tests/__snapshots__/quote.snap.yaml')).toContain('  negative:');
+    const cleaned = await run('--update-snapshots');
+    expect(cleaned.out).toContain('  snapshots: 2 obsolete removed from tests/__snapshots__/quote.snap.yaml\n');
+    expect(cleaned.out).toContain('Snapshots: 2 obsolete removed\n');
+    expect(read('tests/__snapshots__/quote.snap.yaml')).not.toMatch(/^ {2}(negative|big quote):$/m);
+    expect((await run()).out).not.toContain('obsolete');
   });
 
   it('--update-snapshots writes sorted, deterministic YAML next to the test; the next run compares; a change is named', async () => {
@@ -332,7 +366,7 @@ describe('snapshots', () => {
     expect(snap).toBe(
       [
         '# tw-mock snapshots of quote.tw.yaml: what each case without "expect" gave.',
-        '# Written by `tw-mock test --update-snapshots` from the inputs of the test file.',
+        '# Written by `tw-mock test` (new cases) and `tw-mock test --update-snapshots` (changes) from the inputs of the test file.',
         '# Review changes like code. Never make snapshots from real customer data.',
         'version: 1',
         'cases:',
@@ -378,7 +412,7 @@ describe('snapshots', () => {
         '    tw.local.amount changed: 2000 → 500',
         '    tw.local.total changed: 2400 → 600',
         '    path changed: ["Review"] → ["Auto Approve"]',
-        '    The result differs from the snapshot: run tw-mock test --update-snapshots if the change is intended.',
+        '    If this change is intended, run: tw-mock test --update-snapshots --filter "big quote" (or add an expect to the case).',
       ].join('\n'),
     );
     const updated = await run('--update-snapshots');
