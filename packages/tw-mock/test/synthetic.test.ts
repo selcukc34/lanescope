@@ -37,6 +37,24 @@ describe('Price Order (the spike)', () => {
   });
 });
 
+describe('Date variables given as text', () => {
+  it('a declared Date input or output given as ISO text holds a Date (YAML has no dates); other text stays text', async () => {
+    const quote = await loadTwx(await syntheticTwxBytes({ scripting: true, scenarios: true }));
+    const svc = quote.service('Quote Order');
+    const tw = svc.createTw({ local: { quotedAt: '2026-01-01T09:00:00.000Z', customerId: '2026-01-01' } });
+    expect(tw.local.quotedAt).toBeInstanceOf(Date);
+    expect((tw.local.quotedAt as Date).toISOString()).toBe('2026-01-01T09:00:00.000Z');
+    expect(tw.local.customerId).toBe('2026-01-01');
+    expect(svc.createTw({ local: { quotedAt: 'tomorrow' } }).local.quotedAt).toBe('tomorrow');
+  });
+
+  it('a Date field of a business object given as text holds a Date', () => {
+    const tw = app.service('Ship Order').createTw({ local: { parcel: { weight: 1, shippedAt: '2026-01-02' } } });
+    expect(tw.local.parcel.shippedAt).toBeInstanceOf(Date);
+    expect(tw.local.parcel.weight).toBe(1);
+  });
+});
+
 describe('tw.local from the declarations', () => {
   it('applies defaults in declaration order (they can use tw), keeps given values, null and undefined otherwise', () => {
     const svc = app.service('Ship Order');

@@ -11,7 +11,8 @@
 // are synchronous, so every type a script may build must be known before it
 // runs). Services and BPDs are read when asked for.
 
-import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxService, type TwxVariable } from 'twx-kit';
+import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxRef, type TwxService, type TwxVariable } from 'twx-kit';
+import { isTwList } from './list';
 import { checkScripts, type CheckOptions, type CheckResult } from './check';
 import { TwMockError, type TwMockScriptSource } from './errors';
 import { decideGateway, gatewayCompile, type GatewayDecision } from './gateway';
@@ -180,20 +181,29 @@ export class TwMockApp {
     return this.kitFiles;
   }
 
-  /** A service of the export, by name (else id) or { name, id }. */
+  /**
+   * A service of the export, by name (else id) or { name, id }. When the
+   * export has no service of that name or id, the packed toolkits' services
+   * are looked at (loaded with toolkits).
+   */
   service(ref: TwMockRef): TwMockService {
-    const { entry, warnings } = this.find(ref, 'service', 'Service');
-    const model = this.twx.readObjectNow(entry.id);
+    const { entry, warnings, file, scope } = this.find(ref, 'service', 'Service');
+    const model = file.readObjectNow(entry.id);
     if (model?.kind !== 'service') throw new TwMockError(`Service ${quote(entry.name ?? entry.id)} cannot be read from the export.`);
-    return new TwMockService(this, model, warnings);
+    return new TwMockService(this, model, warnings, scope);
   }
 
-  /** A BPD of the export, by name (else id) or { name, id }. */
+  /** A BPD of the export, by name (else id) or { name, id }; else of a packed toolkit, as service(). */
   process(ref: TwMockRef): TwMockProcess {
-    const { entry, warnings } = this.find(ref, 'bpd', 'Process');
-    const model = this.twx.readObjectNow(entry.id);
+    const { entry, warnings, file, scope } = this.find(ref, 'bpd', 'Process');
+    const model = file.readObjectNow(entry.id);
     if (model?.kind !== 'bpd' || !model.hasModel) throw new TwMockError(`Process ${quote(entry.name ?? entry.id)} cannot be read from the export.`);
-    return new TwMockProcess(this, model, warnings);
+    return new TwMockProcess(this, model, warnings, scope);
+  }
+
+  /** The packed toolkits loaded with the export (empty when loadTwx was told toolkits: false). */
+  get toolkits(): ReadonlyArray<{ scope: string; file: TwxFile }> {
+    return this.kitFiles ?? [];
   }
 
   /** A tw with the export's types, EPVs and environment variables, and tw.local as given. */
@@ -204,13 +214,19 @@ export class TwMockApp {
     return assembleTw({ state, local, epv: this.epvFor(options), env: this.envFor(options), system: options.system ?? {} });
   }
 
-  /** @internal tw.epv for createTw: every EPV, then options.epv merged in. */
-  epvFor(options: AppTwOptions): Record<string, unknown> {
-    return deepMerge(clonePlain(this.epvTemplate) as Record<string, unknown>, options.epv);
+  /**
+   * @internal tw.epv for createTw: every EPV, then options.epv merged in. For
+   * an object of a toolkit (scope), its toolkit's EPVs are also at tw.epv.<epv>,
+   * as the toolkit's own scripts name them.
+   */
+  epvFor(options: AppTwOptions, scope?: string): Record<string, unknown> {
+    const epv = clonePlain(this.epvTemplate) as Record<string, unknown>;
+    const own = scope !== undefined ? (epv.toolkit as Record<string, unknown> | undefined)?.[scope] : undefined;
+    return deepMerge(own && typeof own === 'object' ? { ...epv, ...(clonePlain(own) as Record<string, unknown>) } : epv, options.epv);
   }
 
   /** @internal tw.env for createTw: every environment variable (the app's, then the toolkits' under their name too), then options.env merged in. */
-  envFor(options: AppTwOptions): Record<string, unknown> {
+  envFor(options: AppTwOptions, scope?: string): Record<string, unknown> {
     const typeId = options.environment !== undefined ? (ENVIRONMENT_TYPES[options.environment.toLowerCase()] ?? options.environment) : undefined;
     const env: Record<string, unknown> = {};
     for (const set of this.envSets) for (const v of set.variables) if (!Object.hasOwn(env, v.name)) env[v.name] = environmentValue(v, typeId);
@@ -226,25 +242,41 @@ export class TwMockApp {
       }
     }
     if (Object.keys(kits).length > 0 && !Object.hasOwn(env, 'toolkit')) env.toolkit = kits;
+    // An object of a toolkit: its toolkit's variables win at tw.env.<name>.
+    if (scope !== undefined && kits[scope]) Object.assign(env, kits[scope]);
     return deepMerge(env, options.env);
   }
 
-  private find(ref: TwMockRef, kind: 'service' | 'bpd', what: string): { entry: TwxObjectEntry; warnings: string[] } {
-    const entries = this.twx.archive.objects.filter((o) => o.kind === kind && o.inArchive && (kind !== 'bpd' || this.isProcess(o.id)));
-    const { item, warnings } = findByIdentity(
-      entries.map((entry) => ({ id: entry.id, name: entry.name ?? '', entry })),
-      ref,
-      what,
-    );
+  private find(ref: TwMockRef, kind: 'service' | 'bpd', what: string): { entry: TwxObjectEntry; warnings: string[]; file: TwxFile; scope?: string } {
+    const entriesOf = (file: TwxFile) =>
+      file.archive.objects.filter((o) => o.kind === kind && o.inArchive && (kind !== 'bpd' || isProcess(file, o.id))).map((entry) => ({ id: entry.id, name: entry.name ?? '', entry }));
+    const own = entriesOf(this.twx);
+    const { name, id } = typeof ref === 'string' ? { name: ref, id: ref } : ref;
+    const inExport = own.some((e) => e.name === name || e.id === id);
+    if (!inExport && this.kitFiles && this.kitFiles.length > 0) {
+      // Not the export's: a packed toolkit's (two snapshots of one toolkit hold the same ids: the first is kept).
+      const seen = new Set<string>();
+      const kit = this.kitFiles.flatMap(({ scope, file }) =>
+        entriesOf(file)
+          .filter((e) => !seen.has(e.id) && seen.add(e.id))
+          .map((e) => ({ ...e, file, scope })),
+      );
+      if (kit.some((e) => e.name === name || e.id === id)) {
+        const { item, warnings } = findByIdentity(kit, ref, `${what} of a toolkit`);
+        this.warnings.push(...warnings);
+        return { entry: item.entry, warnings, file: item.file, scope: item.scope };
+      }
+    }
+    const { item, warnings } = findByIdentity(own, ref, what);
     this.warnings.push(...warnings);
-    return { entry: item.entry, warnings };
+    return { entry: item.entry, warnings, file: this.twx };
   }
+}
 
-  /** A BPD with a model (not the diagram object of a sub-process). */
-  private isProcess(id: string): boolean {
-    const model = this.twx.readObjectNow(id);
-    return model?.kind === 'bpd' && model.hasModel && model.parentBpdId === undefined;
-  }
+/** A BPD with a model (not the diagram object of a sub-process). */
+function isProcess(file: TwxFile, id: string): boolean {
+  const model = file.readObjectNow(id);
+  return model?.kind === 'bpd' && model.hasModel && model.parentBpdId === undefined;
 }
 
 /** A variable as tw.local declares it. */
@@ -261,6 +293,8 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     readonly model: M,
     /** Warnings of finding this object (renamed, id changed). */
     readonly warnings: readonly string[],
+    /** The toolkit (acronym) the object belongs to; undefined for the export's own. */
+    readonly scope?: string,
   ) {}
 
   get name(): string {
@@ -288,8 +322,8 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     const tw = assembleTw({
       state,
       local,
-      epv: this.app.epvFor(options),
-      env: this.app.envFor(options),
+      epv: this.app.epvFor(options, this.scope),
+      env: this.app.envFor(options, this.scope),
       system: deepMerge({ process: { name: this.model.name } }, options.system),
     });
     const declarations: Declaration[] = [
@@ -310,7 +344,11 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       if (!roles.has(key)) warn(`${this.what}: tw.local.${key} is given but not declared as an input, output or private variable.`);
     }
     for (const { variable, role } of declarations) {
-      if (Object.hasOwn(given, variable.name)) continue;
+      if (Object.hasOwn(given, variable.name)) {
+        // A Date variable given as ISO text (YAML has no dates) holds a Date.
+        local[variable.name] = withDates(local[variable.name], variable.type, variable.isList, this.app.registry, 0);
+        continue;
+      }
       if (variable.hasDefault && variable.defaultValue !== undefined && variable.defaultValue.trim() !== '') {
         const source = { object: this.model.name, node: variable.name, kind: 'default' };
         local[variable.name] = fromScript(execute(tw, variable.defaultValue, source, 'expression').value, state);
@@ -353,6 +391,29 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       throw new TwMockError(`${this.nodeLabel(node)}: the steps of a client-side human service run in the browser; out of scope.`);
     }
   }
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * A value given for a variable or field of type Date: ISO text made a Date,
+ * in lists and in business object fields too (a few levels deep); anything
+ * else as it is.
+ */
+function withDates(value: unknown, type: TwxRef | undefined, isList: boolean, registry: TypeRegistry, depth: number): unknown {
+  if (depth > 4 || value === null || value === undefined || !type) return value;
+  if (isList) {
+    if (!isTwList(value)) return value;
+    for (let i = 0; i < value.listLength; i++) value[i] = withDates(value[i], type, false, registry, depth + 1);
+    return value;
+  }
+  if (typeNameOf(registry, type) === 'Date') return typeof value === 'string' && ISO_DATE.test(value.trim()) && !Number.isNaN(Date.parse(value)) ? new Date(value) : value;
+  const bo = registry.byId.get(type.id);
+  if (bo && typeof value === 'object' && !isTwList(value)) {
+    const record = value as Record<string, unknown>;
+    for (const field of bo.fields) if (Object.hasOwn(record, field.name)) record[field.name] = withDates(record[field.name], field.type, field.isList, registry, depth + 1);
+  }
+  return value;
 }
 
 function describeNode(node: TwxNode): string {

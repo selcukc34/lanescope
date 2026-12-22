@@ -2,7 +2,7 @@
 
 tw-mock runs the server-side JavaScript of a BAW `.twx` export in Node with a mock `tw`. It reads the export with twx-kit (its raw model, see [twx-kit's design](../../twx-kit/docs/design.md): "Added for tw-mock", "Addressing scripts", "Spike: a runner on the raw model" and the run-time facts in "Next steps"). Where a behaviour was observed on a BAW server, tw-mock follows it; everything else is an assumption, listed under **Open run-time questions** at the end. That list is the input of the golden tests against a server.
 
-The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. Scenarios run a list of such steps per test case, from YAML files with `tw-mock test` or from a TypeScript test with `runScenario` (see "Scenarios"). The command line also checks scripts against strict ES5, extracts them and prepares a project (see "Strict ES5" and "Command line"). An HTML report, scaffolding, nested calls and running a whole flow come later.
+The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. Scenarios run a list of such steps per test case, from YAML files with `tw-mock test` or from a TypeScript test with `runScenario` (see "Scenarios"). The command line also checks scripts against strict ES5, extracts them, prepares a project and scaffolds test files from an export (see "Strict ES5", "Command line" and "Scaffolding"). An HTML report, nested calls and running a whole flow come later.
 
 ## API
 
@@ -41,6 +41,9 @@ runScenario(app, scenario: Scenario, options?: { filter?, snapshots?, updateSnap
 match(actual, expected, path?): Mismatch[]        matches(actual, expected): boolean
 parseScenarioYaml(text, file): { scenario, twx?, positionOf(keyPath) }
 runTests(options, io): Promise<number>            // tw-mock test
+analyzeScript(text, kind?): ScriptAnalysis          // see "Scaffolding"
+summarizeObject(model, registry?): ObjectSummary
+planScaffold(app, options): ScaffoldPlan            writeScaffold(plan, dir, { force?, dryRun? })
 ```
 
 Deviations from the first proposal of the API, and why:
@@ -68,6 +71,8 @@ Objects (services, BPDs) are found among the export's objects by `TwxObjectEntry
 
 Names are compared exactly as written (trailing spaces kept). Warnings go to `app.warnings` and are repeated in every run result of the script, assignment list or gateway found.
 
+**Toolkit objects.** When no service (or BPD) of the export has the name or id given, `app.service` and `app.process` look at the packed toolkits' (loaded with `toolkits`, the default), by the same rules; two packed snapshots of one toolkit hold the same ids, the first is kept. A toolkit object's scripts see their toolkit's EPVs at `tw.epv.<epv>` (as the toolkit's own scripts name them; also at `tw.epv.toolkit.<acronym>.<epv>`) and its environment variables at `tw.env.<name>`. The export's own objects do not see a toolkit's EPVs at the top. That BAW resolves a toolkit script's `tw.epv.<epv>` to its own toolkit is assumed.
+
 ## Values
 
 ### tw.local
@@ -79,6 +84,8 @@ Names are compared exactly as written (trailing spaces kept). Warnings go to `ap
 3. Otherwise an **input** is `null` (as an unmapped input of a nested call: verified), a **list** output or private variable is `undefined` (observed: BAW does not create it), any other variable is `null` (assumed).
 
 A name declared twice (an input and a private variable) is a warning; the defaults apply in declaration order, so the last one wins. A key of `local` that is not declared is a warning (it is still set).
+
+A value given for a variable declared as `Date` (and for a `Date` field of a business object variable, a list of dates too) that is ISO text (`2026-01-15`, `2026-01-15T09:00:00Z`) becomes a `Date`: YAML has no dates (they stay text, see "Decisions on the format"), and a script calls date methods on such a variable. Other text stays text.
 
 ### tw.epv
 
@@ -167,6 +174,7 @@ service: Price Order               # or process; a name, an id, or { name, id }
 defaults: { environment, epv, env, system, clock, services, timeout, local }
 cases:
   - name: …                        # unique in the file (after each)
+    skip: <reason>                 # optional: the case does not run
     local / epv / env / system / environment / clock / services / timeout
     script | preAssignment | postAssignment | gateway: <node>   # or steps: [ { script: … }, { gateway: … } ]
     each: { <local name>: [values] }
@@ -181,14 +189,14 @@ cases:
 4. The steps run in order on that `tw`, each with what is left of the case's `timeout` (default 5000 ms: the limit is per case, not per step). The first error stops the case.
 5. The expectations are checked, every one, and each mismatch becomes a sentence. When the case stopped on an error it does not expect, that error is the only failure (what it expected after that point follows from it).
 
-A case is **passed**, **failed** (an expectation not met, a script that failed, a snapshot that differs) or **error** (it cannot run as written). Cases are isolated: a `tw` each, a stub call list each.
+A case is **passed**, **failed** (an expectation not met, a script that failed, a snapshot that differs), **error** (it cannot run as written) or **skipped** (it has `skip: <reason>`: nothing of it runs or is checked, not even its node names; its stored snapshot is kept). A skipped case is never counted as passed, and it changes no exit code, also with `--ci`: it is a decision written in the file, shown on every run. Cases are isolated: a `tw` each, a stub call list each.
 
 ### Decisions on the format
 
 - **YAML 1.2 core schema** (`yaml`, ISC), nothing else: `resolveKnownTags: false` (no `!!binary`, `!!timestamp`, …), no custom tags, no merge keys, unique keys, one document. Dates stay text, so a value is what it looks like. Anchors and aliases are allowed (a step list used twice); at most 100 aliases, each checked where it is used.
 - **Checked when read.** Every key of the format is known: an unknown one is reported with its line and column and the closest known key (edit distance, as for node names). Values have their type checked (an envTypeId written as a number, `2093.0`, is an error that says to quote it: YAML reads it as `2093`). Free maps (`local`, `epv`, `env`, `system`, stub `returns` and `when`) are not checked, but a `$` key inside an expectation is. All problems of a file are reported at once, in line order.
 - **One target key or `steps`.** The single-target form is a shorthand for a one-step list. A step is a map with exactly one key, so that it reads as a line (`- gateway: Has Total?`).
-- **`path`** is a string (the last gateway decided) or a list (every gateway, in order). It matches the target node's name or the flow's name: BAW developers name either. When a name is a flow of the gateway and also the target of another flow, the case gets a warning. When it fails, the conditions tested are listed and, when the name is neither a target nor a flow of that gateway, its targets.
+- **`path`** is a string (the last gateway decided) or a list (every gateway, in order). It matches the target node's name or the flow's name: BAW developers name either. When a name is a flow of the gateway and also the target of another flow, the case gets a warning. When it fails, the conditions tested are listed, then what to change: `to go to "Review", adjust local so that this holds: <the flow's condition>`, for the default flow `adjust local so that no condition holds`; when the name is neither a target nor a flow of that gateway, its targets.
 - **Plain values are equal only with the same type:** `"100"` is not `100`, and the message says so (YAML quoting is a common slip). A date equals its ISO text. `null` is a value; `$absent` is undefined or missing. Objects match partly, lists exactly.
 - **`throws` and `error`:** `throws` is a BPM error (`TwMockBpmError`): `code` (exact, or a matcher) and `message` (a part). `error` is a part of the message of any other error (a `TwMockScriptError`, a `TwMockNotMockedError`, a stub that did not match). A BPM error the case does not expect fails it, with the line to write.
 - **Service stubs** are data, as YAML holds no functions: `returns`, or `calls` tried in order (the first whose `when` matches the inputs, partly and with matchers; no `when` matches any call). The returned value is copied and its lists made into tw lists. A call no stub answers is an error that shows the inputs and the stubs' `when`. Inputs are recorded as plain data (lists as lists, dates as ISO text).
@@ -229,9 +237,9 @@ Cases are in the order of the test file, the keys of each case in the order abov
 
 - Files: the paths given (files, or folders searched for `*.tw.yaml` / `*.tw.yml`, skipping `node_modules`, `__snapshots__`, `.git`, `.tw-mock`), else the `tests` folder of `tw-mock.config.json` in the current folder (default `tests`).
 - Export: `twx:` relative to the test file; else the one `.twx` in the `exports` folder of `tw-mock.config.json` (default `exports`); none or several is an error of that file. Each export is opened once per run (by its full path).
-- Text output: per file, `✓` / `✗` per case and each failure as a sentence; details (the conditions a gateway tested, the line of a script that failed) indented below, on the terminal only. `--verbose` adds the logs and warnings of every case. No stack traces.
+- Text output: per file, `✓` / `✗` per case (`○ <name> — skipped: <reason>` for a skipped one) and each failure as a sentence; details (the conditions a gateway tested, the line of a script that failed) indented below, on the terminal only. `--verbose` adds the logs and warnings of every case. No stack traces.
 - Exit code: 0 every case passed, 1 a case failed, 2 a test file, the configuration or an export could not be used, or a case cannot run as written. A file that cannot be used does not stop the others.
-- `--junit`: one `testsuite` per file (`name` the file), one `testcase` per case (`classname` the file without `.tw.yaml`, `/` as `.`), `failure` for a failed case and `error` for one that cannot run (message: the first sentence; text: all), a `testcase` named `(test file)` with an `error` for a file that cannot be used. Characters XML 1.0 does not allow are dropped.
+- `--junit`: one `testsuite` per file (`name` the file), one `testcase` per case (`classname` the file without `.tw.yaml`, `/` as `.`), `failure` for a failed case, `error` for one that cannot run (message: the first sentence; text: all) and `<skipped message="<reason>"/>` for a skipped one (with `skipped` counts on `testsuite` and `testsuites`), a `testcase` named `(test file)` with an `error` for a file that cannot be used. Characters XML 1.0 does not allow are dropped.
 
 ### The results file
 
@@ -244,7 +252,7 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
   "startedAt": "2026-12-21T19:28:28.985Z",
   "durationMs": 33,
   "summary": {
-    "files": 2, "fileErrors": 0, "cases": 10, "passed": 7, "failed": 3, "errors": 0, "filteredOut": 0,
+    "files": 2, "fileErrors": 0, "cases": 10, "passed": 7, "failed": 3, "errors": 0, "skipped": 0, "filteredOut": 0,
     "snapshots": { "written": 0, "updated": 0, "matched": 1, "changed": 0, "missing": 0 }
   },
   "files": [{
@@ -254,7 +262,8 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
     "problems": [{ "line": 12, "column": 5, "message": "…" }],              // the file could not be used
     "cases": [{
       "name": "full quote",
-      "status": "passed",                    // passed | failed | error
+      "status": "passed",                    // passed | failed | error | skipped
+      "skipReason": null,                    // the reason of a skipped case
       "durationMs": 1.5,
       "failures": [],                        // sentences
       "warnings": [],
@@ -300,6 +309,7 @@ Flow, activity, loop and completion conditions, the loop maximum and instance co
 | `tw-mock extract <twx> [--out <dir>] [--force]` | Every script (client-side ones too, their kind in the name) to `<dir>/<service\|bpd>/<object>/<holder>.<kind>.js`, an assignment list as `target = value;` lines; `index.json` with each file's object, holder, ids, kind, language and client-side flag. Default `<dir>`: `.tw-mock/extract/<app>/` in the current folder. A folder that is not empty needs `--force` (files of the same name are overwritten, others stay). |
 | `tw-mock init [dir] [--track-exports]` | `.gitignore`: created, or the missing lines appended (`local/`, `.tw-mock/`, `reports/`, `tw-mock-results*.json`, and `*.twx` under the comment "Exports can contain business data. Remove this line only in a private repository if CI needs the exports."); `--track-exports` leaves `*.twx` out and prints the same warning. `exports/` and `tests/` with a `.gitkeep` when missing or empty, `tw-mock.config.json` (`{ "exports": "exports", "tests": "tests" }`) when missing. Nothing else that exists is changed; each step is one line of output. |
 | `tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> \| --no-results] [--update-snapshots] [--ci] [--verbose]` | Runs the YAML test files (see "Scenarios" and "The results file"). |
+| `tw-mock scaffold <twx> [--out <dir>] [--service <name>...] [--process <name>...] [--include-toolkits] [--force] [--dry-run] [--no-header-date]` | A YAML test file per service and BPD that runs as written (see "Scaffolding"). Default `<dir>`: the `tests` folder of `tw-mock.config.json`. A file that exists is kept and listed; `--force` overwrites it; `--dry-run` writes nothing. The summary: files, cases, the cases written with `skip` and their reasons (`N cases skipped (reasons above)`), "needs a value" paths, the objects left out and why, then `Next: tw-mock test --update-snapshots`. |
 | `--help`, `--version` | |
 
 Exit codes (as twx-diff): **0** clean, **1** check found problems or a test case failed, **2** a usage or read error (one line on stderr, `tw-mock: …`, without the folders of the paths given).
@@ -307,6 +317,63 @@ Exit codes (as twx-diff): **0** clean, **1** check found problems or a test case
 **Writing files.** Every write stays inside the folder the user gave: names from the export become safe path segments (separators, `..`, control and reserved characters replaced, Windows device names prefixed, at most 80 characters), a name another object or holder already has gets its id added (`Log Step~ship_log-2`), each path is checked against the folder, folders are walked one by one and a symbolic link is refused before anything is made inside it, and no file is written through a symbolic link.
 
 **Licences of the bundle.** yaml (ISC), acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT) are inside `dist/tw-mock.cjs`; none carries a `/*!` licence comment, so esbuild keeps no notice, as with twx-diff's CLI. Before the bin is distributed, it should get the same third-party notices file as lanescope-action (`scripts/notices.mjs` over the build's metafile).
+
+## Scaffolding
+
+`tw-mock scaffold` writes test files that run as written: `scaffold → test --update-snapshots → test` passes without an edit, and the user then replaces values and adds expectations. It builds on two library functions.
+
+### Static analysis (`analyzeScript`)
+
+On acorn's tree at `ecmaVersion: 5`, the parser of the ES5 check (conditions, defaults and assignment parts as one expression):
+
+| Finding | Rule |
+| --- | --- |
+| Paths | `tw.local.a.b`, `tw.epv.<epv>.<variable>`, `tw.epv.toolkit.<acronym>.<epv>.<variable>`, `tw.env.<name>`, `tw.env.toolkit.<acronym>.<name>`; for EPVs and environment variables the variable, not what is read of its value. A path ends at a list index (`rows[0].name` is `rows`, hint list) and at `.listLength` / `.length` (the list or the text). |
+| Read or write | Each path once, by its **first use in the text** (branches and loops are not followed; evaluation order inside a statement: the right side of `=` before its left side is written). Written first: the left side of `=`, `listLength =`. Read first: anything else, also `++`, `--`, `+=` and `insertIntoList` / `removeIndex` (they write the path, `written: true`, but need it to exist). Setting a field (`a.b = …`) reads `a`. A read of a path the script wrote before (it or a part of it) is not recorded. |
+| Dynamic | `tw.local[x]` (a computed name that is not a literal), `tw` or `tw.local` used as a value: `access: "dynamic"`, the path before the computed name. `tw.local["x"]` is `tw.local.x`. |
+| Built | `new tw.object.<Type>()`, `new tw.object.listOf.<Type>()`. |
+| Services | `tw.system.executeServiceByName("<literal>", …)`: the name, and what the script reads of its result (`var r = …; r.customer.name`, or `….customer` on the call). Another first argument: `dynamicServices`. Other service calls (`startProcessByName`, …): not mocked (a test file stubs `executeServiceByName` only). |
+| Error codes | `tw.system.throwError("<literal>" or a number, …)`; another first argument: `dynamicErrorCodes`. |
+| `tw.system` | Paths read (not called); `throwError` and service calls apart. |
+| Not mocked | `Packages.*`, `java.*`, E4X (`XML`, `XMLList`), coach selection methods (`listAddSelected`, …), any other `tw.system` function (`addCoachValidationError`, `coachValidation.addValidationError`). |
+| Hints | What a path's uses say about its type: arithmetic and comparisons with a number (number), string methods, `+ "text"`, comparisons with text (string), date methods (date), list methods and indexes (list), tests and `!` (boolean); and the literals it is compared with. |
+
+A script that is not strict ES5 or does not parse gives no findings and a note (`not analysed: …; run tw-mock check --es5`).
+
+`summarizeObject` puts the analyses of an object together (server scripts, service pre/post scripts, BPD assignment lists as `target = value;` lines, exclusive gateway conditions): declared inputs, outputs and private variables with their types; **needs a value**: a `tw.local` path read first by a script whose variable is not an input and has no default (also an output or private variable without a default), except a path a condition reads that a script on the shortest way to its gateway writes; outputs written; EPVs and environment variables used; services with what is read of their results; error codes; `tw.system` paths beyond `process.instanceId` and `process.name`; what is not mocked; the exclusive gateways with at least one condition, their flows, conditions, default and test order.
+
+### What a file holds
+
+- A header: the object, the export's file name, the date (`--no-header-date`: none), "Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`."
+- `service:` / `process:` as `{ name, id }` (a rename is found and reported, see "Identity"); `twx:` only when the export is not the one in the exports folder.
+- `defaults`: `clock: 2026-01-01T09:00:00.000Z` (fixed, so snapshots of `new Date()` do not change); each EPV and environment variable used as a comment (`# uses tw.epv.ShippingRules.ratePerKg — value comes from the export; override here if needed`); `system` placeholders for the `tw.system` paths read; a stub per service called, `returns` holding what the scripts read of its result, its declared outputs as a comment when the export holds it; `local` with the inputs and every "needs a value" path, each with a comment (its role and type, or who reads it). An input with a default is a comment (the default applies).
+- `cases`: in node order, per node its pre-assignment, script and post-assignment, each a case without `expect` (recorded by `--update-snapshots`), with `# reads:` / `# writes:` comments; a commented-out `throws` case per literal error code; for each conditional exclusive gateway a case per flow (below).
+
+**Placeholders**, by declared type: String `""`, Integer `0`, Decimal `0.0`, Boolean `false`, Date the clock, NameValuePair `{ name: "", value: "" }`, a business object its fields (two levels; deeper ones `null`), a list `[]`, any other type `null`. A "needs a value" path without a declared type gets one by its hints (list `[]`, date the clock, number `0`, string `""`, boolean `false`, else `null`); `tw.local.order.total` makes `order: { total: … }`. A service result's unknown leaf is `""`.
+
+**EPV and environment variable values are not copied.** The test reads them from the export when it runs, so a copy would only go stale; and they hold what differs per environment: server names, URLs, user names, at times credentials. A test file is committed and shared; the export is not (`tw-mock init` ignores `*.twx`). The comment names each one used so that a test can override it.
+
+### Gateway cases
+
+One case per flow of an exclusive gateway with at least one condition, named `<gateway> → <target>`, expecting `path: <target>` (the target's name; the flow's when another flow of the gateway shares the target; no case when no name tells it apart). Its steps: the pre-assignments, scripts and post-assignments of the nodes on the shortest way from a start event (of the same scope) to the gateway, then the gateway; what is on the way and not run (calls, tasks, other gateways) is a comment. No case for a non-default flow without a condition (BAW throws when the gateway reaches it), nor for the default flow when such a flow exists (the gateway never gets to its default). A gateway whose condition does not compile gets a comment and no cases.
+
+### Every case is probed
+
+Scaffolding runs each case once on the export (`runScenario`, with the file's defaults and a 500 ms limit): a probe. Its warnings are dropped from `app.warnings`. For each case, in order, until one passes (at most 150 probes):
+
+1. the placeholders;
+2. for a gateway case, values solved from the conditions: the flow's condition true, the ones tested before it false (all of them for the default flow); simple forms only: a variable tested (`true`/`false`, `1`/`0`, `"x"`/`""` by type), `!`, `&&`, `||`, comparisons with a literal (`> 100` gives `101`), `.length` and `.listLength`;
+3. one variable at a time (the paths the case's scripts read, at most 12), over values from the literals it is compared with (`n`, `n ± 1`, `10 n`) and by type (`1, 10, 100, 1000, 10000, -1, 0`, `true, false`, `"x", ""`, a list of one item, `[]`).
+
+The values found are minimised (each left out while the case still passes) and written in the case's `local` with a comment saying they were chosen and checked. The search is deterministic, so the same export gives the same files.
+
+**Decisions** on cases no input makes pass:
+
+- **A script that fails** on every input tried gets `skip:` with the reason and a comment: `uses <api>, not mocked in v1` when the error (or else the analysis) names what tw-mock does not mock, else `fails with every value scaffold tried: <the first error>; fill in local`. Not a snapshot of the error: a snapshot never records a script error (see "Snapshots"), so that `--update-snapshots` can never approve a crash. Not `expect: { error }` either: that would be a false green, a case counted as passed that tests nothing the user chose. A skip keeps the file running and the exit code 0, shows the reason on every run, and is counted apart. A comment gives the `expect: { error: … }` line for when that error is what the user means to test. The summary says `N cases skipped (reasons above)` and lists each with its reason.
+- **A gateway flow** no inputs reach is written **commented out**, with "Adjust local so that <condition> holds, then uncomment this case." (or "so that no condition holds"). An active case expecting a path it does not take would fail the first run; expecting the path it does take would be wrong. When the flow is reached by the gateway alone but not with the scripts before it (they always set the variable), the case decides the gateway alone, with a comment.
+- **An object with no case that runs** gets no file (a test file needs a case); the summary names it and says why.
+
+**On the local exports** (counts only): over 13 exports, 53 files with 137 cases; `--update-snapshots` passed every case that runs, none failed or could not run. 13 cases are skipped: their script fails on every input (9 use what tw-mock does not mock, such as coach selection methods and `tw.system.addCoachValidationError`; 4 other errors), 6 gateway flows are commented out (3 of them on gateways whose conditions do not compile), 9 paths need a value. Scaffolding takes up to about 0.35 s an export, toolkits loaded.
 
 ## Out of scope (explicit errors)
 

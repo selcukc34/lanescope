@@ -2,9 +2,79 @@
 
 Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` export in Node with a mock `tw`: script tasks, the pre- and post-assignments of steps and activities, and the conditions of exclusive gateways. Tests are YAML files: no TypeScript needed, only the export from Process Designer. Built on [twx-kit](../twx-kit)'s raw model.
 
+## Your BAW project under test in 3 commands
+
+Export the process app from Process Designer (a `.twx` file), then:
+
+```sh
+tw-mock init                                # exports/, tests/, tw-mock.config.json, .gitignore lines
+#   put the export in exports/
+tw-mock scaffold exports/OrderApp.twx       # a test file per service and BPD that runs as written
+tw-mock test --update-snapshots             # records what each case gives: every case passes
+```
+
+From then on `tw-mock test` (in CI `tw-mock test --ci`) fails when a script starts to give something else. `scaffold` writes, for each service flow and each BPD with a server script, a pre/post assignment or a conditional gateway, `tests/<name>.tw.yaml`:
+
+```yaml
+# tw-mock tests for service "Quote Order", scaffolded from OrderApp.twx on 2026-12-22.
+# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+service:
+  name: Quote Order                       # and the id: a rename is found and reported
+  id: 1.00000000-0000-4000-8000-000000000060
+defaults:
+  clock: 2026-01-01T09:00:00.000Z         # the time scripts see (new Date())
+  # uses tw.epv.ShippingRules.ratePerKg — value comes from the export; override here if needed
+  services:
+    Get Customer:                         # a stub per service the scripts call
+      # not in the export; the scripts read result.customer.name
+      returns:
+        customer:
+          name: ""
+  local:
+    amount: 0.0  # input (Decimal)
+    customerId: ""  # input (String)
+cases:
+  - name: Validate                        # one case per script: recorded as a snapshot
+    # reads: tw.local.amount
+    script: Validate
+  # Suggestion: Validate can throw INVALID_AMOUNT (tw.system.throwError). Scaffold found inputs that throw it (checked); uncomment to keep the case.
+  # - name: Validate throws INVALID_AMOUNT
+  #   local:
+  #     amount: -1
+  #   script: Validate
+  #   expect:
+  #     throws: { code: INVALID_AMOUNT }
+  - name: Large? → Review                 # one case per flow of each gateway, with the scripts on the way
+    # condition (flow "large"): tw.local.total > 1000
+    # scaffold chose these values so that the condition holds (checked); replace them with values of your own
+    local:
+      amount: 1000
+    steps:
+      - script: Validate
+      - script: Look Up Customer
+      - script: Compute Quote
+      - gateway: Large?
+    expect:
+      path: Review                        # the one expectation scaffold can know
+```
+
+Every case is run once while scaffolding, so the file runs as it is written: a gateway case gets inputs that make its flow's condition hold (solved from the condition or found by trying a few values); a gateway flow no inputs were found for is written commented out, with the condition to make hold; a script that fails on every input tried (it uses something tw-mock does not mock, or calls a helper the export does not hold) is written with `skip:` and the reason (`uses tw.system.user, not mocked in v1`, or `fails with every value scaffold tried: <error>; fill in local`), so the file runs, says what to look at, and never counts that case as passed. EPV and environment variable **values are never copied** into the files (they can hold server names and URLs; the test reads them from the export).
+
+### Then make the tests yours
+
+The scaffolded values are placeholders (`""`, `0`, `false`, the clock): the snapshots they give prove that nothing changed, not that the result is right. Improve a file by hand, case by case:
+
+1. Give the inputs values that mean something (`local`), above all the ones marked **needs a value** (a script reads them before anything sets them).
+2. Write what you expect (`expect: { local: { total: 1200 } }`) where you know it; keep the snapshot where you do not.
+3. Uncomment the `throws` suggestions you want, and the gateway cases scaffold could not reach once their condition holds.
+4. For a skipped case, fill in `local` (or the stubs) so that its script runs and remove `skip`; when the error is what you mean to test, replace `skip` with the `expect: { error: … }` line its comment gives.
+5. Run `tw-mock test --update-snapshots` again and review the snapshot changes like code.
+
+`scaffold` never changes a file that exists (it lists it as kept): run it again after a new export to get files for new services; `--force` writes them all again.
+
 ## Status
 
-**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command runs YAML test files (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine), extracts them to files and prepares a project. The library runs one script, one list of assignments or one gateway decision at a time, and runs scenarios from TypeScript tests. Not yet: an HTML report, scaffolding test files from an export, nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine), extracts them to files and prepares a project. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests and analyses scripts (`analyzeScript`). Not yet: an HTML report, nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
 
 ## Installation
 
@@ -18,12 +88,9 @@ node packages/tw-mock/dist/tw-mock.cjs --help
 
 The examples below write `tw-mock` for `node <path>/dist/tw-mock.cjs`.
 
-## Export → init → test
+## The project
 
-1. Export the process app from Process Designer (a `.twx` file).
-2. `tw-mock init` in a new folder: `exports/`, `tests/`, `tw-mock.config.json` and `.gitignore` lines (exports are ignored: they can hold business data).
-3. Put the export in `exports/`, write `tests/<something>.tw.yaml` (below).
-4. `tw-mock test`.
+`tw-mock init` in a new folder makes `exports/`, `tests/`, `tw-mock.config.json` and `.gitignore` lines (exports are ignored: they can hold business data). Put the export in `exports/`; `tw-mock scaffold` writes the test files (or write `tests/<something>.tw.yaml` yourself, below); `tw-mock test` runs them.
 
 ```text
 my-tests/
@@ -73,6 +140,10 @@ cases:
     each: { amount: [1, 10, 1000] }      # one case per value: "each amount (amount: 10)"
     script: Compute Total
     expect: { local: { total: { $gt: 0 } } }
+
+  - name: needs the current user
+    skip: "uses tw.system.user, not mocked in v1"   # not run; shown and counted as skipped
+    script: Assign Owner
 ```
 
 | Key | What |
@@ -89,6 +160,7 @@ cases:
 | `steps` | Several steps in order: `- script: …`, `- gateway: …`. The case stops at the first error. |
 | `each` | `{ <local name>: [values] }`: one case per value; several keys give every combination. |
 | `expect` | What the case expects (below). Without it, the case is compared with its snapshot. |
+| `skip` | The reason the case does not run (text). It is shown as `○ <name> — skipped: <reason>`, counted apart (`Cases: 28 passed, 2 skipped, 30 total`), and changes no exit code, also with `--ci`. JUnit: `<skipped message="…"/>`; results file: status `skipped`. |
 
 YAML is read with the 1.2 core schema: no custom tags, no merge keys (`<<`), each key once; anchors and aliases (`&walk`, `*walk`) work. `2026-01-15` stays text, `"100"` is text, `100` a number. A mistake is reported with its line and column, and an unknown key with the closest one:
 
@@ -178,12 +250,15 @@ tests/price-order.tw.yaml (service "Price Order")
   ✗ zero amount is unpriced
     Has Total? went to "Priced", expected "Unpriced".
       tested: tw.local.total > 0 → true
+      "Unpriced" is the default flow: adjust local so that no condition holds
   ✗ normal order gets surcharge
     tw.local.total is 120, expected 125.
 
 Cases: 2 failed, 0 passed, 2 total
 Time: 0.02 s
 ```
+
+When a gateway goes elsewhere than the case expects, the last line says what to change: `to go to "Review", adjust local so that this holds: tw.local.total > 1000` (or, for the default flow, that no condition may hold).
 
 Exit code: **0** every case passed, **1** a case failed, **2** a test file, `tw-mock.config.json` or an export could not be used (or a node it names does not exist).
 
@@ -211,6 +286,11 @@ The export must be available to the job; it is ignored by git by default because
 ## Other commands
 
 ```sh
+# A test file per service and BPD (default: the tests folder of tw-mock.config.json).
+tw-mock scaffold exports/App.twx
+tw-mock scaffold exports/App.twx --service "Price Order" --process "Order BPD" --dry-run
+tw-mock scaffold exports/App.twx --out tests/toolkits-too --include-toolkits --force
+
 # Every server script, pre/post script, BPD assignment, condition, loop setting,
 # message event script and default value, against strict ES5.
 tw-mock check exports/App.twx --es5
@@ -222,6 +302,17 @@ tw-mock extract exports/App.twx --out scripts
 # A project for tw-mock tests: .gitignore lines, exports/, tests/, tw-mock.config.json.
 tw-mock init
 ```
+
+| `scaffold` option | What |
+| --- | --- |
+| `--out <dir>` | Where the files go (default: the `tests` folder of `tw-mock.config.json`, else `tests`). Files of a packed toolkit go to `toolkits/<acronym>/`. |
+| `--service <name>`, `--process <name>` | Only these services or BPDs (a name or an id; each repeatable). An unknown name is an error with the closest names. |
+| `--include-toolkits` | Also the services and BPDs of the packed toolkits (`tw-mock test` finds a toolkit's object when the export has none of that name or id). |
+| `--force` | Overwrite the files that exist (without it they are kept and listed). |
+| `--dry-run` | Write nothing; list what would be written. |
+| `--no-header-date` | No date in the first line of each file (the output is then the same for the same export). |
+
+When the export is not the one `.twx` in the `exports` folder, each file names it with `twx:` (relative to the file). Client-side human services and services or BPDs with nothing to run are skipped and counted; an object for which no case runs as written (a gateway whose conditions do not compile, say) gets no file, and the summary says why.
 
 `check` prints the problems by object, script and line, with the line quoted (on the terminal only; `--json` holds no script text), and a summary such as `4 problems in 2 scripts of 48 checked`. Exit code: 0 clean, 1 problems found, 2 usage or read error. `extract` refuses a folder that is not empty unless `--force` is given. `init` changes no existing file except by appending missing lines to `.gitignore`; with `--track-exports` it does not ignore `*.twx` (exports can contain business data: only in a private repository, if CI needs them).
 
@@ -310,6 +401,9 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 | `TwMockError`, `TwMockNotMockedError`, `TwMockLookupError`, `TwMockScriptError` | What it throws when something cannot run. A script error names the object, the node, the kind and the line (and the text of a flow condition). |
 | `TwMockBpmError` | What `tw.system.throwError(code, message?)` throws (`code`, `errorMessage`): a result to test for, not a failure of tw-mock. |
 | `app.check({ es5: true, includeClientSide?, includeToolkits? })`, `checkEs5(text, { kind })` | The strict ES5 check over the export, or over one text. |
+| `analyzeScript(text, kind?)` | What a script reads and writes (by its first use), the types it builds, the services it calls and the BPM error codes it throws (literal ones), the `tw.system` paths it reads and what it uses that tw-mock does not mock. |
+| `summarizeObject(model, registry?)` | The same for a whole service or BPD: inputs, paths that need a value, outputs written, EPVs and environment variables used, services, error codes, gateways and their conditions. |
+| `planScaffold(app, options)`, `writeScaffold(plan, dir, { force, dryRun })` | What `tw-mock scaffold` writes, and the writing. |
 | `app.scripts()`, `extractScripts(app, dir)`, `initProject(dir)`, `runCli(argv, io)` | What the other commands use. |
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.

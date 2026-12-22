@@ -1,0 +1,61 @@
+# tw-mock tests for process "Dispatch Order", scaffolded from OrderApp.twx.
+# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
+process:
+  name: Dispatch Order
+  id: 25.00000000-0000-4000-8000-000000000044
+defaults:
+  clock: 2026-01-01T09:00:00.000Z  # the time scripts see (new Date())
+  local:
+    orderId: ""  # input (String)
+    lines: []  # needs a value: read by "Any Lines? condition" before anything sets it (a private variable without a default)
+cases:
+  - name: "Pack: pre-assignments"
+    # writes: tw.local.status, tw.local.count
+    preAssignment: Pack
+  - name: Pack
+    # reads: tw.local.count
+    # writes: tw.local.count
+    script: Pack
+  - name: "Pack: post-assignments"
+    # reads: tw.local.count
+    # writes: tw.local.status, tw.local.count
+    postAssignment: Pack
+  - name: Which Carrier? → Big Truck
+    # condition (flow "big"): tw.local.count > 10
+    # reads: tw.local.count
+    # steps: the scripts on the shortest way from the start to the gateway
+    steps:
+      - preAssignment: Pack
+      - script: Pack
+      - postAssignment: Pack
+      - gateway: Which Carrier?
+    expect:
+      path: Big Truck
+  - name: Which Carrier? → Small Van
+    # condition (flow "small"): tw.local.count < 100
+    # reads: tw.local.count
+    # with the scripts before it ("Pack"), no input scaffold tried reaches "Small Van": this case decides the gateway alone
+    gateway: Which Carrier?
+    expect:
+      path: Small Van
+  # Scaffold found no inputs that reach "Manual" (with the values it tried, Which Carrier? goes to "Big Truck").
+  # Adjust local so that no condition holds, then uncomment this case.
+  # - name: Which Carrier? → Manual
+  #   # default flow: taken when no condition holds (tw.local.count > 10; tw.local.count < 100)
+  #   # reads: tw.local.count
+  #   # steps: the scripts on the shortest way from the start to the gateway
+  #   local: {}
+  #   steps:
+  #     - preAssignment: Pack
+  #     - script: Pack
+  #     - postAssignment: Pack
+  #     - gateway: Which Carrier?
+  #   expect:
+  #     path: Manual
+  - name: Any Lines? → Small Van
+    # condition: tw.local.lines != null
+    # reads: tw.local.lines
+    gateway: Any Lines?
+    expect:
+      path: Small Van
