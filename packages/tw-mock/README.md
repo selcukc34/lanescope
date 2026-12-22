@@ -74,7 +74,7 @@ The scaffolded values are placeholders (`""`, `0`, `false`, the clock): the snap
 
 ## Status
 
-**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine), extracts them to files and prepares a project. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests and analyses scripts (`analyzeScript`). Not yet: an HTML report, nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). Not yet: nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
 
 ## Installation
 
@@ -231,6 +231,7 @@ tw-mock test tests/price-order.tw.yaml other/  # files or folders
 tw-mock test --filter surcharge                # cases whose name contains the text
 tw-mock test --update-snapshots                # record the cases without expect
 tw-mock test --ci --junit reports/junit.xml    # in CI
+tw-mock test --report reports/tw-mock.html     # an HTML report with coverage
 ```
 
 | Option | What |
@@ -242,6 +243,9 @@ tw-mock test --ci --junit reports/junit.xml    # in CI
 | `--update-snapshots` | Write the snapshots (not with `--ci`). |
 | `--ci` | A case with neither `expect` nor a snapshot fails. |
 | `--verbose` | The logs and warnings of every case. |
+| `--report <file.html>` | Also an HTML report (see below). |
+| `--report-include-code` | Quote script lines and conditions in the report, as the terminal does (with `--report`). |
+| `--coverage-all` | Coverage also lists the services and BPDs of the export that no test file names, at 0 %. |
 
 Each export is opened once, however many files use it. Each case runs on a `tw` of its own: one that fails does not stop the others. A failure is explained in sentences, without a stack trace; for a script that failed, the line is quoted (on the terminal only: `--json`, `--junit` and the results file hold no script text):
 
@@ -255,12 +259,27 @@ tests/price-order.tw.yaml (service "Price Order")
     tw.local.total is 120, expected 125.
 
 Cases: 2 failed, 0 passed, 2 total
+Coverage: 1/1 scripts, 1/2 gateway flows (run with --report for details)
 Time: 0.02 s
 ```
 
 When a gateway goes elsewhere than the case expects, the last line says what to change: `to go to "Review", adjust local so that this holds: tw.local.total > 1000` (or, for the default flow, that no condition may hold).
 
 Exit code: **0** every case passed, **1** a case failed, **2** a test file, `tw-mock.config.json` or an export could not be used (or a node it names does not exist).
+
+### Report and coverage
+
+`tw-mock test --report reports/tw-mock.html` writes one HTML file to show to someone who does not run tw-mock, or to keep as a CI artifact:
+
+- the export (app, acronym, snapshot), the date of the run and tw-mock's version;
+- cards: passed, failed, errors, skipped, and the share of scripts and gateway flows covered;
+- each test file with its cases: status, time, and why a case failed, in the sentences the terminal prints;
+- coverage per service and BPD: a bar, the counts, the scripts that never ran and the gateway flows never taken;
+- the skip reasons (with the cases) and the warnings.
+
+The file is self-contained and makes **no network request**: no font, CDN or analytics, no script at all, and a Content Security Policy that allows only its own inline styles. It follows the system's light or dark theme and prints on white. It holds **no script code** by default: the line of a script that failed and the conditions a gateway tested stay on the terminal, because a report is shared and code can hold business logic; `--report-include-code` adds them. Values of `tw.local` appear only where a failure sentence names them (expected and got), never as a dump.
+
+**Coverage** counts, for each service and BPD a test file names, the server scripts, the pre/post assignments (a service's pre/post script, a BPD activity's assignment list) and the flows of exclusive gateways with a condition that a decision can take (the default flow counts; a flow without a condition that is not the default does not, as BAW throws when a gateway reaches it). A script counts when at least one case ran it, also when it failed; a flow when a decision took it; a skipped case runs nothing. The summary line adds scripts and pre/post assignments together: `Coverage: 14/20 scripts, 9/15 gateway flows`. `--coverage-all` also lists every other service and BPD of the export that has something to count (client-side human services and external services left out), at 0 %. The coverage is also in the results file.
 
 ## CI
 
@@ -273,7 +292,7 @@ The export must be available to the job; it is ignored by git by default because
   with: { node-version: 20 }
 - run: npm ci && npm run build -w tw-mock
   working-directory: lanescope
-- run: node lanescope/packages/tw-mock/dist/tw-mock.cjs test --ci --junit reports/junit.xml
+- run: node lanescope/packages/tw-mock/dist/tw-mock.cjs test --ci --junit reports/junit.xml --report reports/tw-mock.html
 - uses: actions/upload-artifact@v4
   if: always()
   with:
@@ -392,6 +411,8 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 | `runScenario(app, scenario, { filter?, snapshots?, updateSnapshots?, ci? })` | Runs test cases (the YAML format as an object): a `ScenarioResult` with each case's status, failures (sentences), the steps that ran, the service calls and its snapshot data. |
 | `match(actual, expected, path?)`, `matches`, `checkExpectation` | The matchers: every difference as a sentence; whether a value passes; the problems of an expectation. |
 | `parseScenarioYaml(text, file)`, `runTests(options, io)` | What `tw-mock test` uses: a test file read and checked (problems with line and column), and the command itself. |
+| `renderReport(results, { includeCode? })` | The HTML report as text, from the results document (`TestResults`, schema `tw-mock-results/2`: the results file or `--json`). Runs without Node. |
+| `coverageOf(model, ranSteps)`, `totalCoverage(objects)`, `coverageLine(coverage)` | What the steps that ran covered of a service or BPD; the totals; the summary line. |
 | `app.service(ref)`, `app.process(ref)` | A service or a BPD (`TwMockService`, `TwMockProcess`), by name, id or `{ name, id }`. |
 | `.createTw({ local, epv, env, system, environment, clock, timeout })` | A `tw` with the object's inputs, outputs and private variables and their defaults, every EPV and environment variable of the export. |
 | `.script(node)`, `.preAssignment(node)`, `.postAssignment(node)` | A server script (`run(tw)`, `compile()`); BPD pre- and post-assignments run as `target = value` lists. |

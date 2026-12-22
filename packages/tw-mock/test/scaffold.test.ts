@@ -3,7 +3,7 @@
 // command line (existing files, --force, --dry-run, filters, the twx: line,
 // toolkits, names from the export kept inside the folder, symbolic links)
 // and the launch flow end to end in a temporary folder:
-// init → scaffold → test --update-snapshots → test.
+// init → scaffold → test --update-snapshots → test, and test --report.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -258,6 +258,29 @@ describe('export → init → scaffold → test --update-snapshots → test', ()
     expect(test.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 matched\n');
     const results = JSON.parse(readFileSync(path.join(dir, '.tw-mock', 'tw-mock-results.json'), 'utf8'));
     expect(results.summary).toMatchObject({ files: 5, fileErrors: 0, cases: 30, passed: 29, failed: 0, errors: 0, skipped: 1 });
+  });
+
+  it('then test --report writes the HTML report and the coverage line: exit 0 each time', async () => {
+    await project();
+    expect((await run('scaffold', 'exports/OrderApp.twx')).code).toBe(0);
+    expect((await run('test', '--update-snapshots')).code).toBe(0);
+    const report = await run('test', '--report', 'reports/out.html');
+    expect(report.err).toBe('');
+    expect(report.code).toBe(0);
+    const line = /^Coverage: (\d+)\/(\d+) scripts, (\d+)\/(\d+) gateway flows \(details in reports\/out\.html\)$/m.exec(report.out);
+    expect(line).not.toBeNull();
+    const html = readFileSync(path.join(dir, 'reports', 'out.html'), 'utf8');
+    expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; `);
+    expect(html).not.toMatch(/https?:\/\//);
+    expect(html).toMatch(/<div class="value">29<\/div><div class="label">passed<\/div>/);
+    expect(html).toMatch(/<div class="value">1<\/div><div class="label">skipped<\/div>/);
+    expect(html).toContain('fails with every value scaffold tried: missingHelper is not defined; fill in local');
+    // The results file counts the same coverage as the line.
+    const results = JSON.parse(readFileSync(path.join(dir, '.tw-mock', 'tw-mock-results.json'), 'utf8'));
+    const c = results.coverage;
+    expect([c.scripts.covered + c.assignments.covered, c.scripts.total + c.assignments.total, c.flows.covered, c.flows.total]).toEqual(line!.slice(1).map(Number));
+    // reports/ is in the .gitignore init writes.
+    expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('reports/');
   });
 
   it('a gateway case whose inputs no longer reach its flow says which condition to make hold', async () => {

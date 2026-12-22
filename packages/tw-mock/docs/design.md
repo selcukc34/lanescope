@@ -2,7 +2,7 @@
 
 tw-mock runs the server-side JavaScript of a BAW `.twx` export in Node with a mock `tw`. It reads the export with twx-kit (its raw model, see [twx-kit's design](../../twx-kit/docs/design.md): "Added for tw-mock", "Addressing scripts", "Spike: a runner on the raw model" and the run-time facts in "Next steps"). Where a behaviour was observed on a BAW server, tw-mock follows it; everything else is an assumption, listed under **Open run-time questions** at the end. That list is the input of the golden tests against a server.
 
-The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. Scenarios run a list of such steps per test case, from YAML files with `tw-mock test` or from a TypeScript test with `runScenario` (see "Scenarios"). The command line also checks scripts against strict ES5, extracts them, prepares a project and scaffolds test files from an export (see "Strict ES5", "Command line" and "Scaffolding"). An HTML report, nested calls and running a whole flow come later.
+The runtime core runs one thing at a time: a script task, the pre- or post-assignments of one node, or one gateway decision. Scenarios run a list of such steps per test case, from YAML files with `tw-mock test` or from a TypeScript test with `runScenario` (see "Scenarios"). The command line also checks scripts against strict ES5, extracts them, prepares a project and scaffolds test files from an export (see "Strict ES5", "Command line" and "Scaffolding"), and `tw-mock test --report` writes an HTML report with coverage (see "Coverage" and "The HTML report"). Nested calls and running a whole flow come later.
 
 ## API
 
@@ -44,6 +44,9 @@ runTests(options, io): Promise<number>            // tw-mock test
 analyzeScript(text, kind?): ScriptAnalysis          // see "Scaffolding"
 summarizeObject(model, registry?): ObjectSummary
 planScaffold(app, options): ScaffoldPlan            writeScaffold(plan, dir, { force?, dryRun? })
+coverageOf(model, ran: RanStep[]): { scripts, assignments, flows, notRun, notTaken }   // see "Coverage"
+totalCoverage(objects, all?): Coverage              coverageLine(coverage): string
+renderReport(results: TestResults, { includeCode?, title? }): string                  // Node-free; see "The HTML report"
 ```
 
 Deviations from the first proposal of the API, and why:
@@ -233,27 +236,42 @@ Cases are in the order of the test file, the keys of each case in the order abov
 
 ### `tw-mock test`
 
-`tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose]`
+`tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose] [--report <file.html> [--report-include-code]] [--coverage-all]`
 
 - Files: the paths given (files, or folders searched for `*.tw.yaml` / `*.tw.yml`, skipping `node_modules`, `__snapshots__`, `.git`, `.tw-mock`), else the `tests` folder of `tw-mock.config.json` in the current folder (default `tests`).
 - Export: `twx:` relative to the test file; else the one `.twx` in the `exports` folder of `tw-mock.config.json` (default `exports`); none or several is an error of that file. Each export is opened once per run (by its full path).
 - Text output: per file, `✓` / `✗` per case (`○ <name> — skipped: <reason>` for a skipped one) and each failure as a sentence; details (the conditions a gateway tested, the line of a script that failed) indented below, on the terminal only. `--verbose` adds the logs and warnings of every case. No stack traces.
 - Exit code: 0 every case passed, 1 a case failed, 2 a test file, the configuration or an export could not be used, or a case cannot run as written. A file that cannot be used does not stop the others.
+- Summary: `Cases: …`, `Snapshots: …`, the coverage line `Coverage: 14/20 scripts, 9/15 gateway flows (run with --report for details)` (scripts: server scripts and pre/post assignments together; `(details in <file>)` with `--report`), `Time: …`.
+- `--report <file.html>`: the HTML report (see "The HTML report"); `--report-include-code` without `--report` is a usage error. `--coverage-all`: see "Coverage".
 - `--junit`: one `testsuite` per file (`name` the file), one `testcase` per case (`classname` the file without `.tw.yaml`, `/` as `.`), `failure` for a failed case, `error` for one that cannot run (message: the first sentence; text: all) and `<skipped message="<reason>"/>` for a skipped one (with `skipped` counts on `testsuite` and `testsuites`), a `testcase` named `(test file)` with an `error` for a file that cannot be used. Characters XML 1.0 does not allow are dropped.
 
 ### The results file
 
-Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; `--no-results`: none); `--json` prints the same document on stdout. It is what a later Lanescope "Run with mock" overlay and the HTML report read: which object, node and flow ran in which case, and how it ended. It holds no script text and no condition text (failure sentences hold the values of the test).
+Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; `--no-results`: none); `--json` prints the same document on stdout. It is what a later Lanescope "Run with mock" overlay and the HTML report (`renderReport`) read: which object, node and flow ran in which case, and how it ended. It holds no script text and no condition text (failure sentences hold the values of the test).
 
 ```jsonc
 {
-  "schema": "tw-mock-results/1",
+  "schema": "tw-mock-results/2",
   "version": "0.0.0",                        // tw-mock
   "startedAt": "2026-12-21T19:28:28.985Z",
   "durationMs": 33,
   "summary": {
     "files": 2, "fileErrors": 0, "cases": 10, "passed": 7, "failed": 3, "errors": 0, "skipped": 0, "filteredOut": 0,
     "snapshots": { "written": 0, "updated": 0, "matched": 1, "changed": 0, "missing": 0 }
+  },
+  "exports": [                               // new in 2: each export the run opened (package.xml)
+    { "file": "exports/OrderApp.twx", "name": "Order App", "acronym": "ORD", "snapshot": "1.0", "branch": "Main" }
+  ],
+  "coverage": {                              // new in 2: see "Coverage"
+    "all": false,                            // --coverage-all
+    "scripts": { "covered": 3, "total": 4 }, "assignments": { "covered": 0, "total": 0 }, "flows": { "covered": 1, "total": 2 },
+    "objects": [{
+      "twx": "exports/OrderApp.twx", "kind": "service", "name": "Quote Order", "id": "1.…", "tested": true,   // "toolkit": "<acronym>" for a toolkit's
+      "scripts": { "covered": 3, "total": 4 }, "assignments": { "covered": 0, "total": 0 }, "flows": { "covered": 1, "total": 2 },
+      "notRun": [{ "kind": "script", "node": { "name": "Archive", "id": "quote:archive" } }],
+      "notTaken": [{ "gateway": { "name": "Large?", "id": "quote:large" }, "flow": { "name": "small", "id": "quote:flow:small", "targetName": "Auto Approve", "targetId": "quote:auto", "isDefault": true } }]
+    }]
   },
   "files": [{
     "file": "tests/quote.tw.yaml",           // relative to the current folder, "/" separators
@@ -266,6 +284,7 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
       "skipReason": null,                    // the reason of a skipped case
       "durationMs": 1.5,
       "failures": [],                        // sentences
+      "details": [],                         // new in 2: the details below the failures that quote no code
       "warnings": [],
       "snapshot": null,                      // matched | changed | missing | written | updated | unchanged | null (has expect)
       "ran": [                               // each step that ran, in order
@@ -281,7 +300,33 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
 }
 ```
 
-A new field may be added within `tw-mock-results/1`; a field removed or changed in meaning gives `tw-mock-results/2`.
+A new field may be added within a version; a field removed or changed in meaning gives the next one. **Version 2** adds `exports`, `coverage` and each case's `details`; nothing of version 1 was removed or changed, but a reader can now count on the three. The TypeScript types are `TestResults` and the types around it (`src/results.ts`, Node-free).
+
+## Coverage
+
+For each object a test file names (several files on one object add up), what the steps of its cases ran (`ran` in the results), counted in three parts:
+
+| Part | Counts | Covered when |
+| --- | --- | --- |
+| scripts | server script tasks that are not empty | a case ran it, whatever its outcome (a script that failed ran) |
+| assignments | a service's pre/post script, a BPD activity's pre/post assignment list (one per node and side) | as for scripts |
+| flows | the flows of each exclusive gateway with at least one condition that a decision can take: a flow with a condition, and the default flow; not a non-default flow without a condition (an empty one counts as none: BAW throws when a gateway reaches it), nor then the default flow (the decision never gets to it) | a gateway decision took it |
+
+A skipped case runs nothing; a case that cannot run (a name not found) has no steps. Each object lists what was not covered: `notRun` (kind and node) and `notTaken` (gateway and flow with its target). The summary line adds scripts and assignments together (`Coverage: 14/20 scripts, 9/15 gateway flows`); the report shows the three apart. Percentages round down, so that 99.6 % is never shown as 100 %.
+
+`--coverage-all` also lists every other service and BPD of the exports the run opened (their own, not their toolkits'), at 0 %: those with something to count, client-side human services and external services left out (as scaffold). Inclusive gateways, nested calls and whole flows are not counted (v1 does not run them).
+
+## The HTML report
+
+`renderReport(results, options)` returns the page as text from the results document; it runs without Node (`scripts/check-browser-safe.mjs` bundles `src/report.ts` for the browser), so a GitHub Action or the browser extension can render it from a results file. `tw-mock test --report <file>` writes it after the run.
+
+**One file, nothing loaded.** The page has no script: the policy is `default-src 'none'; script-src 'none'; style-src 'sha256-…'` with images and fonts only as `data:` (there are none), `connect-src`, `object-src`, `frame-src`, `worker-src`, `base-uri`, `form-action` all `'none'`, and `<meta name="referrer" content="no-referrer">`. Its one `<style>` is allowed by its hash (as twx-diff-report's page; the hash is computed in the package, no `node:crypto`). It links to no site and holds no `http(s)://` URL. The bars are width classes (`.w0` to `.w100`), as the policy allows no `style` attribute. This is stricter than twx-diff-report, which needs a script for its diagrams; a static page needs none, so the report is plain HTML: it works with scripts off and in a mail client's preview. Light and dark follow `prefers-color-scheme`; `@media print` prints on white, rows and cards kept whole. Every text from an export or a test file is escaped; none becomes markup or an attribute.
+
+**Contents.** A header (the exports with app, acronym and snapshot or branch, the run's date in UTC and its duration, tw-mock's version, whether code is quoted); summary cards (passed, failed, errors: cases that cannot run and test files that could not be used, skipped, scripts covered, gateway flows covered); each test file with its problems and a table of its cases (status as a mark and a word, the case, its time, the failure sentences and the details); coverage per object (a bar, the counts, what never ran and the flows never taken); the skip reasons with their cases; the warnings with their cases; a footer that says what a passing case means (what these scripts do with the test's inputs, not what a BAW server does).
+
+**No code by default.** A report is made to be shared, and script code can hold the customer's business logic. So the line of a script that failed (`2 | missingHelper(weight);`) and the conditions a gateway tested (`tested: tw.local.total > 0 → true`, `adjust local so that this holds: <condition>`) are left out; the details that quote no code stay (`"Unpriced" is the default flow: adjust local so that no condition holds`). `--report-include-code` adds them, and the footer then says the report quotes code. This is twx-diff's rule for its markdown (`includeCode`, default off). The results file and `--json` never hold code, with or without the option: the code details reach `renderReport` only in memory (`detailsWithCode`), and `renderReport` shows them only with `includeCode`.
+
+**No dump of `tw.local`.** A failure sentence holds the values it compares (`tw.local.total is 120, expected 125.`): those are the test's own values. The report shows nothing else of `tw.local` (no snapshot data, no logs).
 
 ## Strict ES5
 
@@ -308,7 +353,7 @@ Flow, activity, loop and completion conditions, the loop maximum and instance co
 | `tw-mock check <twx...> --es5 [--include-client-side] [--include-toolkits] [--json]` | The strict ES5 check. Text: object > script (holder and kind) > `line:column`, message, feature, the line quoted; a summary per export ("4 problems in 2 scripts of 48 checked") and a total for several. `--json`: `{ version, checked, withProblems, problems, files: [{ file, checked, withProblems, problems: [...] }] }` on stdout, no script text. `--es5` is required (the only check so far). |
 | `tw-mock extract <twx> [--out <dir>] [--force]` | Every script (client-side ones too, their kind in the name) to `<dir>/<service\|bpd>/<object>/<holder>.<kind>.js`, an assignment list as `target = value;` lines; `index.json` with each file's object, holder, ids, kind, language and client-side flag. Default `<dir>`: `.tw-mock/extract/<app>/` in the current folder. A folder that is not empty needs `--force` (files of the same name are overwritten, others stay). |
 | `tw-mock init [dir] [--track-exports]` | `.gitignore`: created, or the missing lines appended (`local/`, `.tw-mock/`, `reports/`, `tw-mock-results*.json`, and `*.twx` under the comment "Exports can contain business data. Remove this line only in a private repository if CI needs the exports."); `--track-exports` leaves `*.twx` out and prints the same warning. `exports/` and `tests/` with a `.gitkeep` when missing or empty, `tw-mock.config.json` (`{ "exports": "exports", "tests": "tests" }`) when missing. Nothing else that exists is changed; each step is one line of output. |
-| `tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> \| --no-results] [--update-snapshots] [--ci] [--verbose]` | Runs the YAML test files (see "Scenarios" and "The results file"). |
+| `tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> \| --no-results] [--update-snapshots] [--ci] [--verbose] [--report <file.html> [--report-include-code]] [--coverage-all]` | Runs the YAML test files (see "Scenarios", "The results file", "Coverage" and "The HTML report"). |
 | `tw-mock scaffold <twx> [--out <dir>] [--service <name>...] [--process <name>...] [--include-toolkits] [--force] [--dry-run] [--no-header-date]` | A YAML test file per service and BPD that runs as written (see "Scaffolding"). Default `<dir>`: the `tests` folder of `tw-mock.config.json`. A file that exists is kept and listed; `--force` overwrites it; `--dry-run` writes nothing. The summary: files, cases, the cases written with `skip` and their reasons (`N cases skipped (reasons above)`), "needs a value" paths, the objects left out and why, then `Next: tw-mock test --update-snapshots`. |
 | `--help`, `--version` | |
 
