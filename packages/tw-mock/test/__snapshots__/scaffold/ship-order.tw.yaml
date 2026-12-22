@@ -1,5 +1,6 @@
 # tw-mock tests for service "Ship Order", scaffolded from OrderApp.twx.
 # Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.
+# Replace placeholder values (0, "") with realistic ones: snapshots only catch changes on the paths these values take.
 # Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
 service:
   name: Ship Order
@@ -124,3 +125,19 @@ cases:
     gateway: Strict?
     expect:
       path: Heavy
+  # chain cases: run several steps together so a change in one step shows up in the steps that read its output
+  - name: "chain: Prepare: pre-assignment → Prepare"
+    # "Prepare: pre-assignment" writes tw.local.count; "Prepare" reads it
+    # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
+    steps:
+      - preAssignment: Prepare
+      - script: Prepare
+  - name: "chain: Prepare: pre-assignment → Prepare: post-assignment"
+    # "Prepare: pre-assignment" writes tw.local.count; "Prepare: post-assignment" reads it
+    # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
+    steps:
+      - preAssignment: Prepare
+      - script: Prepare
+      - postAssignment: Prepare

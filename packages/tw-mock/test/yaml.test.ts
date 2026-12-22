@@ -98,10 +98,10 @@ describe('parseScenarioYaml', () => {
     expect(problems(lines('cases: [{ name: a, script: s }]'))[0].message).toBe('name the service (service: <name>) or the BPD (process: <name>) the cases run.');
     expect(problems(lines('service: S', 'process: P', 'cases: [{ name: a, script: s }]'))[0]).toEqual({ line: 2, column: 1, message: 'give service or process, not both.' });
     expect(problems(lines('service: S', 'cases: []'))[0].message).toBe('cases is a list with at least one case (- name: …).');
-    expect(problems(lines('service: S', 'cases:', '  - name: a'))[0]).toEqual({ line: 3, column: 5, message: 'case "a" runs nothing: give script, preAssignment, postAssignment, gateway or steps.' });
+    expect(problems(lines('service: S', 'cases:', '  - name: a'))[0]).toEqual({ line: 3, column: 5, message: 'case "a" runs nothing: give script, preAssignment, postAssignment, gateway, call or steps.' });
     expect(problems(lines('service: S', 'cases:', '  - name: a', '    script: s', '    steps: [{ script: t }]'))[0].message).toBe('give either steps or script, not both.');
     expect(problems(lines('service: S', 'cases:', '  - name: a', '    steps: [{ script: t, gatway: g }]'))[0].message).toBe('unknown key "gatway" in a step — did you mean "gateway"?');
-    expect(problems(lines('service: S', 'cases:', '  - name: a', '    steps: [{ script: t, gateway: g }]'))[0].message).toBe('a step names exactly one of script, preAssignment, postAssignment, gateway (it names script and gateway).');
+    expect(problems(lines('service: S', 'cases:', '  - name: a', '    steps: [{ script: t, gateway: g }]'))[0].message).toBe('a step names exactly one of script, preAssignment, postAssignment, gateway, call (it names script and gateway).');
     expect(problems(lines('service: S', 'defaults: { services: { A: { returns: 1, calls: [] } } }', 'cases: [{ name: a, script: s }]'))[0].message).toBe('give returns or calls, not both.');
     expect(problems(lines('service: S', 'defaults: { services: { A: {} } }', 'cases: [{ name: a, script: s }]'))[0].message).toBe('the stub of "A" needs returns or calls.');
     expect(problems(lines('service: S', 'cases: [{ name: a, script: s, expect: { throws: { code: X }, error: y } }]'))[0].message).toBe('give throws (a BPM error) or error (a script error), not both.');
@@ -155,7 +155,7 @@ describe('every problem of a file at once', () => {
       '    script: s',
     );
     expect(problems(text)).toEqual([
-      { line: 3, column: 5, message: 'case "a" runs nothing: give script, preAssignment, postAssignment, gateway or steps.' },
+      { line: 3, column: 5, message: 'case "a" runs nothing: give script, preAssignment, postAssignment, gateway, call or steps.' },
       { line: 4, column: 5, message: 'unknown key "scrpt" in a case — did you mean "script"?' },
       { line: 5, column: 33, message: 'unknown matcher "$contain" — did you mean "$contains"? (matchers: $any, $absent, $gt, $gte, $lt, $lte, $approx, $contains, $length)' },
       { line: 8, column: 14, message: 'timeout is a number of milliseconds (more than 0).' },

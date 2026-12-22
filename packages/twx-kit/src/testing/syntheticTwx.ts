@@ -73,6 +73,12 @@
 // empty script task and a script that uses listLength on a JavaScript array
 // (see "Usability objects").
 //
+// With `dataFlow`, the export also holds service flow "Data Flow Order", whose
+// scripts and nested call pass a value on, and its callee "Book Round"
+// (see "Data flow objects"); `dataFlow: 'changed'` is the same export with
+// its first script computing another value, `dataFlow: 'text'` with it
+// writing text instead of a number.
+//
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
 //   BPD "Handle Returns"   Start -> Approve Return -> Second Look -> End;
@@ -845,6 +851,8 @@ export interface SyntheticOptions {
   scenarios?: boolean;
   /** Also a service flow with an empty script and a list method on a JavaScript array (see "Usability objects" below). */
   usability?: boolean;
+  /** Also a service flow whose scripts and nested call pass a value on, and its callee (see "Data flow objects" below); 'changed': its first script computes differently. */
+  dataFlow?: boolean | 'changed' | 'text';
 }
 
 // ---------------------------------------------------------------------------
@@ -1283,6 +1291,139 @@ const DIGEST_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
 </teamworks>`;
 
 // ---------------------------------------------------------------------------
+// Data flow objects (`dataFlow`), for tw-mock's data flow, chain cases and
+// impact warnings: a script writes tw.local.total, two scripts after two
+// gateways read it, and a nested call passes what they wrote on (an
+// expression, a literal and an input with no mapping). With `dataFlow:
+// 'changed'` the first script computes differently (the "next export"); with
+// `dataFlow: 'text'` it writes the same value as text.
+//
+//   service flow "Data Flow Order"   inputs amount (Decimal, default 100),
+//     customerType (String); output finalTotal (Decimal); private total
+//     (Decimal), isMember (Boolean), bookingId (String)
+//     Start -> Compute Total (total = amount * 1.2; changed: * 1.25; text: String(amount * 1.2))
+//     -> Has Total? -> "priced" (tw.local.total > 0) Log Order | default
+//     "unpriced" Unpriced
+//     Log Order (reads customerType) -> Check Customer (isMember) -> Member?
+//     -> "member" (tw.local.isMember) Apply Discount (finalTotal = total * 0.9)
+//     | default "regular" Full Price (finalTotal = total)
+//     -> Book Round: a call of "Book Round" (inputs amount = tw.local.finalTotal,
+//     mode = ""express"" (literal), note: no mapping; output roundId ->
+//     tw.local.bookingId) -> Done
+//   service flow "Book Round"   inputs amount (Decimal), mode, note (String);
+//     output roundId (String); Start -> End (nothing to run)
+
+export const DATA_FLOW_SERVICE_ID = '1.00000000-0000-4000-8000-000000000080';
+export const BOOK_ROUND_SERVICE_ID = '1.00000000-0000-4000-8000-000000000081';
+
+const DATA_FLOW_OBJECTS = `
+    <object id="${DATA_FLOW_SERVICE_ID}" name="Data Flow Order" type="process"/>
+    <object id="${BOOK_ROUND_SERVICE_ID}" name="Book Round" type="process"/>`;
+
+const flowParameter = (prefix: string, name: string, direction: 1 | 2, classId: string, seq: number, def?: string) =>
+  `<processParameter name="${name}"><processParameterId>2055.${prefix}-${name}</processParameterId><parameterType>${direction}</parameterType><classId>${classId}</classId><isArrayOf>false</isArrayOf><seq>${seq}</seq>` +
+  (def === undefined ? '<hasDefault>false</hasDefault>' : `<hasDefault>true</hasDefault><defaultValue>${escapeXml(def)}</defaultValue>`) +
+  '</processParameter>';
+const flowIo = (prefix: string, tag: 'dataInput' | 'dataOutput', name: string, type: string) => `<ns3:${tag} id="2055.${prefix}-${name}" name="${name}" itemSubjectRef="itm.${type}"/>`;
+const flowScript = (id: string, name: string, script: string) =>
+  `<ns3:scriptTask id="${id}" name="${name}" scriptFormat="text/x-javascript"><ns3:script>${escapeXml(script)}</ns3:script></ns3:scriptTask>`;
+const flowLink = (id: string, source: string, target: string, condition?: string, name?: string) =>
+  `<ns3:sequenceFlow id="${id}"${name ? ` name="${name}"` : ''} sourceRef="${source}" targetRef="${target}">${condition === undefined ? '' : `<ns3:conditionExpression>${escapeXml(condition)}</ns3:conditionExpression>`}</ns3:sequenceFlow>`;
+
+const dataFlowService = (variant: 'base' | 'changed' | 'text') => `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${DATA_FLOW_SERVICE_ID}" name="Data Flow Order">
+    <processType>12</processType>
+    ${flowParameter('dfo', 'amount', 1, DECIMAL, 1, '100')}
+    ${flowParameter('dfo', 'customerType', 1, STRING, 2)}
+    ${flowParameter('dfo', 'finalTotal', 2, DECIMAL, 3)}
+    <processVariable><processVariableId>2056.dfo-total</processVariableId><hasDefault>false</hasDefault><isTransient>false</isTransient></processVariable>
+    <processVariable><processVariableId>2056.dfo-member</processVariableId><hasDefault>false</hasDefault><isTransient>false</isTransient></processVariable>
+    <processVariable><processVariableId>2056.dfo-booking</processVariableId><hasDefault>false</hasDefault><isTransient>false</isTransient></processVariable>
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="http://example.com/synthetic/ext">
+        <ns3:process id="dfo">
+          <ns3:ioSpecification>
+            ${flowIo('dfo', 'dataInput', 'amount', DECIMAL)}
+            ${flowIo('dfo', 'dataInput', 'customerType', STRING)}
+            ${flowIo('dfo', 'dataOutput', 'finalTotal', DECIMAL)}
+          </ns3:ioSpecification>
+          <ns3:dataObject id="2056.dfo-total" name="total" itemSubjectRef="itm.${DECIMAL}"/>
+          <ns3:dataObject id="2056.dfo-member" name="isMember" itemSubjectRef="itm.${BOOLEAN}"/>
+          <ns3:dataObject id="2056.dfo-booking" name="bookingId" itemSubjectRef="itm.${STRING}"/>
+          <ns3:startEvent id="dfo:start" name="Start"/>
+          ${flowScript('dfo:compute', 'Compute Total', variant === 'text' ? 'tw.local.total = String(tw.local.amount * 1.2);' : `tw.local.total = tw.local.amount * ${variant === 'changed' ? '1.25' : '1.2'};`)}
+          <ns3:exclusiveGateway id="dfo:has-total" name="Has Total?" default="dfo:flow:unpriced"/>
+          ${flowScript('dfo:log', 'Log Order', 'log.info("order for " + tw.local.customerType);')}
+          ${flowScript('dfo:check', 'Check Customer', 'tw.local.isMember = tw.local.customerType == "member";')}
+          <ns3:exclusiveGateway id="dfo:member" name="Member?" default="dfo:flow:regular"/>
+          ${flowScript('dfo:discount', 'Apply Discount', 'tw.local.finalTotal = tw.local.total * 0.9;')}
+          ${flowScript('dfo:full', 'Full Price', 'tw.local.finalTotal = tw.local.total;')}
+          <ns3:callActivity id="dfo:book" name="Book Round" calledElement="${BOOK_ROUND_SERVICE_ID}">
+            <ns3:extensionElements><ext:activityType>CalledProcess</ext:activityType></ns3:extensionElements>
+            <ns3:dataInputAssociation>
+              <ns3:targetRef>2055.book-amount</ns3:targetRef>
+              <ns3:assignment><ns3:from>tw.local.finalTotal</ns3:from><ns3:to>tw.inputs.amount</ns3:to></ns3:assignment>
+            </ns3:dataInputAssociation>
+            <ns3:dataInputAssociation>
+              <ns3:targetRef>2055.book-mode</ns3:targetRef>
+              <ns3:assignment>
+                <ns3:from>""express""</ns3:from>
+                <ns3:to>tw.inputs.mode</ns3:to>
+                <ns3:extensionElements><ext:mappingMode>literal</ext:mappingMode></ns3:extensionElements>
+              </ns3:assignment>
+            </ns3:dataInputAssociation>
+            <ns3:dataOutputAssociation>
+              <ns3:sourceRef>2055.book-roundId</ns3:sourceRef>
+              <ns3:assignment><ns3:from>tw.outputs.roundId</ns3:from><ns3:to evaluatesToTypeRef="${STRING}">tw.local.bookingId</ns3:to></ns3:assignment>
+            </ns3:dataOutputAssociation>
+          </ns3:callActivity>
+          <ns3:endEvent id="dfo:unpriced" name="Unpriced"/>
+          <ns3:endEvent id="dfo:done" name="Done"/>
+          ${flowLink('dfo:flow:start', 'dfo:start', 'dfo:compute')}
+          ${flowLink('dfo:flow:compute', 'dfo:compute', 'dfo:has-total')}
+          ${flowLink('dfo:flow:priced', 'dfo:has-total', 'dfo:log', 'tw.local.total > 0', 'priced')}
+          ${flowLink('dfo:flow:unpriced', 'dfo:has-total', 'dfo:unpriced', undefined, 'unpriced')}
+          ${flowLink('dfo:flow:log', 'dfo:log', 'dfo:check')}
+          ${flowLink('dfo:flow:check', 'dfo:check', 'dfo:member')}
+          ${flowLink('dfo:flow:member', 'dfo:member', 'dfo:discount', 'tw.local.isMember', 'member')}
+          ${flowLink('dfo:flow:regular', 'dfo:member', 'dfo:full', undefined, 'regular')}
+          ${flowLink('dfo:flow:discount', 'dfo:discount', 'dfo:book')}
+          ${flowLink('dfo:flow:full', 'dfo:full', 'dfo:book')}
+          ${flowLink('dfo:flow:book', 'dfo:book', 'dfo:done')}
+        </ns3:process>
+      </ns3:definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+const BOOK_ROUND_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
+<teamworks>
+  <process id="${BOOK_ROUND_SERVICE_ID}" name="Book Round">
+    <processType>12</processType>
+    ${flowParameter('book', 'amount', 1, DECIMAL, 1)}
+    ${flowParameter('book', 'mode', 1, STRING, 2)}
+    ${flowParameter('book', 'note', 1, STRING, 3)}
+    ${flowParameter('book', 'roundId', 2, STRING, 4)}
+    <bpmn2Model>
+      <ns3:definitions xmlns:ns3="http://www.omg.org/spec/BPMN/20100524/MODEL">
+        <ns3:process id="book">
+          <ns3:ioSpecification>
+            ${flowIo('book', 'dataInput', 'amount', DECIMAL)}
+            ${flowIo('book', 'dataInput', 'mode', STRING)}
+            ${flowIo('book', 'dataInput', 'note', STRING)}
+            ${flowIo('book', 'dataOutput', 'roundId', STRING)}
+          </ns3:ioSpecification>
+          <ns3:startEvent id="book:start" name="Start"/>
+          <ns3:endEvent id="book:end" name="End"/>
+          <ns3:sequenceFlow id="book:flow:start" sourceRef="book:start" targetRef="book:end"/>
+        </ns3:process>
+      </ns3:definitions>
+    </bpmn2Model>
+  </process>
+</teamworks>`;
+
+// ---------------------------------------------------------------------------
 // Generated objects (`generated`)
 
 export const RETURNS_BPD_ID = '25.00000000-0000-4000-8000-000000000030';
@@ -1617,6 +1758,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   if (options.characterReferences) packageXml = packageXml.replace('\n  </objects>', `${CHARACTER_REFERENCE_OBJECTS}\n  </objects>`);
   if (options.scenarios) packageXml = packageXml.replace('\n  </objects>', `${SCENARIO_OBJECTS}\n  </objects>`);
   if (options.usability) packageXml = packageXml.replace('\n  </objects>', `${USABILITY_OBJECTS}\n  </objects>`);
+  if (options.dataFlow) packageXml = packageXml.replace('\n  </objects>', `${DATA_FLOW_OBJECTS}\n  </objects>`);
   zip.file('META-INF/package.xml', options.otherIds ? withOtherIds(packageXml) : packageXml);
   const bpd = options.subProcess ? withSubProcesses(BPD_OBJECT) : BPD_OBJECT;
   zip.file(`objects/${bpdId}.xml`, options.otherIds ? withOtherIds(bpd) : bpd);
@@ -1657,6 +1799,10 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   if (options.characterReferences) zip.file(`objects/${ADDRESS_SERVICE_ID}.xml`, ADDRESS_SERVICE);
   if (options.scenarios) zip.file(`objects/${QUOTE_SERVICE_ID}.xml`, QUOTE_SERVICE);
   if (options.usability) zip.file(`objects/${DIGEST_SERVICE_ID}.xml`, DIGEST_SERVICE);
+  if (options.dataFlow) {
+    zip.file(`objects/${DATA_FLOW_SERVICE_ID}.xml`, dataFlowService(options.dataFlow === true ? 'base' : options.dataFlow));
+    zip.file(`objects/${BOOK_ROUND_SERVICE_ID}.xml`, BOOK_ROUND_SERVICE);
+  }
   if (options.toolkits) {
     zip.file(`objects/${NOTIFY_SERVICE_ID}.xml`, NOTIFY_SERVICE);
     zip.file(KIT_ENTRY, await syntheticKitBytes({ scripting: options.scripting }));

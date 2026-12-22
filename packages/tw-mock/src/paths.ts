@@ -40,12 +40,16 @@ const ASCII_LETTERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * A name as a kebab-case file name (without extension): letters folded to
- * ASCII ("Günlük Özet" → "gunluk-ozet", "İş" → "is"), lowercase, every run of
- * other characters one "-", at most 60 characters; "" when nothing is left.
+ * A name as a kebab-case file name (without extension): words of a camelCase
+ * name apart ("TestServiceFlow" → "test-service-flow", "HTTPClient" →
+ * "http-client"), letters folded to ASCII ("Günlük Özet" → "gunluk-ozet",
+ * "İş" → "is"), lowercase, every run of other characters one "-", at most 60
+ * characters; "" when nothing is left. `camelCase: false` keeps camelCase
+ * words together, as scaffold named files before ("testserviceflow").
  */
-export function kebabName(name: string): string {
-  const folded = name
+export function kebabName(name: string, options: { camelCase?: boolean } = {}): string {
+  const words = options.camelCase === false ? name : name.replace(/([\p{Ll}\p{Nd}])(\p{Lu})/gu, '$1-$2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1-$2');
+  const folded = words
     .toLowerCase()
     .replace(/[ıßæœøđðłþħ]/g, (c) => ASCII_LETTERS[c] ?? c)
     .normalize('NFKD')

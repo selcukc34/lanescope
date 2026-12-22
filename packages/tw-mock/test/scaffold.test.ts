@@ -57,8 +57,8 @@ describe('planScaffold on the synthetic export', () => {
     expect(plan.files.map((f) => [f.file, f.cases, f.commented, f.needsValue, f.skipped, f.unreachedPaths, f.gatewayAlone])).toEqual([
       ['synthetic-order.tw.yaml', 2, 0, 1, 0, 0, 0],
       ['price-order.tw.yaml', 3, 0, 1, 0, 0, 0],
-      ['ship-order.tw.yaml', 14, 3, 1, 1, 1, 0],
-      ['dispatch-order.tw.yaml', 6, 1, 1, 0, 1, 1],
+      ['ship-order.tw.yaml', 16, 3, 1, 1, 1, 0],
+      ['dispatch-order.tw.yaml', 8, 1, 1, 0, 1, 1],
       ['quote-order.tw.yaml', 5, 1, 0, 0, 0, 0],
     ]);
     for (const f of plan.files) {
@@ -130,11 +130,11 @@ describe('tw-mock scaffold', () => {
         'Scaffolding tests from OrderApp.twx into tests/',
         '  wrote tests/synthetic-order.tw.yaml (2 cases, 1 needs a value)',
         '  wrote tests/price-order.tw.yaml (3 cases, 1 needs a value)',
-        '  wrote tests/ship-order.tw.yaml (14 cases, 1 skipped, 3 commented out, 1 needs a value)',
+        '  wrote tests/ship-order.tw.yaml (16 cases, 2 are chains, 1 skipped, 3 commented out, 1 needs a value)',
         '    ○ Fail — skip: fails with every value scaffold tried: missingHelper is not defined; fill in local',
-        '  wrote tests/dispatch-order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
+        '  wrote tests/dispatch-order.tw.yaml (8 cases, 2 are chains, 1 commented out, 1 needs a value)',
         '  wrote tests/quote-order.tw.yaml (5 cases, 1 commented out)',
-        'Wrote 5 test files with 30 cases (and 5 commented out); 4 values marked "needs a value".',
+        'Wrote 5 test files with 34 cases (4 chains) (and 5 commented out); 4 values marked "needs a value".',
         '1 case skipped (reasons above).',
         'Skipped 3 objects: 3 with no server script, assignment or condition.',
         'To look at: 2 gateway cases commented out (no inputs found that reach the flow); 1 gateway case decide the gateway alone (the scripts before it never reach the flow). The comments in the files say what to change.',
@@ -149,8 +149,8 @@ describe('tw-mock scaffold', () => {
     writeFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), '# mine\n');
     const again = await run('scaffold', 'exports/OrderApp.twx');
     expect(again.code).toBe(0);
-    expect(again.out).toContain('  kept tests/quote-order.tw.yaml (exists; --force overwrites it)\n');
-    expect(again.out).toContain('Wrote 0 test files with 0 cases; 0 values marked "needs a value".\nKept 5 files that exist (--force overwrites them).\n');
+    expect(again.out).toContain('  kept tests/quote-order.tw.yaml (exists; --force overwrites it, --add-missing appends what it lacks)\n');
+    expect(again.out).toContain('Wrote 0 test files with 0 cases; 0 values marked "needs a value".\nKept 5 files that exist (--force overwrites them; --add-missing appends what they lack).\n');
     expect(again.out).not.toContain('Next:');
     expect(readFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), 'utf8')).toBe('# mine\n');
 
@@ -168,8 +168,8 @@ describe('tw-mock scaffold', () => {
     expect(out).toBe(
       [
         'Would scaffold tests from OrderApp.twx into tests/',
-        '  would write tests/dispatch-order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
-        'Would write 1 test file with 6 cases (and 1 commented out); 1 value marked "needs a value".',
+        '  would write tests/dispatch-order.tw.yaml (8 cases, 2 are chains, 1 commented out, 1 needs a value)',
+        'Would write 1 test file with 8 cases (2 chains) (and 1 commented out); 1 value marked "needs a value".',
         'To look at: 1 gateway case commented out (no inputs found that reach the flow); 1 gateway case decide the gateway alone (the scripts before it never reach the flow). The comments in the files say what to change.',
         'Dry run: nothing was written.',
         '',
@@ -237,11 +237,12 @@ describe('tw-mock scaffold', () => {
     writeFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), '# mine\n');
     const kept = await run('scaffold', '--service', 'Quote Order');
     expect(kept.code).toBe(0);
-    expect(kept.out).toContain('  kept tests/Quote Order.tw.yaml (exists; --force overwrites it)\n');
+    expect(kept.out).toContain('  kept tests/Quote Order.tw.yaml (exists; --force overwrites it, --add-missing appends what it lacks)\n');
     expect(readdirSync(path.join(dir, 'tests')).sort()).toEqual(['.gitkeep', 'Quote Order.tw.yaml']);
     const forced = await run('scaffold', '--service', 'Quote Order', '--force');
     expect(forced.out).toContain('  overwrote tests/Quote Order.tw.yaml (');
-    expect(readdirSync(path.join(dir, 'tests')).sort()).toEqual(['.gitkeep', 'Quote Order.tw.yaml']);
+    expect(readdirSync(path.join(dir, 'tests')).sort()).toEqual(['.gitkeep', 'Quote Order.tw.yaml', '__snapshots__']);
+    expect(readdirSync(path.join(dir, 'tests', '__snapshots__'))).toEqual(['Quote Order.scaffold.yaml']);
     expect(readFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), 'utf8')).toContain('  name: Quote Order\n');
   });
 
@@ -303,16 +304,26 @@ describe('export → init → scaffold → test → test', () => {
     const first = await run('test');
     expect(first.err).toBe('');
     expect(first.code).toBe(0);
-    expect(first.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 written\n');
+    expect(first.out).toContain('Cases: 33 passed, 1 skipped, 34 total\nSnapshots: 17 written\n');
     expect(first.out).toContain('  ○ Fail — skipped: fails with every value scaffold tried: missingHelper is not defined; fill in local\n');
     expect(first.out).toContain('  ✓ Route? → Heavy\n');
-    expect(filesUnder(path.join(dir, 'tests', '__snapshots__'))).toEqual(['dispatch-order.snap.yaml', 'price-order.snap.yaml', 'quote-order.snap.yaml', 'ship-order.snap.yaml']);
+    expect(filesUnder(path.join(dir, 'tests', '__snapshots__'))).toEqual([
+      'dispatch-order.scaffold.yaml',
+      'dispatch-order.snap.yaml',
+      'price-order.scaffold.yaml',
+      'price-order.snap.yaml',
+      'quote-order.scaffold.yaml',
+      'quote-order.snap.yaml',
+      'ship-order.scaffold.yaml',
+      'ship-order.snap.yaml',
+      'synthetic-order.scaffold.yaml',
+    ]);
 
     const test = await run('test', '--ci');
     expect(test.code).toBe(0);
-    expect(test.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 matched\n');
+    expect(test.out).toContain('Cases: 33 passed, 1 skipped, 34 total\nSnapshots: 17 matched\n');
     const results = JSON.parse(readFileSync(path.join(dir, '.tw-mock', 'tw-mock-results.json'), 'utf8'));
-    expect(results.summary).toMatchObject({ files: 5, fileErrors: 0, cases: 30, passed: 29, failed: 0, errors: 0, skipped: 1 });
+    expect(results.summary).toMatchObject({ files: 5, fileErrors: 0, cases: 34, passed: 33, failed: 0, errors: 0, skipped: 1 });
   });
 
   it('then test --report writes the HTML report and the coverage line: exit 0 each time', async () => {
@@ -327,7 +338,7 @@ describe('export → init → scaffold → test → test', () => {
     const html = readFileSync(path.join(dir, 'reports', 'out.html'), 'utf8');
     expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; `);
     expect(html).not.toMatch(/https?:\/\//);
-    expect(html).toMatch(/<div class="value">29<\/div><div class="label">passed<\/div>/);
+    expect(html).toMatch(/<div class="value">33<\/div><div class="label">passed<\/div>/);
     expect(html).toMatch(/<div class="value">1<\/div><div class="label">skipped<\/div>/);
     expect(html).toContain('fails with every value scaffold tried: missingHelper is not defined; fill in local');
     // The results file counts the same coverage as the line.
@@ -348,7 +359,7 @@ describe('export → init → scaffold → test → test', () => {
     expect(out).toContain(
       [
         '  ✗ Large? → Review',
-        '    Large? went to "Auto Approve", expected "Review". (tests/quote-order.tw.yaml:49:7)',
+        '    Large? went to "Auto Approve", expected "Review". (tests/quote-order.tw.yaml:50:7)',
         '      tested: tw.local.total > 1000 → false',
         '      no condition held: the default flow "small" was taken',
         '      to go to "Review", adjust local so that this holds: tw.local.total > 1000',

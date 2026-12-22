@@ -4,7 +4,8 @@
 //   tw-mock extract [twx] [--out <dir>] [--force]
 //   tw-mock init [dir] [--track-exports]
 //   tw-mock scaffold [twx] [--out <dir>] [--service <name>...] [--process <name>...]
-//                    [--include-toolkits] [--force] [--dry-run] [--no-header-date]
+//                    [--include-toolkits] [--force | --add-missing] [--max-chains <n>]
+//                    [--dry-run] [--no-header-date]
 //   tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>]
 //                [--results <file> | --no-results] [--update-snapshots] [--ci] [--verbose]
 //                [--report <file.html> [--report-include-code]] [--coverage-all]
@@ -27,7 +28,7 @@ import { TwMockError } from './errors';
 import { extractScripts } from './extract';
 import { initProject } from './init';
 import { safeSegment } from './paths';
-import { planScaffold, writeScaffold, type ScaffoldPlan } from './scaffold';
+import { DEFAULT_MAX_CHAINS, existingFileFinder, planScaffold, readExistingTests, writeScaffold, type ScaffoldPlan, type WriteScaffoldResult } from './scaffold';
 import { readConfig, runTests } from './testCommand';
 import { VERSION } from './version';
 
@@ -68,6 +69,9 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
       --process <name>        only this BPD (repeatable; a name or an id)
       --include-toolkits      also the services and BPDs of the packed toolkits
       --force                 overwrite test files that exist (default: keep them)
+      --add-missing           append the cases a test file lacks (new scripts, gateway
+                              flows, chains); its own lines stay as they are
+      --max-chains <n>        chain cases per service or BPD at most (default 20)
       --dry-run               write nothing; list what would be written
       --no-header-date        leave the date out of each file's first line
 `,
@@ -285,9 +289,13 @@ function init(args: readonly string[], io: CliIo, cwd: string): number {
 }
 
 async function scaffold(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
-  const { set, values, lists, positional } = parseArgs('scaffold', args, ['--include-toolkits', '--force', '--dry-run', '--no-header-date'], ['--out', '--service', '--process']);
+  const { set, values, lists, positional } = parseArgs('scaffold', args, ['--include-toolkits', '--force', '--dry-run', '--no-header-date', '--add-missing'], ['--out', '--service', '--process', '--max-chains']);
   if (positional.length > 1) throw new UsageError('give one export (.twx), not several.', 'scaffold');
   if (set.has('--force') && set.has('--dry-run')) throw new UsageError('give --force or --dry-run, not both.', 'scaffold');
+  if (set.has('--force') && set.has('--add-missing')) throw new UsageError('give --force (write every file again) or --add-missing (append what a file lacks), not both.', 'scaffold');
+  const maxText = values.get('--max-chains');
+  const maxChains = maxText === undefined ? DEFAULT_MAX_CHAINS : Number(maxText);
+  if (!Number.isInteger(maxChains) || maxChains < 0) throw new UsageError(`--max-chains takes a whole number (0 or more), not ${JSON.stringify(maxText)}.`, 'scaffold');
   const file = positional[0] ?? defaultExports(cwd, 'scaffold', false)[0];
   const config = readConfig(cwd);
   const twxPath = path.resolve(cwd, file);
@@ -299,7 +307,10 @@ async function scaffold(args: readonly string[], io: CliIo, cwd: string): Promis
   const found = existsSync(exportsDir) && statSync(exportsDir).isDirectory() ? readdirSync(exportsDir).filter((n) => n.toLowerCase().endsWith('.twx')) : [];
   const implicit = found.length === 1 && path.join(exportsDir, found[0]) === twxPath;
   const twxFor = implicit ? undefined : (file: string) => path.relative(path.dirname(path.join(out, file)), twxPath).split(path.sep).join('/');
+  const existing = set.has('--add-missing') ? readExistingTests(out) : undefined;
   const plan = planScaffold(app, {
+    maxChains,
+    ...(existing ? { existing: existingFileFinder(existing.files) } : {}),
     services: lists.get('--service') ?? [],
     processes: lists.get('--process') ?? [],
     includeToolkits: set.has('--include-toolkits'),
@@ -309,7 +320,7 @@ async function scaffold(args: readonly string[], io: CliIo, cwd: string): Promis
   });
   const dryRun = set.has('--dry-run');
   const result = writeScaffold(plan, out, { force: set.has('--force'), dryRun });
-  io.stdout(renderScaffold(plan, result, rel(cwd, out), path.basename(file), dryRun));
+  io.stdout(renderScaffold(plan, result, rel(cwd, out), path.basename(file), dryRun, existing?.unreadable ?? []));
   return 0;
 }
 
@@ -319,26 +330,56 @@ function rel(cwd: string, file: string): string {
 }
 
 /** What scaffold did: each file, the totals, what was skipped and why, and the next command. */
-export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; overwritten: string[]; kept: string[]; legacy?: Record<string, string> }, folder: string, source: string, dryRun = false): string {
+export function renderScaffold(
+  plan: ScaffoldPlan,
+  result: Pick<WriteScaffoldResult, 'written' | 'overwritten' | 'kept'> & Partial<Pick<WriteScaffoldResult, 'legacy' | 'appended'>>,
+  folder: string,
+  source: string,
+  dryRun = false,
+  unreadable: ReadonlyArray<{ file: string; message: string }> = [],
+): string {
   const lines: string[] = [`${dryRun ? 'Would scaffold' : 'Scaffolding'} tests from ${source} into ${folder}/`];
-  const byFile = new Map(plan.files.map((f) => [f.file, f]));
   const describe = (f: (typeof plan.files)[number]) =>
-    [plural(f.cases, 'case'), f.skipped > 0 ? `${f.skipped} skipped` : '', f.commented > 0 ? `${f.commented} commented out` : '', f.needsValue > 0 ? `${f.needsValue} ${f.needsValue === 1 ? 'needs' : 'need'} a value` : ''].filter(Boolean).join(', ');
-  for (const file of plan.files.map((f) => f.file)) {
-    const f = byFile.get(file)!;
-    const where = `${folder}/${result.legacy?.[file] ?? file}`;
-    if (result.kept.includes(file)) lines.push(`  kept ${where} (exists; --force overwrites it)`);
-    else lines.push(`  ${dryRun ? 'would write' : result.overwritten.includes(file) ? 'overwrote' : 'wrote'} ${where} (${describe(f)})`);
-    if (!result.kept.includes(file)) for (const skip of f.skips) lines.push(`    ○ ${skip.name} — skip: ${skip.reason}`);
+    [
+      plural(f.cases, 'case'),
+      f.chains > 0 ? `${f.chains === 1 ? '1 is a chain' : `${f.chains} are chains`}` : '',
+      f.skipped > 0 ? `${f.skipped} skipped` : '',
+      f.commented > 0 ? `${f.commented} commented out` : '',
+      f.needsValue > 0 ? `${f.needsValue} ${f.needsValue === 1 ? 'needs' : 'need'} a value` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+  const added = plan.files.filter((f) => f.mode === 'add');
+  for (const f of plan.files) {
+    const where = `${folder}/${result.legacy?.[f.file] ?? f.file}`;
+    if (f.mode === 'add') {
+      for (const st of f.stale ?? []) lines.push(`  ${where}: ${st}`);
+      if (f.cannotAdd !== undefined) lines.push(`  cannot add to ${where}: ${f.cannotAdd}; it lacks ${plural(f.added?.length ?? 0, 'case')}: ${(f.added ?? []).map((a) => JSON.stringify(a.name)).join(', ')}`);
+      else if ((f.added?.length ?? 0) > 0) {
+        lines.push(`  ${dryRun ? 'would add to' : 'added to'} ${where}: ${plural(f.added!.length, 'case')}`);
+        for (const a of f.added!) lines.push(`    + ${JSON.stringify(a.name)} (${a.what}${a.commented ? ', commented out' : ''})`);
+      } else lines.push(`  up to date ${where}`);
+      continue;
+    }
+    if (result.kept.includes(f.file)) lines.push(`  kept ${where} (exists; --force overwrites it, --add-missing appends what it lacks)`);
+    else lines.push(`  ${dryRun ? 'would write' : result.overwritten.includes(f.file) ? 'overwrote' : 'wrote'} ${where} (${describe(f)})`);
+    if (!result.kept.includes(f.file)) for (const skip of f.skips) lines.push(`    ○ ${skip.name} — skip: ${skip.reason}`);
   }
-  const written = plan.files.filter((f) => result.written.includes(f.file));
-  const sum = (key: 'cases' | 'commented' | 'needsValue' | 'skipped' | 'unreachedPaths' | 'gatewayAlone') => written.reduce((t, f) => t + f[key], 0);
+  for (const u of unreadable) lines.push(`  could not read ${folder}/${u.file}: ${u.message} (nothing added to it)`);
+  const written = plan.files.filter((f) => f.mode === 'new' && result.written.includes(f.file));
+  const sum = (key: 'cases' | 'commented' | 'needsValue' | 'skipped' | 'unreachedPaths' | 'gatewayAlone' | 'chains' | 'chainsCommented' | 'chainsNotWritten', files = written) => files.reduce((t, f) => t + f[key], 0);
   lines.push(
-    `${dryRun ? 'Would write' : 'Wrote'} ${plural(written.length, 'test file')} with ${plural(sum('cases'), 'case')}${sum('commented') > 0 ? ` (and ${sum('commented')} commented out)` : ''}; ${plural(sum('needsValue'), 'value')} marked "needs a value".`,
+    `${dryRun ? 'Would write' : 'Wrote'} ${plural(written.length, 'test file')} with ${plural(sum('cases'), 'case')}${sum('chains') > 0 ? ` (${sum('chains')} chain${sum('chains') === 1 ? '' : 's'})` : ''}${sum('commented') > 0 ? ` (and ${sum('commented')} commented out)` : ''}; ${plural(sum('needsValue'), 'value')} marked "needs a value".`,
   );
+  const appended = added.filter((f) => (f.added?.length ?? 0) > 0 && f.cannotAdd === undefined);
+  if (added.length > 0) lines.push(`${dryRun ? 'Would add' : 'Added'} ${plural(appended.reduce((t, f) => t + (f.added?.length ?? 0), 0), 'case')} to ${plural(appended.length, 'test file')} that exist${appended.length === 1 ? 's' : ''}; ${added.length - appended.length} up to date or not changed.`);
+  const stale = added.reduce((t, f) => t + (f.stale?.length ?? 0), 0);
+  if (stale > 0) lines.push(`${plural(stale, 'case')} refer${stale === 1 ? 's' : ''} to a step that no longer exists (above): scaffold never removes a case.`);
   if (sum('skipped') > 0) lines.push(`${plural(sum('skipped'), 'case')} skipped (reasons above).`);
-  if (plan.emptyScripts.length > 0) lines.push(`${plural(plan.emptyScripts.length, 'empty script')}: nothing to test (a comment in the file; not counted in coverage).`);
-  if (result.kept.length > 0) lines.push(`Kept ${plural(result.kept.length, 'file')} that exist (--force overwrites them).`);
+  const notWritten = sum('chainsNotWritten', [...written, ...appended]);
+  if (notWritten > 0) lines.push(`${notWritten} chain${notWritten === 1 ? '' : 's'} not written; raise with --max-chains.`);
+  if (plan.emptyScripts.length > 0 && written.length > 0) lines.push(`${plural(plan.emptyScripts.length, 'empty script')}: nothing to test (a comment in the file; not counted in coverage).`);
+  if (result.kept.length > 0) lines.push(`Kept ${plural(result.kept.length, 'file')} that exist${result.kept.length === 1 ? 's' : ''} (--force overwrites them; --add-missing appends what they lack).`);
   const reasons = new Map<string, number>();
   for (const s of plan.skipped) reasons.set(s.reason, (reasons.get(s.reason) ?? 0) + 1);
   if (plan.skipped.length > 0) {
@@ -356,11 +397,12 @@ export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; 
   const notes = [
     sum('unreachedPaths') > 0 ? `${plural(sum('unreachedPaths'), 'gateway case')} commented out (no inputs found that reach the flow)` : '',
     sum('gatewayAlone') > 0 ? `${plural(sum('gatewayAlone'), 'gateway case')} decide the gateway alone (the scripts before it never reach the flow)` : '',
+    sum('chainsCommented') > 0 ? `${plural(sum('chainsCommented'), 'chain case')} commented out (no inputs found that take its way)` : '',
   ].filter(Boolean);
   if (notes.length > 0) lines.push(`To look at: ${notes.join('; ')}. The comments in the files say what to change.`);
   if (plan.files.length === 0) lines.push('No test file: no service or BPD of the export has a server script, an assignment or a condition tw-mock runs.');
   if (dryRun) lines.push('Dry run: nothing was written.');
-  else if (written.length > 0) lines.push('', 'Next: tw-mock test (records a snapshot for each case without expect)');
+  else if (written.length > 0 || appended.length > 0) lines.push('', 'Next: tw-mock test (records a snapshot for each case without expect)');
   return `${lines.join('\n')}\n`;
 }
 

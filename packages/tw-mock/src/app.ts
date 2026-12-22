@@ -22,6 +22,7 @@ import { assembleTw, DEFAULT_TIMEOUT_MS, newState, stateOf, type Tw, type TwOpti
 import { clonePlain, deepMerge, fromCaller, fromScript, literalByType } from './values';
 import { emptyScriptsOf, flowObjectsOf, scriptsOf, type EmptyScript, type ScriptEntry } from './scripts';
 import { compile, execute, type LogEntry, type RunOptions, type RunResult } from './vm';
+import { callMappingsOf, type CallInput, type CallNode, type CallOutput } from './callMappings';
 
 /** Environment types by a readable name (proposed from the ids sample exports hold, 2093.0 to 2093.3; unverified on BAW). */
 export const ENVIRONMENT_TYPES: Readonly<Record<string, string>> = {
@@ -210,6 +211,22 @@ export class TwMockApp {
     return new TwMockProcess(this, model, warnings, scope);
   }
 
+  /**
+   * The service or BPD a call node names (its calledElement), in the export
+   * or a packed toolkit; undefined when neither holds it. Read without a
+   * lookup warning: it gives the callee's signature (parameter names).
+   */
+  calleeOf(ref: TwxRef | undefined): TwxService | TwxProcess | undefined {
+    if (!ref) return undefined;
+    for (const file of [this.twx, ...this.toolkits.map((k) => k.file)]) {
+      const entry = file.archive.objects.find((o) => o.id === ref.id && o.inArchive);
+      if (!entry) continue;
+      const model = file.readObjectNow(entry.id);
+      if (model?.kind === 'service' || model?.kind === 'bpd') return model;
+    }
+    return undefined;
+  }
+
   /** The packed toolkits loaded with the export (empty when loadTwx was told toolkits: false). */
   get toolkits(): ReadonlyArray<{ scope: string; file: TwxFile }> {
     return this.kitFiles ?? [];
@@ -383,6 +400,24 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     if (node.kind !== 'gateway') throw new TwMockError(`${this.nodeLabel(node)} is ${describeNode(node)}, not a gateway.`);
     if (node.gatewayType !== 'exclusive') throw new TwMockError(`${this.nodeLabel(node)} is a ${node.gatewayType} gateway; only exclusive gateways are decided in v1.`);
     return new TwMockGateway(this.model, node, this.model.kind === 'service' ? 'service' : 'bpd', [...this.warnings, ...warnings]);
+  }
+
+  /**
+   * A call node (a nested service call, a BPD activity that calls a service
+   * or a BPD): its input mappings are evaluated as BAW passes them; the
+   * callee does not run.
+   */
+  call(ref: TwMockRef): TwMockCall {
+    const { node, warnings } = this.node(ref);
+    if (node.kind !== 'call') throw new TwMockError(`${this.nodeLabel(node)} is ${describeNode(node)}, not a call.`);
+    this.noClientSide(node);
+    const callee = this.app.calleeOf(node.calledElement);
+    return new TwMockCall({ object: this.model.name, node: node.name || node.id }, node, callee, [...this.warnings, ...warnings]);
+  }
+
+  /** The service or BPD a call node of this object calls (app.calleeOf). */
+  calleeOf(node: CallNode): TwxService | TwxProcess | undefined {
+    return this.app.calleeOf(node.calledElement);
   }
 
   protected node(ref: TwMockRef): { node: TwxNode; warnings: string[] } {
@@ -569,6 +604,83 @@ export class TwMockAssignments {
 
   private at(i: number): TwMockScriptSource {
     return { ...this.source, kind: `${this.source.kind}[${i + 1}]` };
+  }
+}
+
+/** What a call step gave: the inputs passed (by parameter name) and the outputs written. */
+export interface CallRunResult extends RunResult {
+  /** The callee's name (or its id; the node's name when the export does not hold it). */
+  service: string;
+  inputs: Record<string, unknown>;
+  /** The output mappings applied (a value given in returns). */
+  outputs: Array<{ name: string; target: string; value: unknown }>;
+}
+
+/**
+ * A call node, ready to run: its input mappings are evaluated in the
+ * caller's tw as BAW passes them (an expression; a literal as its text; an
+ * input with no mapping as null); the callee does not run. With `returns`
+ * (output name → value) its output mappings write those values.
+ */
+export class TwMockCall {
+  readonly inputs: readonly CallInput[];
+  readonly outputs: readonly CallOutput[];
+
+  constructor(
+    readonly source: { object: string; node: string },
+    readonly node: CallNode,
+    readonly callee: TwxService | TwxProcess | undefined,
+    readonly warnings: readonly string[],
+  ) {
+    const m = callMappingsOf(node, callee);
+    this.inputs = m.inputs;
+    this.outputs = m.outputs;
+  }
+
+  /** The name a test file and the snapshot give the call: the call node's name. */
+  get name(): string {
+    return this.node.name || this.node.id;
+  }
+
+  run(tw: Tw, options: RunOptions & { returns?: Record<string, unknown> } = {}): CallRunResult {
+    const logs: LogEntry[] = [];
+    const warnings = [...this.warnings];
+    const inputs: Record<string, unknown> = {};
+    const state = stateOf(tw);
+    for (const input of this.inputs) {
+      if (input.kind === 'notMapped') inputs[input.name] = null;
+      else if (input.kind === 'literal') inputs[input.name] = input.value ?? '';
+      else if (input.kind === 'unsupported') warnings.push(`${quote(this.name)}: the mapping of input ${quote(input.name)} has a form tw-mock does not read; it is not passed.`);
+      else {
+        const r = execute(tw, input.value ?? '', { ...this.source, kind: `inputMapping(${input.name})` }, 'expression', options);
+        inputs[input.name] = fromScript(r.value, state);
+        logs.push(...r.logs);
+        warnings.push(...r.warnings);
+      }
+    }
+    const outputs: CallRunResult['outputs'] = [];
+    const returns = options.returns ?? {};
+    for (const key of Object.keys(returns)) {
+      if (!this.outputs.some((o) => o.name === key)) {
+        warnings.push(`returns names ${quote(key)}, but ${quote(this.name)} maps no output of that name (${this.outputs.length > 0 ? `its outputs: ${this.outputs.map((o) => quote(o.name)).join(', ')}` : 'it maps no output'}).`);
+      }
+    }
+    for (const o of this.outputs) {
+      if (!Object.hasOwn(returns, o.name)) continue;
+      const value = fromCaller(structuredClone(returns[o.name] ?? null), state);
+      const r = execute(tw, `${o.target} = __twMockValue;`, { ...this.source, kind: `outputMapping(${o.name})` }, 'script', options, { __twMockValue: value });
+      logs.push(...r.logs);
+      warnings.push(...r.warnings);
+      outputs.push({ name: o.name, target: o.target, value });
+    }
+    const service = this.callee?.name || this.node.calledElement?.id || this.name;
+    return { service, inputs, outputs, logs, warnings };
+  }
+
+  /** Compiles every input expression and output target without running them. */
+  compile(): void {
+    for (const input of this.inputs) if (input.kind === 'expression') compile(input.value ?? '', { ...this.source, kind: `inputMapping(${input.name})` }, 'expression');
+    for (const o of this.outputs) compile(`${o.target} = __twMockValue;`, { ...this.source, kind: `outputMapping(${o.name})` });
   }
 }
 

@@ -6,7 +6,7 @@
 //   cases:
 //     - name: normal order gets surcharge
 //       local: { amount: 100 }
-//       script: Compute Total         or preAssignment, postAssignment, gateway, steps
+//       script: Compute Total         or preAssignment, postAssignment, gateway, call, steps
 //       expect: { local: { total: 120 } }
 //
 // YAML 1.2 core schema only: no custom tags, no merge keys, unique keys.
@@ -53,7 +53,7 @@ export interface ScenarioFile {
 
 const TOP = ['twx', 'service', 'process', 'defaults', 'cases'];
 const INPUTS = ['local', 'epv', 'env', 'system', 'environment', 'clock', 'services', 'timeout'];
-const CASE = ['name', 'skip', ...INPUTS, ...STEP_KINDS, 'steps', 'each', 'expect'];
+const CASE = ['name', 'skip', ...INPUTS, ...STEP_KINDS, 'steps', 'returns', 'each', 'expect', 'snapshot'];
 const EXPECT = ['local', 'path', 'throws', 'error', 'logs', 'warnings', 'calls'];
 const STUB = ['returns', 'calls'];
 const STUB_CALL = ['when', 'returns'];
@@ -370,7 +370,7 @@ class Checker {
       else {
         for (const step of steps.value.items as YamlNode[]) {
           if (!isMap(step)) {
-            this.add(step, `each step is a map with one key: script, preAssignment, postAssignment or gateway.`);
+            this.add(step, `each step is a map with one key: ${STEP_KINDS.join(', ')}.`);
             continue;
           }
           const k = this.keys(step, STEP_KINDS, 'a step');
@@ -378,6 +378,8 @@ class Checker {
         }
       }
     }
+    const returns = pairs.get('returns');
+    if (returns) this.map(returns.value, 'returns (the output values of the call steps, by output name)');
     const each = pairs.get('each');
     if (each) {
       if (!isMap(each.value) || each.value.items.length === 0) this.add(each.value ?? each, 'each is a map: a tw.local name and the list of its values ({ amount: [1, 10] }).');
@@ -389,6 +391,10 @@ class Checker {
     }
     const expect = pairs.get('expect');
     if (expect) this.expect(expect.value);
+    const snapshot = pairs.get('snapshot');
+    if (snapshot && !(isScalar(snapshot.value) && (snapshot.value.value === 'shape' || snapshot.value.value === 'values'))) {
+      this.add(snapshot.value ?? snapshot, 'snapshot is shape (types, missing fields, nulls) or values (exact values).');
+    }
   }
 
   private expect(node: YamlNode | null): void {
