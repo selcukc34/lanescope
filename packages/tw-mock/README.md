@@ -582,6 +582,30 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.
 
+## Rhino vs V8
+
+BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tests (`test/golden/`) ran the same synthetic probes on BAW 23.0.2 and in tw-mock; what still differs (8.6.6 and other versions are not measured):
+
+| Topic | On BAW 23.0.2 | In tw-mock | What to do |
+| --- | --- | --- | --- |
+| An undeclared `tw.local` name, read or written | The script stops (`UndeclaredVariableRuntimeException`); try/catch does not catch it | `undefined`, the write is kept, no warning | Declare every variable. tw-mock will warn (not yet). |
+| for-in over `tw.local` | The script stops (Rhino asks for `__iterator__`, an undeclared variable) | Lists the variables that hold a value | Do not enumerate `tw.local`. |
+| A value of another type (`2.7` to an Integer field) | The script stops (`TeamWorksException: Type mismatch`); no rounding | The value is kept as given | Convert first (`Math.round`, `String(…)`). |
+| `const` reassigned | Compiles; the assignment is silently ignored | Compiles; the assignment throws a `TypeError` | Use `var` (strict ES5). |
+| Syntax beyond ES5 | Accepts arrow functions, template literals, tagged templates, array destructuring, shorthand methods, `const`, a trailing comma in a call, `for each`, E4X; rejects `let`, classes, object destructuring, default and rest parameters, spread, for-of, `?.`, `??`, `**`, generators, async and the rest | Runs all of ES2022; `for each` and E4X do not compile | Write ES5: `tw-mock check` reports every feature beyond it and says which ones BAW 23.0.2 accepts. |
+| `"use strict"` | Ignored | Strict mode | Do not rely on it. |
+| ES2015+ built-ins | No `Symbol`, `Promise`, `Map`, `Set`, `WeakMap`, `Proxy`, `Reflect`, `Array.prototype.flat`, `Object.entries`/`values`/`fromEntries`; `Array.from`, `find`, `includes`, `Object.assign`, `padStart` and others exist | All exist | Use only what both have. |
+| `parseInt('08')` | `NaN` (a leading 0 reads octal) | `8` | Pass the radix: `parseInt(text, 10)`. |
+| `'text'.equals(…)` | Exists (Rhino strings) | Not a function | Compare with `===`. |
+| `java.*`, `Packages`, `JavaImporter`, `uneval` | Available | Out of scope (`TwMockNotMockedError`, or undefined) | Keep Java out of scripts you test. |
+| `typeof tw.object.Order` | `"object"` | `"function"` | Do not test it. |
+| `String(list)` | BAW's XML (`<variable type="String[]">…`) | `"a,b"` | Do not rely on it; use `listToNativeArray()`. |
+| `Object.prototype.toString` of a business object | `[object TWObject]` | `[object Object]`: **intentional mock difference** (a test compares a business object with a plain object) | Do not test it. |
+| `tw.object.Date`, a JavaScript `Date` assigned to a Date variable | A `TWDate` (`[object TWDate]`, not `instanceof Date`) | A JavaScript `Date`: **intentional mock difference** | Use the methods both have (`getTime`, …). |
+| Errors | `JavaException` (`java.lang.IndexOutOfBoundsException`), Rhino messages | `TwMockError`, V8 messages | Test that a script throws, not the message. |
+
+Measured the same on both: variables without a default (`undefined`, inputs too), defaults (spaces kept, lists, business objects), new business object fields (`null`), list bounds (`insertIntoList` / `removeIndex` outside throw), `listToNativeArray` (a copy), `tw.object.Map` (`get` of a missing key is `null`, keys keep their type), numbers, `==` / `===` on variables, `JSON` and the ES5 built-ins. Not measured yet (they may stop the script on BAW, see `test/golden/README.md`): `list.length`, for-in over a list, reading past the end of a list, `JSON.stringify` of lists, business objects and maps, `tw.system.process`, EPVs and environment variables. The full list is in [docs/design.md](docs/design.md#open-run-time-questions-verify-on-a-baw-server).
+
 ## Not a security sandbox
 
 Scripts run in `node:vm`, which is **not a security boundary**: a script can reach Node through the objects it is given. Run only exports you trust (your own).

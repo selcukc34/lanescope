@@ -4,7 +4,8 @@
 //   new tw.object.<BO>()            the fields of TwxBusinessObject.fields:
 //                                   a field with a default gets it (literal
 //                                   text read by the field's type, assumed),
-//                                   every other field is undefined (unverified)
+//                                   every other field is null, list fields
+//                                   too (observed on BAW 23.0.2)
 //   new tw.object.listOf.<Type>()   an empty list (the only list form seen in
 //                                   sample exports)
 //   new tw.object.Date()            a JavaScript Date
@@ -82,10 +83,14 @@ export function typeOfObject(value: unknown): string | undefined {
 export function newBusinessObject(bo: TwxBusinessObject, host: ObjectHost): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   Object.defineProperty(out, TYPE, { value: bo.name });
+  // BAW gives "[object TWObject]" for Object.prototype.toString; tw-mock keeps
+  // "[object Object]" so that a test can compare a business object with a
+  // plain object (golden tests: a known difference).
   for (const field of bo.fields) {
+    // Without a default a field is null, a list field too (observed on BAW 23.0.2, golden tests).
     out[field.name] =
       field.defaultValue === undefined
-        ? undefined
+        ? null
         : literalByType(field.defaultValue, typeNameOf(host.registry, field.type), `Default of ${bo.name}.${field.name}`, (m) => host.warn(m));
   }
   return out;
@@ -94,6 +99,10 @@ export function newBusinessObject(bo: TwxBusinessObject, host: ObjectHost): Reco
 /** BAW's Map (tw.object.Map), as far as v1 mocks it. */
 export class TwMap {
   private readonly entries = new Map<unknown, unknown>();
+  /** Object.prototype.toString gives "[object tw_object_Map]", as on BAW. */
+  get [Symbol.toStringTag](): string {
+    return 'tw_object_Map';
+  }
   put(key: unknown, value: unknown): void {
     this.entries.set(key, value);
   }

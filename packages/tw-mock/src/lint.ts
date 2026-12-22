@@ -53,8 +53,15 @@ export function lintScript(text: string, options: { kind?: string } = {}): LintF
   let root: Node;
   try {
     root = EXPRESSION_KINDS.has(options.kind ?? 'server') ? parseExpressionAt(text.replace(/[\s;]+$/, ''), 0, { ecmaVersion: 'latest' }) : parse(text, { ecmaVersion: 'latest', allowReturnOutsideFunction: true });
+    // A default of statements (see vm.ts CompileMode) is linted as a program.
+    if (options.kind === 'default' && text.slice(root.end).replace(/(\s+|;|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)/g, '') !== '') throw new SyntaxError('statements');
   } catch {
-    return [];
+    if (options.kind !== 'default') return [];
+    try {
+      root = parse(text, { ecmaVersion: 'latest' });
+    } catch {
+      return [];
+    }
   }
   // Events in text order: an assignment ends at its node's end (the right side is read first), a use at the member.
   const events: Array<{ at: number; kind: 'set'; path: string; literal?: 'array' | 'object' } | { at: number; kind: 'use'; path: string; member: string; start: number }> = [];

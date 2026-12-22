@@ -38,9 +38,24 @@ function codeOf(text: string, mode: 'script' | 'expression'): string {
   return mode === 'script' ? text : `(${text.replace(/[\s;]+$/, '')}\n)`;
 }
 
+/**
+ * How a text is compiled: a script, one expression, or a variable default:
+ * one expression, else (as Process Designer writes the default of a business
+ * object or a list: `var autoObject = new tw.object.X();\nautoObject.a = 1;\nautoObject`)
+ * a script whose completion value is the default.
+ */
+export type CompileMode = 'script' | 'expression' | 'default';
+
 /** Compiles without running; a syntax error is a TwMockScriptError. */
-export function compile(text: string, source: TwMockScriptSource, mode: 'script' | 'expression' = 'script'): vm.Script {
+export function compile(text: string, source: TwMockScriptSource, mode: CompileMode = 'script'): vm.Script {
   const filename = filenameOf(source);
+  if (mode === 'default') {
+    try {
+      return new vm.Script(codeOf(text, 'expression'), { filename });
+    } catch {
+      return compile(text, source, 'script');
+    }
+  }
   try {
     return new vm.Script(codeOf(text, mode), { filename });
   } catch (err) {
@@ -53,7 +68,7 @@ export function execute(
   tw: Tw,
   text: string,
   source: TwMockScriptSource,
-  mode: 'script' | 'expression',
+  mode: CompileMode,
   options: RunOptions = {},
   globals: Record<string, unknown> = {},
 ): { value: unknown; logs: LogEntry[]; warnings: string[] } {

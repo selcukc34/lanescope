@@ -4,6 +4,10 @@
 
 ### Added
 
+- Golden tests against BAW's Rhino (`test/golden/`): synthetic probe scripts run once on a BAW server (the "TW Mock Golden" service flow, set up as `test/golden/README.md` describes) and once in tw-mock, and are compared; only the normalized results are committed (`rhino-23.0.2.json`, one file per BAW version). Known differences are listed and tested. `npm run golden:harness`, `golden:from-log` and `golden:normalize` (in the package), `scripts/golden/run-on-baw.mjs` (REST; BAW 23.0.2 does not start a service flow through it).
+- `check` messages name what the Rhino of a measured BAW version accepts beyond ES5 (`arrow functions are not ES5: accepted by the Rhino of BAW 23.0.2 (measured), but not portable to other BAW versions (strict ES5).`); the check stays strict ES5. `RHINO_ACCEPTS` in the library.
+- Variable defaults written as statements, as Process Designer writes the default of a business object or a list (`var autoObject = new tw.object.Order();` … `autoObject`), run as the default (their last value); `check` and lint leave BAW's generated `autoObject` defaults out (`isGeneratedDefault`). Defaults of statements a person wrote are checked and linted as a program.
+
 - Data flow: `dataFlow(object)` lists the steps of a service or BPD (server scripts, pre/post assignments, gateway conditions, call nodes) with the `tw.local` paths each reads and writes, and the writer → reader links where the reader can run after the writer (same node later, or a node the flows lead to; loops included; paths that hold each other linked both ways; dynamic access links nothing). A call node reads what its input mapping expressions read and writes its output targets.
 - The `call` step (`call: <node>`): evaluates a call node's input mappings in the case's `tw` as BAW does (an expression; a literal as text; an unmapped input as `null`), records them as a call (`expect.calls`, `calls:` in the snapshot) and does not run the callee; `returns: { <output>: value }` writes the callee's outputs to their targets. `app.calleeOf(ref)`, `.call(node)` (`TwMockCall`) in the library.
 - Chain cases: `tw-mock scaffold` writes, per step that reads what another step writes, a case that runs the shortest way from the start through the writer to the reader (`chain: Compute Total → Apply Discount`, `chain: Apply Discount → Book Round (inputs)` for a call), gateways on the way solved, no expect; a chain no inputs make run that way is commented out with the reason. At most 20 per object (`--max-chains <n>`); the summary counts the rest.
@@ -45,6 +49,9 @@
 - A flow condition compiles only when its turn comes; its error names the gateway, the flow and the condition text.
 
 ### Changed
+
+- Measured on BAW 23.0.2 (golden tests): in a service, a variable without a default (input, output or private variable) is `undefined`, not `null`; a field of `new tw.object.<BO>()` without a default is `null`, list fields too (was `undefined`). BPDs keep the old rule (not measured). **Existing snapshots change**: a variable that is now `undefined` is no longer written (`customerId: null` lines go), so `tw-mock test` reports those cases as changed; review and run `tw-mock test --update-snapshots`.
+- `Object.prototype.toString` of a list is `[object TWObject]` (was `[object TWList]`) and of a `tw.object.Map` `[object tw_object_Map]`, as on BAW.
 
 - Scaffolded file names split camelCase (`TestServiceFlow` → `test-service-flow.tw.yaml`, `HTTPClient` → `http-client.tw.yaml`); a file named before is kept under its name.
 - A gateway case searches over the literals of every script that reads a path, not only the first (some gateway cases now get other values).

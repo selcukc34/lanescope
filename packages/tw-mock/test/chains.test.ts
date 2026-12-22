@@ -131,7 +131,7 @@ describe('export → scaffold → test → changed writer → test', () => {
     expect(first.out).toContain('Placeholders: ');
     // Chains keep the shape: types, nulls, the call's inputs; single steps the values.
     const snap = read(path.join(dir, 'tests', '__snapshots__', 'data-flow-order.snap.yaml'));
-    expect(snap).toContain(['  "chain: Apply Discount → Book Round (inputs)":', '    kind: shape', '    local:', '      amount: number', '      bookingId: "null"'].join('\n'));
+    expect(snap).toContain(['  "chain: Apply Discount → Book Round (inputs)":', '    kind: shape', '    local:', '      amount: number', '      bookingId: undefined'].join('\n'));
     expect(snap).toMatch(/calls:\n\s+Book Round:\n\s+- amount: number\n\s+mode: text\n\s+note: "null"\n/);
     expect(snap).toMatch(/ {2}Compute Total:\n {4}local:\n(?: {6}.*\n)* {6}total: 120\n/);
 

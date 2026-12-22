@@ -1,0 +1,1148 @@
+{
+  "baw": "23.0.2",
+  "harness": 1,
+  "results": {
+    "harness-baseline": {
+      "ok": {
+        "sum": 2,
+        "syntax": {
+          "compiles": true,
+          "value": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 2
+          }
+        }
+      }
+    },
+    "q06-string-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-integer-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-decimal-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-boolean-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-date-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-map-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-bo-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q06-output-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q07-list-private-no-default": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q07-input-string": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q07-input-list": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "q07-input-bo": {
+      "ok": {
+        "type": "undefined",
+        "cls": "[object Object]"
+      }
+    },
+    "default-string": {
+      "ok": {
+        "d": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "golden"
+        },
+        "length": 6
+      }
+    },
+    "default-string-spaces": {
+      "ok": {
+        "d": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": " "
+        },
+        "length": 1
+      }
+    },
+    "default-integer": {
+      "ok": {
+        "type": "number",
+        "cls": "[object Number]",
+        "value": 42
+      }
+    },
+    "default-decimal": {
+      "ok": {
+        "type": "number",
+        "cls": "[object Number]",
+        "value": 2.5
+      }
+    },
+    "default-boolean": {
+      "ok": {
+        "type": "boolean",
+        "cls": "[object Boolean]",
+        "value": true
+      }
+    },
+    "default-list": {
+      "ok": {
+        "d": {
+          "type": "object",
+          "cls": "[object TWObject]"
+        },
+        "listLength": 2,
+        "first": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "a"
+        },
+        "second": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "b"
+        }
+      }
+    },
+    "default-bo": {
+      "ok": {
+        "d": {
+          "type": "object",
+          "cls": "[object TWObject]"
+        },
+        "name": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "n1"
+        },
+        "qty": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 3
+        },
+        "tags": {
+          "type": "object",
+          "cls": "[object TWObject]"
+        }
+      }
+    },
+    "q08-default-order": {
+      "ok": {
+        "first": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "first"
+        },
+        "second": {
+          "type": "undefined",
+          "cls": "[object Object]"
+        }
+      }
+    },
+    "q09-new-bo-fields": {
+      "ok": {
+        "d": {
+          "type": "object",
+          "cls": "[object TWObject]"
+        },
+        "name": {
+          "type": "object",
+          "cls": "[object Object]",
+          "value": null
+        },
+        "qty": {
+          "type": "object",
+          "cls": "[object Object]",
+          "value": null
+        },
+        "tags": {
+          "type": "object",
+          "cls": "[object Object]",
+          "value": null
+        }
+      }
+    },
+    "q09-new-bo-list-field": {
+      "ok": {
+        "threw": {
+          "name": "TypeError",
+          "message": "Cannot read property \"listLength\" from null"
+        }
+      }
+    },
+    "bo-local-assign": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object TWObject]"
+          },
+          "name": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "w"
+          }
+        }
+      }
+    },
+    "bo-type-objects": {
+      "ok": {
+        "GoldenItem": "object",
+        "listOf": "object",
+        "Map": "object",
+        "Date": "object"
+      }
+    },
+    "list-type": {
+      "ok": {
+        "strings": {
+          "type": "object",
+          "cls": "[object TWObject]"
+        },
+        "items": {
+          "type": "object",
+          "cls": "[object TWObject]"
+        },
+        "isArray": false
+      }
+    },
+    "list-index-write": {
+      "ok": {
+        "listLength": 2,
+        "first": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "a"
+        },
+        "second": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "b"
+        }
+      }
+    },
+    "q13-insert-bounds": {
+      "ok": {
+        "atEnd": {
+          "ok": {
+            "listLength": 3,
+            "last": {
+              "type": "string",
+              "cls": "[object String]",
+              "value": "c"
+            }
+          }
+        },
+        "pastEnd": {
+          "threw": {
+            "name": "JavaException",
+            "java": "java.lang.IndexOutOfBoundsException",
+            "message": "java.lang.IndexOutOfBoundsException: Index: 99, Size: 3"
+          }
+        },
+        "minusOne": {
+          "threw": {
+            "name": "JavaException",
+            "java": "java.lang.IndexOutOfBoundsException",
+            "message": "java.lang.IndexOutOfBoundsException: Index: -1, Size: 3"
+          }
+        },
+        "front": {
+          "ok": {
+            "listLength": 4,
+            "first": {
+              "type": "string",
+              "cls": "[object String]",
+              "value": "z"
+            }
+          }
+        }
+      }
+    },
+    "q13-remove-bounds": {
+      "ok": {
+        "inside": {
+          "ok": {
+            "listLength": 2,
+            "second": {
+              "type": "string",
+              "cls": "[object String]",
+              "value": "c"
+            }
+          }
+        },
+        "atLength": {
+          "threw": {
+            "name": "JavaException",
+            "java": "java.lang.IndexOutOfBoundsException",
+            "message": "java.lang.IndexOutOfBoundsException: Index: 2, Size: 2"
+          }
+        },
+        "pastEnd": {
+          "threw": {
+            "name": "JavaException",
+            "java": "java.lang.IndexOutOfBoundsException",
+            "message": "java.lang.IndexOutOfBoundsException: Index: 99, Size: 2"
+          }
+        },
+        "minusOne": {
+          "threw": {
+            "name": "JavaException",
+            "java": "java.lang.ArrayIndexOutOfBoundsException",
+            "message": "java.lang.ArrayIndexOutOfBoundsException: null"
+          }
+        }
+      }
+    },
+    "list-native-array": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object Array]"
+          },
+          "isArray": true,
+          "length": 2,
+          "listAfterChange": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "a"
+          }
+        }
+      }
+    },
+    "list-string": {
+      "ok": {
+        "ok": "<variable type=\"String[]\">\n  <item type=\"String\"><![CDATA[a]]></item>\n  <item type=\"String\"><![CDATA[b]]></item>\n</variable>"
+      }
+    },
+    "list-element-type": {
+      "ok": {
+        "type": "string",
+        "cls": "[object String]",
+        "value": "a"
+      }
+    },
+    "date-native": {
+      "ok": {
+        "d": {
+          "type": "object",
+          "cls": "[object Date]"
+        },
+        "isoFormat": {
+          "ok": true
+        },
+        "offsetType": "number",
+        "epochJson": "\"1970-01-01T00:00:00.000Z\"",
+        "nowType": "function"
+      }
+    },
+    "q14-tw-object-date": {
+      "ok": {
+        "d": {
+          "type": "object",
+          "cls": "[object TWDate]"
+        },
+        "isDate": false,
+        "getTimeType": "number"
+      }
+    },
+    "date-parse": {
+      "ok": {
+        "dateOnlyIsUtc": true,
+        "utc": true,
+        "utcMillis": true,
+        "localParts": 15,
+        "invalid": true
+      }
+    },
+    "date-local-assign": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object TWDate]"
+          },
+          "epoch": true,
+          "isDate": false
+        }
+      }
+    },
+    "q15-map-get": {
+      "ok": {
+        "missing": {
+          "type": "object",
+          "cls": "[object Object]",
+          "value": null
+        },
+        "got": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "v"
+        },
+        "contains": true,
+        "containsMissing": false,
+        "size": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1
+        }
+      }
+    },
+    "q15-map-key-types": {
+      "ok": {
+        "byNumber": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "one"
+        },
+        "byText": {
+          "type": "object",
+          "cls": "[object Object]",
+          "value": null
+        }
+      }
+    },
+    "map-type": {
+      "ok": {
+        "type": "object",
+        "cls": "[object tw_object_Map]"
+      }
+    },
+    "string-local": {
+      "ok": {
+        "d": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "golden"
+        },
+        "strictEqual": true,
+        "looseEqual": true,
+        "concat": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "golden!"
+        },
+        "lengthType": "number",
+        "equals": "function",
+        "getClass": "undefined",
+        "upper": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "GOLDEN"
+        }
+      }
+    },
+    "string-literal": {
+      "ok": {
+        "d": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "golden"
+        },
+        "lengthType": "number",
+        "equals": "function",
+        "getClass": "undefined"
+      }
+    },
+    "string-assigned-back": {
+      "ok": {
+        "d": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "abc"
+        },
+        "strictEqual": true,
+        "equals": "function"
+      }
+    },
+    "string-java": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object JavaObject]",
+            "java": "java.lang.String",
+            "value": "golden"
+          },
+          "strictEqual": false,
+          "looseEqual": true,
+          "lengthType": "function",
+          "viaString": true
+        }
+      }
+    },
+    "string-concat-null": {
+      "ok": {
+        "type": "string",
+        "cls": "[object String]",
+        "value": "aundefined"
+      }
+    },
+    "eq-integer": {
+      "ok": {
+        "d": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 42
+        },
+        "strict": true,
+        "looseText": true,
+        "plusOne": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 43
+        },
+        "plusText": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "421"
+        }
+      }
+    },
+    "eq-decimal": {
+      "ok": {
+        "d": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 2.5
+        },
+        "strict": true,
+        "times": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 5
+        },
+        "plusText": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "2.5"
+        }
+      }
+    },
+    "eq-boolean": {
+      "ok": {
+        "d": {
+          "type": "boolean",
+          "cls": "[object Boolean]",
+          "value": true
+        },
+        "strict": true,
+        "looseText": false,
+        "looseOne": true,
+        "not": false
+      }
+    },
+    "eq-null-undefined": {
+      "ok": {
+        "textNull": false,
+        "textUndefined": true,
+        "textLooseNull": true,
+        "listNull": false,
+        "listUndefined": true,
+        "listLooseNull": true,
+        "itemNull": false,
+        "itemUndefined": true
+      }
+    },
+    "num-float": {
+      "ok": {
+        "sum": 0.30000000000000004,
+        "exact": false,
+        "toFixed": "1.00",
+        "third": "0.3333333333333333",
+        "round": [
+          0,
+          3,
+          -2
+        ]
+      }
+    },
+    "num-big": {
+      "ok": {
+        "past53": "9007199254740992",
+        "plusOne": "9007199254740992",
+        "e21": "1e+21",
+        "e20": "123456789012345680000",
+        "small": "0.000001",
+        "smaller": "1e-7"
+      }
+    },
+    "num-division": {
+      "ok": {
+        "half": 3.5,
+        "byZero": "Infinity",
+        "remainder": -1,
+        "intDiv": 3
+      }
+    },
+    "num-integer-assign": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 7
+          },
+          "divided": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 3.5
+          }
+        }
+      }
+    },
+    "num-decimal-assign": {
+      "ok": {
+        "third": {
+          "ok": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 0.3333333333333333
+          }
+        },
+        "sum": {
+          "ok": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 0.30000000000000004
+          }
+        }
+      }
+    },
+    "num-parse": {
+      "ok": {
+        "leadingZero": "NaN",
+        "hex": 26,
+        "unit": 12,
+        "exp": 1500,
+        "emptyIsNaN": true,
+        "numberEmpty": 0,
+        "numberSpaced": 12,
+        "numberText": "NaN"
+      }
+    },
+    "builtin-es5": {
+      "ok": {
+        "json": "object",
+        "stringify": "function",
+        "parse": "function",
+        "array": {
+          "forEach": "function",
+          "map": "function",
+          "filter": "function",
+          "indexOf": "function",
+          "lastIndexOf": "function",
+          "reduce": "function",
+          "some": "function",
+          "every": "function"
+        },
+        "isArray": "function",
+        "trim": "function",
+        "object": {
+          "keys": "function",
+          "create": "function",
+          "defineProperty": "function",
+          "freeze": "function",
+          "getPrototypeOf": "function",
+          "getOwnPropertyNames": "function"
+        },
+        "bind": "function",
+        "dateNow": "function",
+        "toISOString": "function"
+      }
+    },
+    "builtin-es5-behaviour": {
+      "ok": {
+        "map": "2,4,6",
+        "filter": 2,
+        "indexOf": 2,
+        "trim": "x",
+        "keys": "a,b",
+        "json": "{\"a\":[1,\"x\",null,true],\"b\":{\"c\":1.5}}",
+        "parse": 2,
+        "split": 3
+      }
+    },
+    "builtin-json-edges": {
+      "ok": {
+        "undefinedType": "undefined",
+        "nested": "{\"b\":1}",
+        "nan": "null",
+        "arrayHole": "[null,null]",
+        "indent": "{\n  \"a\": 1\n}"
+      }
+    },
+    "builtin-es2015": {
+      "ok": {
+        "globals": {
+          "Symbol": "undefined",
+          "Promise": "undefined",
+          "Map": "undefined",
+          "Set": "undefined",
+          "WeakMap": "undefined",
+          "Proxy": "undefined",
+          "Reflect": "undefined",
+          "globalThis": "object"
+        },
+        "array": {
+          "from": "function",
+          "of": "function"
+        },
+        "arrayProto": {
+          "find": "function",
+          "findIndex": "function",
+          "includes": "function",
+          "fill": "function",
+          "flat": "undefined",
+          "entries": "function"
+        },
+        "object": {
+          "assign": "function",
+          "entries": "undefined",
+          "values": "undefined",
+          "fromEntries": "undefined"
+        },
+        "number": {
+          "isInteger": "function",
+          "isNaN": "function",
+          "parseFloat": "function",
+          "EPSILON": "number",
+          "MAX_SAFE_INTEGER": "number"
+        },
+        "string": {
+          "includes": "function",
+          "startsWith": "function",
+          "endsWith": "function",
+          "padStart": "function",
+          "repeat": "function",
+          "trimStart": "function"
+        },
+        "math": {
+          "trunc": "function",
+          "sign": "function",
+          "log10": "function"
+        }
+      }
+    },
+    "builtin-rhino": {
+      "ok": {
+        "java": "object",
+        "Packages": "object",
+        "XML": "function",
+        "XMLList": "function",
+        "importPackage": "undefined",
+        "importClass": "undefined",
+        "JavaImporter": "function",
+        "uneval": "function",
+        "print": "undefined",
+        "sync": "undefined"
+      }
+    },
+    "builtin-function-in-block": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1
+        }
+      }
+    },
+    "builtin-strict-mode": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "no error"
+        }
+      }
+    },
+    "log-members": {
+      "ok": {
+        "log": "object",
+        "info": "function"
+      }
+    },
+    "es-let-const": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; before statement"
+        }
+      }
+    },
+    "es-const-assign": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1
+        }
+      }
+    },
+    "es-let-loop-closure": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; after for-loop initializer"
+        }
+      }
+    },
+    "es-arrow-function": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 6
+        }
+      }
+    },
+    "es-template-literal": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "n=2"
+        }
+      }
+    },
+    "es-tagged-template": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "x"
+        }
+      }
+    },
+    "es-class": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; before statement"
+        }
+      }
+    },
+    "es-destructuring-object": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing : after property id"
+        }
+      }
+    },
+    "es-destructuring-array": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 3
+        }
+      }
+    },
+    "es-default-value": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ) after formal parameters"
+        }
+      }
+    },
+    "es-rest": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing formal parameter"
+        }
+      }
+    },
+    "es-spread-call": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es-spread-array": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es-for-of": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; after for-loop initializer"
+        }
+      }
+    },
+    "es-shorthand-property": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing : after property id"
+        }
+      }
+    },
+    "es-shorthand-method": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1
+        }
+      }
+    },
+    "es-computed-property": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "invalid property id"
+        }
+      }
+    },
+    "es-optional-chaining": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es-nullish-coalescing": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es-logical-assignment": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es-exponent": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es-generator": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ( before function parameters."
+        }
+      }
+    },
+    "es-async-function": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; before statement"
+        }
+      }
+    },
+    "es-regexp-sticky": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "invalid flag after regular expression"
+        }
+      }
+    },
+    "es-regexp-unicode": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "invalid flag after regular expression"
+        }
+      }
+    },
+    "es-numeric-literal": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; before statement"
+        }
+      }
+    },
+    "es-bigint": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ; before statement"
+        }
+      }
+    },
+    "es-optional-catch-binding": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing ( before catch-block condition"
+        }
+      }
+    },
+    "es-trailing-comma-call": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1
+        }
+      }
+    },
+    "es-new-target": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "syntax error"
+        }
+      }
+    },
+    "es5-trailing-comma-literal": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 2
+        }
+      }
+    },
+    "es5-getter": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1
+        }
+      }
+    },
+    "es5-reserved-property": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 3
+        }
+      }
+    },
+    "rhino-for-each": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 3
+        }
+      }
+    },
+    "rhino-e4x": {
+      "ok": {
+        "compiles": true,
+        "value": {
+          "type": "string",
+          "cls": "[object String]",
+          "value": "1"
+        }
+      }
+    },
+    "rhino-expression-closure": {
+      "ok": {
+        "compiles": false,
+        "error": {
+          "name": "SyntaxError",
+          "message": "missing { before function body"
+        }
+      }
+    }
+  }
+}

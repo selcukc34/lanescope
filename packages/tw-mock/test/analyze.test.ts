@@ -205,3 +205,12 @@ describe('summarizeObject', () => {
     ]);
   });
 });
+
+describe('analyzeScript: a default of statements', () => {
+  it('is analysed as a program (as Process Designer writes a business object default)', () => {
+    const a = analyzeScript('var autoObject = new tw.object.Order();\nautoObject.name = tw.local.customer;\nautoObject', 'default');
+    expect(a.analysed).toBe(true);
+    expect(a.creates).toEqual(['Order']);
+    expect(a.paths.map((p) => p.path)).toContain('tw.local.customer');
+  });
+});

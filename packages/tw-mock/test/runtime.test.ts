@@ -3,7 +3,11 @@
 
 import type { TwxBusinessObject } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
-import { createList, createTw, evaluate, isTwList, runScript, TwMap, TwMockBpmError, TwMockError, TwMockNotMockedError, TwMockScriptError, twWarnings, typeOfObject } from '../src/index';
+import type { TwxFile, TwxService } from 'twx-kit';
+import { checkScripts } from '../src/check';
+import { createList, createTw, evaluate, isGeneratedDefault, isTwList, runScript, TwMap, TwMockApp, TwMockBpmError, TwMockError, TwMockNotMockedError, TwMockScriptError, TwMockService, twWarnings, typeOfObject } from '../src/index';
+import { createRegistry } from '../src/objects';
+import type { ScriptEntry } from '../src/scripts';
 
 const STRING = { raw: '/12.db884a3c-c533-44b7-bb2d-47bec8ad4022', id: '12.db884a3c-c533-44b7-bb2d-47bec8ad4022' };
 const INTEGER = { raw: '/12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d', id: '12.3fa0d7a0-828a-4d60-99cc-db5ed143fc2d' };
@@ -128,10 +132,10 @@ describe('TWList', () => {
 });
 
 describe('tw.object', () => {
-  it('builds business objects: defaults by the field type, undefined otherwise', () => {
+  it('builds business objects: defaults by the field type, null otherwise (list fields too, as on BAW)', () => {
     const tw = createTw({ businessObjects: [CRATE] });
     runScript(tw, 'tw.local.crate = new tw.object.Crate();');
-    expect(tw.local.crate).toEqual({ label: undefined, slots: 4, items: undefined, size: 'large' });
+    expect(tw.local.crate).toEqual({ label: null, slots: 4, items: null, size: 'large' });
     expect(Object.keys(tw.local.crate)).toEqual(['label', 'slots', 'items', 'size']);
     expect(typeOfObject(tw.local.crate)).toBe('Crate');
     expect(twWarnings(tw)).toEqual(['Default of Crate.size: "large" is not a Integer; it is kept as text.']);
@@ -266,5 +270,95 @@ describe('script errors', () => {
     const err = thrown(() => runScript(createTw(), 'throw new Error("custom");'));
     expect(err.message).toBe('script/-/server:1: custom');
     expect((err.cause as Error).message).toBe('custom');
+  });
+});
+
+describe("BAW's generated autoObject defaults", () => {
+  const S = STRING;
+  const I = INTEGER;
+  const bo = (id: string, name: string, fields: Array<[string, { raw: string; id: string }, boolean]>): TwxBusinessObject => ({
+    kind: 'businessObject',
+    id,
+    name,
+    fields: fields.map(([n, type, isList]) => ({ name: n, type, isList, required: false, hidden: false })),
+  });
+  const ref = (id: string) => ({ raw: `/${id}`, id });
+  const CUSTOMER = bo('12.customer', 'Customer', [['name', S, false]]);
+  const LINE = bo('12.line', 'Line', [['sku', S, false], ['qty', I, false]]);
+  const ORDER = bo('12.order', 'Order', [['id', S, false], ['customer', ref('12.customer'), false], ['lines', ref('12.line'), true], ['tags', S, true]]);
+  // As Process Designer writes them (the form): a business object in a business object, a list field, a list of business objects.
+  const DEFAULTS = {
+    order: [
+      'var autoObject = new tw.object.Order();',
+      'autoObject.id = "o-1";',
+      'autoObject.customer = new tw.object.Customer();',
+      'autoObject.customer.name = "Ada";',
+      'autoObject.lines = new tw.object.listOf.Line();',
+      'autoObject.lines[0] = new tw.object.Line();',
+      'autoObject.lines[0].sku = "a";',
+      'autoObject.lines[0].qty = 2;',
+      'autoObject.tags = new tw.object.listOf.String();',
+      'autoObject',
+    ].join('\n'),
+    lines: ['var autoObject = new tw.object.listOf.Line();', 'autoObject[0] = new tw.object.Line();', 'autoObject[0].sku = "b";', 'autoObject[1] = new tw.object.Line();', 'autoObject[1].qty = 5;', 'autoObject'].join('\n'),
+    names: ['var autoObject = new tw.object.listOf.String();', 'autoObject[0] = "x";', "autoObject[1] = 'y';", 'autoObject'].join('\n'),
+  };
+
+  function service(): TwMockService {
+    const variable = (name: string, type: string, isList: boolean, defaultValue: string) => ({ id: `v.${name}`, name, type: ref(type), isList, hasDefault: true, defaultValue });
+    const model = {
+      kind: 'service',
+      serviceType: 'serviceFlow',
+      id: '1.s',
+      name: 'S',
+      inputs: [],
+      outputs: [],
+      variables: [variable('order', '12.order', false, DEFAULTS.order), variable('lines', '12.line', true, DEFAULTS.lines), variable('names', STRING.id, true, DEFAULTS.names)],
+      epvs: [],
+      nodes: [],
+      flows: [],
+      hasModel: true,
+    } as unknown as TwxService;
+    return new TwMockService(new TwMockApp({} as TwxFile, createRegistry([CUSTOMER, LINE, ORDER]), {}, [], [], [], 5000), model, []);
+  }
+
+  it('runs them as the default: nested objects, list fields and lists of objects', () => {
+    const tw = service().createTw();
+    expect(tw.local.order).toEqual({ id: 'o-1', customer: { name: 'Ada' }, lines: expect.anything(), tags: expect.anything() });
+    expect(isTwList(tw.local.order.lines) && isTwList(tw.local.order.tags)).toBe(true);
+    expect(tw.local.order.lines.listToNativeArray()).toEqual([{ sku: 'a', qty: 2 }]);
+    expect(tw.local.order.tags.listLength).toBe(0);
+    expect(tw.local.lines.listToNativeArray()).toEqual([{ sku: 'b', qty: null }, { sku: null, qty: 5 }]);
+    expect(tw.local.names.listToNativeArray()).toEqual(['x', 'y']);
+    expect(typeOfObject(tw.local.order.customer)).toBe('Customer');
+  });
+
+  it('are recognised as generated, and a default a person wrote is not', () => {
+    for (const text of Object.values(DEFAULTS)) expect(isGeneratedDefault(text), text).toBe(true);
+    expect(isGeneratedDefault('new tw.object.Order()')).toBe(false);
+    expect(isGeneratedDefault('var autoObject = new tw.object.Order();\nautoObject.id = tw.local.next();\nautoObject')).toBe(false);
+    expect(isGeneratedDefault('var autoObject = new tw.object.Order();\nlet x = 1;\nautoObject')).toBe(false);
+    expect(isGeneratedDefault('var autoObject = new tw.object.Order();\nautoObject.id = "a";')).toBe(false);
+  });
+
+  it('are left out of the ES5 check and lint (not counted), a default a person wrote is checked', () => {
+    const entry = (holder: string, text: string): ScriptEntry => ({
+      scope: 'app',
+      objectKind: 'service',
+      objectName: 'S',
+      objectId: '1.s',
+      holder,
+      holderId: holder,
+      holderKind: 'variable',
+      kind: 'default',
+      clientSide: false,
+      parts: [{ text, checkKind: 'default' }],
+    } as unknown as ScriptEntry);
+    const result = checkScripts([...Object.entries(DEFAULTS).map(([n, t]) => entry(n, t)), entry('mine', 'var a = [];\nlet b = a.listLength;\nb')], { es5: true, lint: true });
+    expect(result.checked).toBe(1);
+    expect(result.problems.map((p) => [p.holder, p.feature])).toEqual([
+      ['mine', 'let-const'],
+      ['mine', 'twlist-on-native'],
+    ]);
   });
 });

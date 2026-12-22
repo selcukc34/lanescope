@@ -337,8 +337,9 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
    * A tw for this object: tw.local holds the inputs, outputs and private
    * variables. A value the caller gives wins; otherwise a variable's default
    * (JavaScript, evaluated in declaration order: inputs, outputs, private
-   * variables) applies; otherwise an input is null, a list undefined, any
-   * other variable null.
+   * variables) applies; otherwise, in a service, the variable is undefined
+   * (observed on BAW 23.0.2); in a BPD an input is null, a list undefined,
+   * any other variable null (not measured).
    */
   createTw(options: AppTwOptions = {}): Tw {
     const state = newState(this.app.registry, options.timeout ?? this.app.timeout, options.clock);
@@ -377,9 +378,11 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       }
       if (variable.hasDefault && variable.defaultValue !== undefined && variable.defaultValue.trim() !== '') {
         const source = { object: this.model.name, node: variable.name, kind: 'default' };
-        local[variable.name] = fromScript(execute(tw, variable.defaultValue, source, 'expression').value, state);
+        local[variable.name] = fromScript(execute(tw, variable.defaultValue, source, 'default').value, state);
       } else if (!Object.hasOwn(local, variable.name)) {
-        local[variable.name] = role !== 'input' && variable.isList ? undefined : null;
+        // A service flow (observed on BAW 23.0.2, golden tests): every variable without a default is undefined, inputs too.
+        // A BPD (not measured yet): an input is null, a list undefined, any other variable null.
+        local[variable.name] = this.model.kind === 'service' || (role !== 'input' && variable.isList) ? undefined : null;
       }
     }
     return tw;

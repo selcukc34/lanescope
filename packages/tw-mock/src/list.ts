@@ -94,7 +94,8 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
       if (typeof prop === 'symbol') {
         if (prop === ITEMS) return store;
         if (prop === Symbol.iterator) return () => store[Symbol.iterator]();
-        if (prop === Symbol.toStringTag) return 'TWList';
+        // Object.prototype.toString gives "[object TWObject]", as on BAW (golden tests).
+        if (prop === Symbol.toStringTag) return 'TWObject';
         if (prop === INSPECT) return () => [...store];
         return undefined;
       }
