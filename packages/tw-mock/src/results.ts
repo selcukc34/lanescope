@@ -93,6 +93,26 @@ export interface ResultsSummary {
     /** Obsolete snapshots --update-snapshots removed (added later in version 2). */
     removed?: number;
   };
+  /** Cases that ran with the inputs scaffold wrote, never changed (added later in version 2). */
+  placeholders?: number;
+  /** Cases whose change other steps read, and how many steps (added later in version 2). */
+  impact?: { cases: number; steps: number };
+}
+
+/** A step that reads what a failed or changed case's step wrote (added later in version 2). */
+export interface ResultsImpact {
+  path: string;
+  writer: { kind: RanStep['kind']; node: { name: string; id: string } };
+  readers: Array<{
+    kind: RanStep['kind'];
+    node: { name: string; id: string };
+    /** A call: the inputs that pass the path on. */
+    inputs?: string[];
+    /** The case that runs the step alone, by file, line and name; null: none. */
+    case: { file: string; line: number | null; name: string } | null;
+    /** A case that runs the writer and then the step (a chain or a gateway case); null: none. */
+    with: { file: string; line: number | null; name: string } | null;
+  }>;
 }
 
 export interface ResultsCase {
@@ -116,6 +136,10 @@ export interface ResultsCase {
   thrown: { code: string; message: string | null; node: string | null } | null;
   scriptError: { object: string; node: string; kind: string; line: number | null; message: string } | null;
   calls: Record<string, number>;
+  /** The case ran with its inputs as scaffold wrote them (added later in version 2; only when true). */
+  placeholders?: true;
+  /** The steps that read what this failed or changed case wrote (added later in version 2; only when there are some). */
+  impact?: ResultsImpact[];
 }
 
 export interface ResultsFile {

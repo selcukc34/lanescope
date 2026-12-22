@@ -1,5 +1,6 @@
 # tw-mock tests for process "Dispatch Order", scaffolded from OrderApp.twx.
 # Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.
+# Replace placeholder values (0, "") with realistic ones: snapshots only catch changes on the paths these values take.
 # Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
 process:
   name: Dispatch Order
@@ -59,3 +60,18 @@ cases:
     gateway: Any Lines?
     expect:
       path: Small Van
+  # chain cases: run several steps together so a change in one step shows up in the steps that read its output
+  - name: "chain: Pack: pre-assignments → Pack"
+    # "Pack: pre-assignments" writes tw.local.count; "Pack" reads it
+    # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    steps:
+      - preAssignment: Pack
+      - script: Pack
+  - name: "chain: Pack: pre-assignments, Pack → Pack: post-assignments"
+    # "Pack: pre-assignments" writes tw.local.count; "Pack: post-assignments" reads it
+    # "Pack" writes tw.local.count; "Pack: post-assignments" reads it
+    # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    steps:
+      - preAssignment: Pack
+      - script: Pack
+      - postAssignment: Pack

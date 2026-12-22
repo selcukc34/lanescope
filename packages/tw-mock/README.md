@@ -2,6 +2,22 @@
 
 Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` export in Node with a mock `tw`: script tasks, the pre- and post-assignments of steps and activities, and the conditions of exclusive gateways. Tests are YAML files: no TypeScript needed, only the export from Process Designer. Built on [twx-kit](../twx-kit)'s raw model.
 
+> **Two kinds of files.** Commit both.
+>
+> | File | What it is | Who writes it |
+> | --- | --- | --- |
+> | `tests/*.tw.yaml` | What to run and what to expect: the cases, their inputs, `expect` | **You** (scaffold writes a first version; `scaffold --add-missing` appends cases to it) |
+> | `tests/__snapshots__/*.snap.yaml` | The recorded results of the cases without `expect` | **tw-mock** (`tw-mock test` writes new ones; only `--update-snapshots` changes them) |
+>
+> `tests/__snapshots__/*.scaffold.yaml` is scaffold's note of the values it chose for each case (to count the cases that still run on them); commit it with the test file, or delete it to stop the count.
+
+When a test breaks:
+
+| The change is | Do |
+| --- | --- |
+| **Intended** (you changed the script in BAW and exported again) | Accept it: `tw-mock test --update-snapshots --filter "<case>"`, or write the new value as an `expect` in the case. Then check the steps the impact warning names. |
+| **Not intended** | Fix the script in Process Designer and export again; do not update the snapshot. |
+
 ## Your BAW project under test in 3 commands
 
 Export the process app from Process Designer (a `.twx` file), then:
@@ -38,6 +54,7 @@ From then on `tw-mock test` (in CI `tw-mock test --ci`) fails when a script star
 ```yaml
 # tw-mock tests for service "Quote Order", scaffolded from OrderApp.twx on 2026-12-22.
 # Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.
+# Replace placeholder values (0, "") with realistic ones: snapshots only catch changes on the paths these values take.
 service:
   name: Quote Order                       # and the id: a rename is found and reported
   id: 1.00000000-0000-4000-8000-000000000060
@@ -92,11 +109,50 @@ The scaffolded values are placeholders (`""`, `0`, `false`, the clock): the snap
 4. For a skipped case, fill in `local` (or the stubs) so that its script runs and remove `skip`; when the error is what you mean to test, replace `skip` with the `expect: { error: … }` line its comment gives.
 5. Run `tw-mock test`; when a snapshot changed on purpose, `tw-mock test --update-snapshots` (or `--filter "<case>"` for one case) records it. Review the snapshot changes like code.
 
-`scaffold` never changes a file that exists (it lists it as kept): run it again after a new export to get files for new services; `--force` writes them all again. Files an earlier version of scaffold named after the object as it is (`Quote Order.tw.yaml`) are not renamed: scaffold keeps using such a file for its object (kept, or overwritten with `--force`) and writes no second file under the kebab-case name; rename it yourself if you like (its snapshot file goes with it: `__snapshots__/<name>.snap.yaml`).
+`scaffold` never changes a file that exists (it lists it as kept): run it again after a new export to get files for new services; `--force` writes them all again. `scaffold --add-missing` appends to each existing file the cases it lacks (a new script, a gateway flow, a chain), under `# added by scaffold on <date>`, without touching a line that is there, and writes files for new objects; a case whose step no longer exists is never deleted but reported (`case "Old Step" refers to a step that no longer exists ("Old Step"); its id 2025.… is now "New Step": renamed? write script: New Step`). `--add-missing --dry-run` lists what it would add. Files an earlier version of scaffold named after the object as it is (`Quote Order.tw.yaml`) are not renamed: scaffold keeps using such a file for its object (kept, or overwritten with `--force`) and writes no second file under the kebab-case name; rename it yourself if you like (its snapshot file goes with it: `__snapshots__/<name>.snap.yaml`). The same holds for a file an earlier version named before camelCase was split (`TestServiceFlow` is now `test-service-flow.tw.yaml`, `HTTPClient` `http-client.tw.yaml`; a `testserviceflow.tw.yaml` that exists is kept).
+
+Every scaffolded file starts with `# Replace placeholder values (0, "") with realistic ones: snapshots only catch changes on the paths these values take.` `tw-mock test` counts the cases that still run on the values scaffold chose (`Placeholders: 12 cases ran with placeholder values only …`, and in the HTML report); a case whose inputs you changed is no longer counted. Scaffold notes its values in `__snapshots__/<name>.scaffold.yaml`, so the test file holds no marks.
+
+### Why chain cases?
+
+Each case runs one step with its own fixed input. Say *Compute Total* writes `tw.local.total` and *Apply Discount* reads it, and each has its case. Someone changes *Compute Total* in BAW from `amount * 1.2` to `amount * 1.25`. The *Compute Total* case breaks, the snapshot is updated (the change was intended), and every test is green, though *Apply Discount* now gets 125 instead of 120 in a real run and its case still feeds it 0.
+
+A **chain case** runs the steps together, from the start through the writer to the reader, so the change shows up where it lands:
+
+```yaml
+  # chain cases: run several steps together so a change in one step shows up in the steps that read its output
+  - name: "chain: Compute Total → Apply Discount"
+    # "Compute Total" writes tw.local.total; "Apply Discount" reads it
+    # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    local:
+      customerType: member
+    steps:
+      - script: Compute Total
+      - gateway: Has Total?
+      - script: Log Order
+      - script: Check Customer
+      - gateway: Member?
+      - script: Apply Discount
+```
+
+`scaffold` writes one per reader (a step that reads a `tw.local` path another step writes before it on some way through the flow), with the gateways on the way solved so that the run takes that way; a chain no inputs were found for is commented out with the reason. At most 20 per service or BPD (`--max-chains <n>`), the readers of the most paths first. A call (a nested service or a BPD activity) is a reader too: its input mappings are evaluated (`chain: Apply Discount → Book Round (inputs)`, step `call:`), the callee is not run, and the snapshot holds what it was passed.
+
+And when a case breaks or its snapshot changes, `tw-mock test` names the steps that read what it wrote:
+
+```text
+  ✗ Compute Total
+    tw.local.total changed: 120 → 125
+    If this change is intended, run: tw-mock test --update-snapshots --filter "Compute Total" (or add an expect to the case).
+    impact: tw.local.total (written by Compute Total) is also read by: Apply Discount (tests/data-flow-order.tw.yaml:74; runs with it in "chain: Compute Total → Apply Discount" (tests/data-flow-order.tw.yaml:83)). Its case runs with its own fixed input; check it, or add a chain case.
+...
+Impact: 4 changed results are read by 4 other steps (see above).
+```
+
+A reader that only has its own case reads `(no case)` or its line; the HTML report lists the same under "Impact". What is linked (and what not: `tw.local[name]`, what a callee does inside) is in [docs/design.md](docs/design.md#data-flow).
 
 ## Status
 
-**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine) and for mistakes that run but do not work (lint), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). Not yet: nested calls and running a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine) and for mistakes that run but do not work (lint), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). A call node's input mappings are evaluated (`call:`), but the callee does not run. Not yet: running nested calls and a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
 
 ## Installation
 
@@ -140,7 +196,7 @@ defaults:                           # every case starts from these (deep-merged)
 cases:
   - name: normal order gets surcharge
     local: { amount: 100 }
-    script: Compute Total           # one step: script, preAssignment, postAssignment or gateway
+    script: Compute Total           # one step: script, preAssignment, postAssignment, gateway or call
     expect:
       local: { total: 120 }         # partial: keys not written are not looked at
 
@@ -178,8 +234,9 @@ cases:
 | `clock` | The time scripts see (`new Date()`, `Date.now()`, `new tw.object.Date()`). |
 | `services` | Stubs of `tw.system.executeServiceByName` (below). |
 | `timeout` | The case's time limit in milliseconds, all steps together (default 5000). |
-| `script`, `preAssignment`, `postAssignment`, `gateway` | One step, by node name (else id) or `{ name, id }`. |
-| `steps` | Several steps in order: `- script: …`, `- gateway: …`. The case stops at the first error. |
+| `script`, `preAssignment`, `postAssignment`, `gateway`, `call` | One step, by node name (else id) or `{ name, id }`. `call` is a call node (a nested service, a BPD activity that calls a service or a BPD): its input mappings are evaluated in the case's `tw` as BAW does (an expression; a literal as text; an unmapped input as `null`) and recorded as a call of the node (`expect.calls`, the snapshot); the callee does not run. |
+| `returns` | For a `call` step: the callee's outputs by name (`returns: { roundId: R-1 }`); each is written to the target of its output mapping. Without it the targets are not changed. |
+| `steps` | Several steps in order: `- script: …`, `- gateway: …`, `- call: …`. The case stops at the first error. |
 | `each` | `{ <local name>: [values] }`: one case per value; several keys give every combination. |
 | `expect` | What the case expects (below). Without it, the case is compared with its snapshot. |
 | `skip` | The reason the case does not run (text). It is shown as `○ <name> — skipped: <reason>`, counted apart (`Cases: 28 passed, 2 skipped, 30 total`), and changes no exit code, also with `--ci`. JUnit: `<skipped message="…"/>`; results file: status `skipped`. |
@@ -323,7 +380,9 @@ Exit code: **0** every case passed, **1** a case failed, **2** a test file, `tw-
 - each test file with its cases: status, time, and why a case failed, in the sentences the terminal prints;
 - coverage per service and BPD: a bar, the counts, the scripts that never ran and the gateway flows never taken;
 - the empty scripts (script tasks with no script: not counted);
-- the skip reasons (with the cases) and the warnings.
+- the skip reasons (with the cases) and the warnings;
+- **Impact**: the cases that failed or whose snapshot changed and the steps that read what they wrote, with their cases;
+- how many cases ran with placeholder values only.
 
 The file is self-contained and makes **no network request**: no font, CDN or analytics, no script at all, and a Content Security Policy that allows only its own inline styles. It follows the system's light or dark theme and prints on white. It holds **no script code** by default: the line of a script that failed and the conditions a gateway tested stay on the terminal, because a report is shared and code can hold business logic; `--report-include-code` adds them. Values of `tw.local` appear only where a failure sentence names them (expected and got), never as a dump.
 
@@ -357,6 +416,7 @@ The export must be available to the job; it is ignored by git by default because
 tw-mock scaffold                                  # the one .twx in exports/
 tw-mock scaffold exports/App.twx --service "Price Order" --process "Order BPD" --dry-run
 tw-mock scaffold exports/App.twx --out tests/toolkits-too --include-toolkits --force
+tw-mock scaffold --add-missing --dry-run          # what a new export adds to the files you have
 
 # Every server script, pre/post script, BPD assignment, condition, loop setting,
 # message event script and default value: strict ES5 and lint.
@@ -388,6 +448,8 @@ Run 'tw-mock scaffold --help' for the options.
 | `--service <name>`, `--process <name>` | Only these services or BPDs (a name or an id; each repeatable). An unknown name is an error with the closest names. |
 | `--include-toolkits` | Also the services and BPDs of the packed toolkits (`tw-mock test` finds a toolkit's object when the export has none of that name or id). |
 | `--force` | Overwrite the files that exist (without it they are kept and listed). |
+| `--add-missing` | Append to the files that exist the cases they lack, keep every line of them, and report cases whose step no longer exists; write files for new objects. Not with `--force`. |
+| `--max-chains <n>` | At most n chain cases per service or BPD (default 20); the summary says how many were not written. |
 | `--dry-run` | Write nothing; list what would be written. |
 | `--no-header-date` | No date in the first line of each file (the output is then the same for the same export). |
 
@@ -496,7 +558,10 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 | `app.check({ es5?, lint?, includeClientSide?, includeToolkits? })`, `checkEs5(text, { kind })`, `lintScript(text, { kind })` | The strict ES5 and lint checks over the export (one or both; the empty scripts in `empty`), or over one text. |
 | `analyzeScript(text, kind?)` | What a script reads and writes (by its first use), the types it builds, the services it calls and the BPM error codes it throws (literal ones), the `tw.system` paths it reads and what it uses that tw-mock does not mock. |
 | `summarizeObject(model, registry?)` | The same for a whole service or BPD: inputs, paths that need a value, outputs written, EPVs and environment variables used, services, error codes, gateways and their conditions. |
-| `planScaffold(app, options)`, `writeScaffold(plan, dir, { force, dryRun })` | What `tw-mock scaffold` writes, and the writing. |
+| `planScaffold(app, options)`, `writeScaffold(plan, dir, { force, dryRun })` | What `tw-mock scaffold` writes, and the writing (`options.existing` and `readExistingTests` for `--add-missing`). |
+| `dataFlow(objectOrModel, { calleeOf? })` | The steps of a service or BPD with the `tw.local` paths each reads and writes (a call's input mappings and output targets included), and the writer → reader links (`chainWay` gives the run of a chain). |
+| `app.calleeOf(ref)`, `.call(node)` | The service or BPD a call node calls (when the export or a toolkit holds it); a call node's mappings (`run(tw, { returns })`). |
+| `impactOf(caseResult, flow, cases)`, `impactSentences(impact)` | The impact warning of a case: the steps that read what it changed, and their cases. |
 | `app.scripts()`, `extractScripts(app, dir)`, `initProject(dir)`, `runCli(argv, io)` | What the other commands use. |
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.

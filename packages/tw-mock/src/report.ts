@@ -53,7 +53,7 @@ export function renderReport(results: TestResults, options: ReportOptions = {}):
   const style = STYLE;
   if (/<\/style/i.test(style)) throw new Error('The report styles hold "</style".');
   const title = options.title ?? `tw-mock test report${appName(results) ? `: ${appName(results)}` : ''}`;
-  const body = [header(results, title, options), cards(results), cases(results, options), coverage(results), emptyScripts(results), skipped(results), warnings(results), footer(results, options)].join('\n');
+  const body = [header(results, title, options), cards(results), placeholders(results), cases(results, options), impact(results), coverage(results), emptyScripts(results), skipped(results), warnings(results), footer(results, options)].filter(Boolean).join('\n');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -240,6 +240,42 @@ function skipped(results: TestResults): string {
 </section>`;
 }
 
+/** The cases that ran with scaffold's values only: one line under the cards. */
+function placeholders(results: TestResults): string {
+  const n = results.summary.placeholders ?? 0;
+  if (n === 0) return '';
+  return `<p class="note-line" id="placeholders"><strong>${escapeText(`${plural(n, 'case')} ran with placeholder values only`)}</strong> (as tw-mock scaffold wrote them): replace them with realistic values; snapshots only catch changes on the paths these values take.</p>`;
+}
+
+const STEP_KIND: Record<string, string> = { script: 'script', preAssignment: 'pre-assignment', postAssignment: 'post-assignment', gateway: 'gateway', call: 'call' };
+
+/** The steps that read what a failed or changed case wrote (impact warnings), by case. */
+function impact(results: TestResults): string {
+  const items: string[] = [];
+  for (const f of results.files) {
+    for (const c of f.cases) {
+      if (!c.impact || c.impact.length === 0) continue;
+      const rows = c.impact.map((i) => {
+        const readers = i.readers.map((r) => {
+          const where = (x: { file: string; line: number | null }) => `${x.file}${x.line !== null ? `:${x.line}` : ''}`;
+          const parts = [r.case ? `its case: ${where(r.case)}` : 'no case of its own', r.with ? `runs with it in ${JSON.stringify(r.with.name)} (${where(r.with)})` : ''].filter(Boolean).join('; ');
+          const inputs = r.inputs && r.inputs.length > 0 ? ` (input ${r.inputs.map((x) => `'${x}'`).join(', ')})` : '';
+          return `<li>${escapeText(`${STEP_KIND[r.kind] ?? r.kind} ${JSON.stringify(r.node.name || r.node.id)}${inputs}`)} <span class="muted">${escapeText(parts)}</span></li>`;
+        });
+        return `<li>${escapeText(`${i.path} (written by ${STEP_KIND[i.writer.kind] ?? i.writer.kind} ${JSON.stringify(i.writer.node.name || i.writer.node.id)})`)} is read by:<ul>${readers.join('')}</ul></li>`;
+      });
+      const what = c.status === 'failed' ? 'failed' : c.snapshot === 'updated' ? 'snapshot updated' : 'snapshot changed';
+      items.push(`<li><strong>${escapeText(c.name)}</strong> <span class="muted">${escapeText(`${f.file}, ${what}`)}</span><ul>${rows.join('')}</ul></li>`);
+    }
+  }
+  if (items.length === 0) return '';
+  return `<section id="impact">
+<h2>Impact</h2>
+<p class="muted">The cases of this run that failed or whose snapshot changed, and the other steps that read what they wrote. Each of those runs in its own case with its own fixed input, so it stays green: check it, or add a chain case (tw-mock scaffold --add-missing writes them).</p>
+<ul>${items.join('')}</ul>
+</section>`;
+}
+
 function warnings(results: TestResults): string {
   const byText = new Map<string, string[]>();
   for (const f of results.files) for (const c of f.cases) for (const w of c.warnings) byText.set(w, [...(byText.get(w) ?? []), `${c.name} (${f.file})`]);
@@ -300,6 +336,7 @@ td p{margin:0 0 4px}
 .uncovered{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 20px}
 .uncovered ul{margin:0;padding-left:18px}
 .untested h3{color:var(--muted)}
+.note-line{margin:16px 0 0;padding:8px 12px;border:1px solid var(--line);border-left:4px solid var(--skip);border-radius:6px;background:var(--panel)}
 footer{margin-top:40px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:.85em}
 @media print{:root{--bg:#fff;--fg:#000;--muted:#444;--line:#bbb;--panel:#fff;--track:#e6e6e6;--accent:#2f5bd3}body{font-size:11pt}main{max-width:none;padding:0}tr,.card,.object-coverage{break-inside:avoid}h2,h3{break-after:avoid}.bar,.fill{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 ${WIDTHS}`;

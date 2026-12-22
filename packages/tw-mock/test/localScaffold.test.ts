@@ -11,7 +11,7 @@
 //   every other export: scaffold and test --update-snapshots only, in
 //   local/output/tw-mock/scaffold/other-<n>/
 //
-// Writes counts only (files, cases, errors, skipped cases, "needs a value"; no names, codes
+// Writes counts only (files, cases, chain cases, errors, skipped cases, "needs a value"; no names, codes
 // or values) to local/output/tw-mock/scaffold-totals.json. The exports are
 // not copied: the files name them with twx: (relative, inside local/).
 
@@ -31,6 +31,9 @@ interface Totals {
   skipped: number;
   unreachedPaths: number;
   gatewayAlone: number;
+  chains: number;
+  chainsCommented: number;
+  chainsNotWritten: number;
   skippedObjects: number;
   noCaseRuns: number;
   exit: { scaffold: number; update: number; test?: number };
@@ -58,7 +61,7 @@ async function flow(file: string, dir: string, full: boolean): Promise<Totals> {
   const scaffold = await cli(dir, 'scaffold', twx, '--no-header-date');
   const scaffoldMs = Date.now() - started;
   const plan = planScaffold(await loadTwx(file), { date: false });
-  const sum = (k: 'cases' | 'commented' | 'needsValue' | 'skipped' | 'unreachedPaths' | 'gatewayAlone') => plan.files.reduce((t, f) => t + f[k], 0);
+  const sum = (k: 'cases' | 'commented' | 'needsValue' | 'skipped' | 'unreachedPaths' | 'gatewayAlone' | 'chains' | 'chainsCommented' | 'chainsNotWritten') => plan.files.reduce((t, f) => t + f[k], 0);
   const totals: Totals = {
     files: plan.files.length,
     cases: sum('cases'),
@@ -67,6 +70,9 @@ async function flow(file: string, dir: string, full: boolean): Promise<Totals> {
     skipped: sum('skipped'),
     unreachedPaths: sum('unreachedPaths'),
     gatewayAlone: sum('gatewayAlone'),
+    chains: sum('chains'),
+    chainsCommented: sum('chainsCommented'),
+    chainsNotWritten: sum('chainsNotWritten'),
     skippedObjects: plan.skipped.length,
     noCaseRuns: plan.skipped.filter((s) => s.reason === 'no case runs').length,
     exit: { scaffold: scaffold.code, update: -1 },
@@ -134,8 +140,8 @@ describe.skipIf(all.length === 0 || !LOCAL_OUTPUT_DIR)('scaffold on local export
       if (totals.files > 0) expect(totals.update).toMatchObject({ errors: 0, fileErrors: 0 });
     }
     const sum = Object.values(report).reduce(
-      (t, r) => ({ files: t.files + r.files, cases: t.cases + r.cases, errors: t.errors + r.update.errors, skipped: t.skipped + r.update.skipped, failed: t.failed + r.update.failed, needsValue: t.needsValue + r.needsValue }),
-      { files: 0, cases: 0, errors: 0, skipped: 0, failed: 0, needsValue: 0 },
+      (t, r) => ({ files: t.files + r.files, cases: t.cases + r.cases, chains: t.chains + r.chains, errors: t.errors + r.update.errors, skipped: t.skipped + r.update.skipped, failed: t.failed + r.update.failed, needsValue: t.needsValue + r.needsValue }),
+      { files: 0, cases: 0, chains: 0, errors: 0, skipped: 0, failed: 0, needsValue: 0 },
     );
     mkdirSync(LOCAL_OUTPUT_DIR!, { recursive: true });
     writeFileSync(path.join(LOCAL_OUTPUT_DIR!, 'scaffold-totals.json'), `${JSON.stringify({ exports: Object.keys(report).length, total: sum, byExport: report }, null, 2)}\n`);

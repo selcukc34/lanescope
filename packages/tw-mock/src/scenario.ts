@@ -15,7 +15,7 @@
 // runs its steps in order on it and stops at the first error. A case
 // without `expect` is compared with its snapshot, when one is given.
 
-import { type TwMockApp, type TwMockAssignments, type TwMockGateway, type TwMockProcess, type TwMockScript, type TwMockService } from './app';
+import { type TwMockApp, type TwMockAssignments, type TwMockCall, type TwMockGateway, type TwMockProcess, type TwMockScript, type TwMockService } from './app';
 import { TwMockBpmError, TwMockError, TwMockLookupError, TwMockScriptError } from './errors';
 import type { GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
@@ -25,8 +25,8 @@ import { DEFAULT_TIMEOUT_MS, stateOf, twWarnings, type Tw } from './tw';
 import { deepMerge, fromCaller } from './values';
 import type { LogEntry } from './vm';
 
-/** What a step runs: a script task, the pre- or post-assignments of a node, a gateway decision. */
-export const STEP_KINDS = ['script', 'preAssignment', 'postAssignment', 'gateway'] as const;
+/** What a step runs: a script task, the pre- or post-assignments of a node, a gateway decision, the input (and output) mappings of a call. */
+export const STEP_KINDS = ['script', 'preAssignment', 'postAssignment', 'gateway', 'call'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /** One step: exactly one of its keys. */
@@ -79,8 +79,10 @@ export interface ScenarioCase extends ScenarioInputs, ScenarioStep {
   name: string;
   /** The case does not run: the reason, shown in the output (it does not change the exit code). */
   skip?: string;
-  /** Steps in order, on the same tw (instead of a single script, preAssignment, postAssignment or gateway). */
+  /** Steps in order, on the same tw (instead of a single script, preAssignment, postAssignment, gateway or call). */
   steps?: ScenarioStep[];
+  /** The values the callee of each call step returns, by output name: the call's output mappings write them. */
+  returns?: Record<string, unknown>;
   /** One case per value (per combination, for several keys): tw.local.<key> set to it, the value added to the name. */
   each?: Record<string, unknown[]>;
   /** Without it, the case is compared with its snapshot. */
@@ -284,7 +286,7 @@ export function checkScenario(scenario: Scenario): Array<{ at: Array<string | nu
   scenario.cases.forEach((c, i) => {
     const single = STEP_KINDS.filter((k) => c[k] !== undefined);
     if (c.steps !== undefined && single.length > 0) out.push({ at: ['cases', i, single[0]], message: `give either steps or ${single[0]}, not both.` });
-    else if (c.steps === undefined && single.length === 0) out.push({ at: ['cases', i], message: `case ${quote(c.name)} runs nothing: give script, preAssignment, postAssignment, gateway or steps.` });
+    else if (c.steps === undefined && single.length === 0) out.push({ at: ['cases', i], message: `case ${quote(c.name)} runs nothing: give script, preAssignment, postAssignment, gateway, call or steps.` });
     else if (single.length > 1) out.push({ at: ['cases', i, single[1]], message: `give one of ${single.join(' and ')}; for several, use steps.` });
     (c.steps ?? []).forEach((step, j) => {
       try {
@@ -362,6 +364,7 @@ function errorCase(c: ExpandedCase, problem: { at: Array<string | number>; messa
 /** A step ready to run. */
 type Runner =
   | { kind: 'script' | 'preAssignment' | 'postAssignment'; node: { name: string; id: string }; run: TwMockScript | TwMockAssignments }
+  | { kind: 'call'; node: { name: string; id: string }; run: TwMockCall }
   | { kind: 'gateway'; node: { name: string; id: string }; run: TwMockGateway; flows: Array<{ name: string; targetName: string; condition?: string; isDefault: boolean }> };
 
 function resolveStep(object: TwMockService | TwMockProcess, kind: StepKind, ref: TwMockRef): Runner {
@@ -384,6 +387,7 @@ function resolveStep(object: TwMockService | TwMockProcess, kind: StepKind, ref:
       }));
     return { kind, node, run, flows };
   }
+  if (kind === 'call') return { kind, run: object.call(ref), node: nodeOf() };
   const run = kind === 'script' ? object.script(ref) : kind === 'preAssignment' ? object.preAssignment(ref) : object.postAssignment(ref);
   return { kind, node: nodeOf(), run };
 }
@@ -467,6 +471,12 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
           decisions.push({ runner, decision });
           r.logs.push(...decision.logs);
           lookupWarnings.push(...decision.warnings);
+        } else if (runner.kind === 'call') {
+          // The callee does not run: what the call passes is the result (and, with returns, what its output mappings write).
+          const out = runner.run.run(tw, { timeout: left, ...(c.returns ? { returns: c.returns } : {}) });
+          calls.push({ service: runner.run.name, inputs: toSnapshotValue(out.inputs) ?? null });
+          r.logs.push(...out.logs);
+          lookupWarnings.push(...out.warnings);
         } else {
           const out = runner.run.run(tw, { timeout: left });
           r.logs.push(...out.logs);
@@ -518,6 +528,8 @@ function scriptLabel(err: TwMockScriptError, what: string): string {
   const node = quote(err.node);
   if (err.kind === 'server') return `Script ${node} of ${object}`;
   if (err.kind === 'default') return `The default value of tw.local.${err.node} of ${object}`;
+  const mapping = /^(input|output)Mapping\((.*)\)$/.exec(err.kind);
+  if (mapping) return `The ${mapping[1]} mapping ${quote(mapping[2])} of call ${node} of ${object}`;
   const flow = /^flowCondition\((.*)\)$/.exec(err.kind);
   if (flow) return `The condition of flow ${quote(flow[1])} at gateway ${node} of ${object}`;
   const assignment = /^(pre|post)Assignment(?:\[(\d+)\])?$/.exec(err.kind);
@@ -531,8 +543,11 @@ function failureOf(err: TwMockScriptError, runners: readonly Runner[]): ScriptFa
   if (err.line !== undefined) out.line = err.line;
   let text: string | undefined = err.condition;
   if (text === undefined) {
-    const runner = runners.find((x) => x.kind !== 'gateway' && x.node.name === err.node);
-    if (runner && runner.kind !== 'gateway') {
+    const call = /^inputMapping\((.*)\)$/.exec(err.kind);
+    const callRunner = runners.find((x) => x.kind === 'call' && x.node.name === err.node);
+    if (call && callRunner?.kind === 'call') text = callRunner.run.inputs.find((i) => i.name === call[1])?.value;
+    const runner = call ? undefined : runners.find((x) => x.kind !== 'gateway' && x.kind !== 'call' && x.node.name === err.node);
+    if (runner && runner.kind !== 'gateway' && runner.kind !== 'call') {
       const run = runner.run;
       if ('text' in run) text = run.text;
       else {

@@ -29,6 +29,11 @@ import { renderReport } from './report';
 import { coverageLine, RESULTS_SCHEMA, type Coverage, type ObjectCoverage, type ResultsExport, type ResultsSummary, type TestResults } from './results';
 import { flowObjectsOf } from './scripts';
 import { VERSION } from './version';
+import { dataFlow, type DataFlow } from './dataFlow';
+import { impactOf, impactSentences, type CaseImpact, type IndexedCase } from './impact';
+import { inputsFingerprint, parseScaffoldMeta } from './scaffoldMeta';
+import { findByIdentity, type TwMockRef } from './identity';
+import { stepsOf, type StepKind } from './scenario';
 import { parseScenarioYaml, TwMockScenarioFileError, type ScenarioFile, type ScenarioFileProblem } from './yamlScenario';
 
 export interface TestOptions {
@@ -89,6 +94,10 @@ interface FileRun {
   snapshotsRemoved?: number;
   /** Stored snapshots no case without expect has the name of (removed with --update-snapshots). */
   obsoleteSnapshots?: string[];
+  /** The names of the cases that ran with the inputs scaffold wrote (its sidecar's fingerprint). */
+  placeholders?: Set<string>;
+  /** Per case name: the steps that read what it changed. */
+  impact?: Map<string, CaseImpact[]>;
 }
 
 /** Runs the test files; returns the exit code. */
@@ -145,6 +154,7 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
     }
     run.result = runScenario(app, run.parsed.scenario, { filter: options.filter, snapshots, updateSnapshots: options.updateSnapshots, ci: options.ci, writeNewSnapshots: !options.ci });
     writeSnapshots(run, snapshotPath, snapshots, options, cwd);
+    run.placeholders = placeholderCases(run, path.join(path.dirname(snapshotPath), `${path.basename(file).replace(TEST_FILE, '')}.scaffold.yaml`));
     for (const c of run.result.cases) {
       if (c.status === 'error' && c.errorAt) {
         const pos = run.parsed.positionOf(c.errorAt);
@@ -160,6 +170,7 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
     }
   }
 
+  addImpact(runs);
   const coverage = coverageOfRuns(runs, options.coverageAll === true);
   const durationMs = Date.now() - started;
   const summary = summarize(runs);
@@ -314,6 +325,85 @@ function rel(cwd: string, file: string): string {
 
 type Summary = ResultsSummary;
 
+// --- Placeholders and impact ------------------------------------------------
+
+/** The cases that ran with their inputs as scaffold wrote them (the fingerprint in the scaffold sidecar). */
+function placeholderCases(run: FileRun, metaPath: string): Set<string> {
+  const out = new Set<string>();
+  if (!existsSync(metaPath) || !run.result || !run.parsed) return out;
+  let meta;
+  try {
+    meta = parseScaffoldMeta(readFileSync(metaPath, 'utf8'));
+  } catch {
+    return out;
+  }
+  const expanded = new Map(expandCases(run.parsed.scenario).map((c) => [c.name, c]));
+  for (const c of run.result.cases) {
+    if (c.status !== 'passed' && c.status !== 'failed') continue;
+    const entry = meta.get(c.name);
+    const e = expanded.get(c.name);
+    if (entry && e && inputsFingerprint(e) === entry.inputs) out.add(c.name);
+  }
+  return out;
+}
+
+/**
+ * For each case that failed or whose snapshot changed (or was rewritten):
+ * the steps of its object that read what its steps wrote, with the case
+ * that tests each (in any test file of the run on that object).
+ */
+function addImpact(runs: FileRun[]): void {
+  const affected = (c: CaseResult) => c.status === 'failed' || c.snapshotStatus === 'changed' || c.snapshotStatus === 'updated';
+  if (!runs.some((r) => r.result?.cases.some(affected))) return;
+  const flows = new Map<string, DataFlow | undefined>();
+  const indexes = new Map<string, IndexedCase[]>();
+  const keyOf = (run: FileRun) => (run.result?.object && run.twx !== undefined ? `${run.twx}\u0000${run.result.object.kind}\u0000${run.result.object.id}` : undefined);
+  const objectOf = (run: FileRun) => {
+    const app = run.app as TwMockApp;
+    const o = run.result?.object as NonNullable<ScenarioResult['object']>;
+    const before = app.warnings.length;
+    try {
+      return o.kind === 'service' ? app.service({ id: o.id }) : app.process({ id: o.id });
+    } catch {
+      return undefined;
+    } finally {
+      app.warnings.length = before;
+    }
+  };
+  for (const run of runs) {
+    const key = keyOf(run);
+    if (!key || !run.parsed || !run.app) continue;
+    const object = objectOf(run);
+    if (!object) continue;
+    if (!flows.has(key)) flows.set(key, dataFlow(object));
+    const list = indexes.get(key) ?? [];
+    run.parsed.scenario.cases.forEach((c, i) => {
+      const steps = stepsOf(c).flatMap((st) => {
+        const [kind, ref] = Object.entries(st)[0] as [StepKind, TwMockRef];
+        try {
+          const node = findByIdentity(object.model.nodes, ref, 'Node').item;
+          return [{ kind, node: { name: node.name, id: node.id } }];
+        } catch {
+          return [];
+        }
+      });
+      const line = run.parsed?.positionOf(['cases', i])?.line;
+      list.push({ file: run.file, ...(line !== undefined ? { line } : {}), name: c.name, steps });
+    });
+    indexes.set(key, list);
+  }
+  for (const run of runs) {
+    const key = keyOf(run);
+    const flow = key ? flows.get(key) : undefined;
+    if (!key || !flow || !run.result) continue;
+    for (const c of run.result.cases) {
+      if (!affected(c)) continue;
+      const impact = impactOf(c, flow, indexes.get(key) ?? []);
+      if (impact.length > 0) (run.impact ??= new Map()).set(c.name, impact);
+    }
+  }
+}
+
 // --- Coverage -----------------------------------------------------------
 
 /**
@@ -401,7 +491,17 @@ function summarize(runs: readonly FileRun[]): Summary {
     s.skipped += run.result.skipped;
     s.filteredOut += run.result.filteredOut;
     for (const c of run.result.cases) if (c.snapshotStatus && c.snapshotStatus !== 'unchanged') s.snapshots[c.snapshotStatus]++;
+    s.placeholders = (s.placeholders ?? 0) + (run.placeholders?.size ?? 0);
   }
+  const readers = new Set<string>();
+  let impacted = 0;
+  for (const run of runs) {
+    for (const impact of run.impact?.values() ?? []) {
+      impacted++;
+      for (const i of impact) for (const r of i.readers) readers.add(`${run.result?.object?.id}\u0000${r.kind}\u0000${r.node.id}`);
+    }
+  }
+  if (impacted > 0) s.impact = { cases: impacted, steps: readers.size };
   return s;
 }
 
@@ -420,7 +520,10 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
       for (const l of p.excerpt ?? []) lines.push(`      ${l}`);
       if (options.verbose) for (const l of p.parser ?? []) lines.push(`    parser: ${l}`);
     }
-    for (const c of run.result?.cases ?? []) lines.push(...renderCase(c, options));
+    for (const c of run.result?.cases ?? []) {
+      lines.push(...renderCase(c, options));
+      for (const sentence of impactSentences(run.impact?.get(c.name) ?? [])) lines.push(`    impact: ${sentence}`);
+    }
     if (run.snapshotFile) {
       const removed = run.snapshotsRemoved ? `${run.snapshotsRemoved} obsolete removed` : '';
       lines.push(`  snapshots: ${run.snapshotsWritten ? `${plural(run.snapshotsWritten, 'case')} written${removed ? `, ${removed}` : ''} to` : `${removed} from`} ${run.snapshotFile}`);
@@ -445,6 +548,8 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
     const what = `${plural(s.snapshots.obsolete, 'obsolete snapshot')} (a case removed or renamed, or one that now has expect): tw-mock test --update-snapshots removes ${s.snapshots.obsolete === 1 ? 'it' : 'them'}${options.verbose ? '' : `; --verbose names ${s.snapshots.obsolete === 1 ? 'it' : 'them'}`}.`;
     lines.push(options.ci ? `Warning: ${what}` : `  ${what}`);
   }
+  if (s.impact) lines.push(`Impact: ${s.impact.cases} changed result${s.impact.cases === 1 ? ' is' : 's are'} read by ${plural(s.impact.steps, 'other step')} (see above).`);
+  if (s.placeholders) lines.push(`Placeholders: ${s.placeholders} case${s.placeholders === 1 ? '' : 's'} ran with placeholder values only (as scaffold wrote them): replace them with realistic values; snapshots only catch changes on the paths these values take.`);
   const unread = runs.filter((r) => r.problems.length > 0 && !r.result).length;
   const unreadNote = unread > 0 ? `; ${unread} file${unread === 1 ? '' : 's'} could not be read; ${unread === 1 ? 'its' : 'their'} objects are not counted` : '';
   if (coverage.objects.length > 0 || unread > 0) lines.push(`${coverageLine(coverage)} (${options.report !== undefined ? `details in ${options.report}` : 'run with --report for details'}${unreadNote})`);
@@ -511,6 +616,8 @@ function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs
         thrown: c.thrown ? { code: c.thrown.code, message: c.thrown.message ?? null, node: c.thrown.node ?? null } : null,
         scriptError: c.scriptError ? { object: c.scriptError.object, node: c.scriptError.node, kind: c.scriptError.kind, line: c.scriptError.line ?? null, message: c.scriptError.message } : null,
         calls: countCalls(c),
+        ...(run.placeholders?.has(c.name) ? { placeholders: true as const } : {}),
+        ...(run.impact?.has(c.name) ? { impact: run.impact.get(c.name) } : {}),
       })),
     })),
   };

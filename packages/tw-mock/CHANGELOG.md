@@ -4,6 +4,14 @@
 
 ### Added
 
+- Data flow: `dataFlow(object)` lists the steps of a service or BPD (server scripts, pre/post assignments, gateway conditions, call nodes) with the `tw.local` paths each reads and writes, and the writer → reader links where the reader can run after the writer (same node later, or a node the flows lead to; loops included; paths that hold each other linked both ways; dynamic access links nothing). A call node reads what its input mapping expressions read and writes its output targets.
+- The `call` step (`call: <node>`): evaluates a call node's input mappings in the case's `tw` as BAW does (an expression; a literal as text; an unmapped input as `null`), records them as a call (`expect.calls`, `calls:` in the snapshot) and does not run the callee; `returns: { <output>: value }` writes the callee's outputs to their targets. `app.calleeOf(ref)`, `.call(node)` (`TwMockCall`) in the library.
+- Chain cases: `tw-mock scaffold` writes, per step that reads what another step writes, a case that runs the shortest way from the start through the writer to the reader (`chain: Compute Total → Apply Discount`, `chain: Apply Discount → Book Round (inputs)` for a call), gateways on the way solved, no expect; a chain no inputs make run that way is commented out with the reason. At most 20 per object (`--max-chains <n>`); the summary counts the rest.
+- Impact warnings: when a case fails or its snapshot changes, `tw-mock test` names the other steps that read what it wrote, with their own case (file and line, or "no case") and a case that runs them together (`impact: tw.local.total (written by Compute Total) is also read by: Apply Discount (tests/price-order.tw.yaml:42). Its case runs with its own fixed input; check it, or add a chain case.`; a call: `is passed to Book Round (input 'amount')`); a summary line, `impact` in the results file, an "Impact" section in the HTML report.
+- `tw-mock scaffold --add-missing`: appends to existing test files the cases they lack (a new script, a gateway flow, a chain), each under `# added by scaffold on <date>`, without changing a line that is there; writes files for new objects; reports cases whose step no longer exists (with the new name when the id is still there) and never deletes them; with `--dry-run` lists what it would add.
+- Placeholder values: every scaffolded file says to replace them; scaffold notes the values it chose in `__snapshots__/<name>.scaffold.yaml`, and `tw-mock test` counts the cases that still run on them (`Placeholders: 12 cases ran with placeholder values only …`; results file and HTML report).
+- README: "Two kinds of files" (test files and snapshots), what to do when a test breaks, and "Why chain cases?".
+
 - `tw-mock check` lints the scripts: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a variable or property path that was last given `[]` or `{}` in the same script (`listLength is undefined on a JavaScript array (the loop never runs); use .length, or create the list with new tw.object.listOf.<Type>()`). `--lint` runs only this check; `lintScript(text, { kind })` in the library. At run time, reading `listLength` of a value that is not a list warns once per case.
 - Empty script tasks: `check` lists them as a note (not a problem, no exit code change); `scaffold` writes a comment instead of a case (`# Timer fired: empty script, nothing to test`) and counts them; the HTML report lists them under "Empty scripts"; coverage leaves them out (`coverage.objects[].empty`).
 - `tw-mock <command> --help` (and `tw-mock help <command>`) prints the options of one command.
@@ -35,6 +43,9 @@
 - A flow condition compiles only when its turn comes; its error names the gateway, the flow and the condition text.
 
 ### Changed
+
+- Scaffolded file names split camelCase (`TestServiceFlow` → `test-service-flow.tw.yaml`, `HTTPClient` → `http-client.tw.yaml`); a file named before is kept under its name.
+- A gateway case searches over the literals of every script that reads a path, not only the first (some gateway cases now get other values).
 
 - `check`, `extract` and `scaffold` without a file use the exports folder of `tw-mock.config.json` (`check`: every export there; `extract`, `scaffold`: the one there, or a list and "give one").
 - `tw-mock check` runs strict ES5 and lint by default; `--es5` is no longer required (it now picks the ES5 check alone). A clean export is one line (`✓ App.twx: 11 scripts checked, no problems.`); the summary reads `3 problems in 2 of 11 scripts`. `app.check` takes `{ es5?, lint? }`; a problem has `check`, a result `empty`.

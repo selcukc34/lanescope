@@ -1,5 +1,6 @@
 # tw-mock tests for service "Price Order", scaffolded from OrderApp.twx.
 # Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.
+# Replace placeholder values (0, "") with realistic ones: snapshots only catch changes on the paths these values take.
 # Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
 service:
   name: Price Order

@@ -27,7 +27,7 @@
 // export gives the same files (the header's date apart).
 
 import { parseExpressionAt, type Node } from 'acorn';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { stringify } from 'yaml';
 import { SYSTEM_DATA_TYPES, type TwxFile, type TwxNode, type TwxProcess, type TwxService } from 'twx-kit';
@@ -39,8 +39,13 @@ import { kebabName, safeSegment, shortId, writeInside } from './paths';
 import { runScenario, type CaseResult, type Scenario, type ScenarioCase, type ScenarioExpect, type ScenarioInputs, type ScenarioStep, type StepKind } from './scenario';
 import { emptyScriptsOf, flowObjectsOf } from './scripts';
 import { summarizeObject, wayTo, type AnalysedScript, type GatewayFlowSummary, type GatewaySummary, type ObjectSummary, type VariableSummary } from './summary';
+import { chainWay, dataFlow, sameStep, STEP_ORDER, type DataFlow, type DataFlowLink, type DataFlowStep } from './dataFlow';
 import { deepMerge, isPlainObject } from './values';
-import { parseScenarioYaml } from './yamlScenario';
+import { parseScenarioYaml, type ScenarioFile } from './yamlScenario';
+import { parse as parseYaml, parseDocument, isMap, isSeq, isScalar, LineCounter } from 'yaml';
+import { findByIdentity } from './identity';
+import { expandCases, stepsOf } from './scenario';
+import { hasMadeUpValues, inputsFingerprint, parseScaffoldMeta, renderScaffoldMeta, type ScaffoldMetaCase } from './scaffoldMeta';
 
 /** The clock every scaffolded file starts with. */
 export const SCAFFOLD_CLOCK = '2026-01-01T09:00:00.000Z';
@@ -48,6 +53,12 @@ export const SCAFFOLD_CLOCK = '2026-01-01T09:00:00.000Z';
 const PROBE_TIMEOUT_MS = 500;
 /** Probes per case at most (the search for inputs). */
 const PROBE_BUDGET = 150;
+/** Chain cases per service or BPD at most (--max-chains). */
+export const DEFAULT_MAX_CHAINS = 20;
+/** The comment chain cases start with. */
+export const CHAIN_SECTION = 'chain cases: run several steps together so a change in one step shows up in the steps that read its output';
+/** The line every scaffolded file starts its header with after the first one. */
+export const PLACEHOLDER_NOTE = 'Replace placeholder values (0, "") with realistic ones: snapshots only catch changes on the paths these values take.';
 
 export interface ScaffoldOptions {
   /** Only these services (names or ids). With processes: only those objects. */
@@ -62,14 +73,36 @@ export interface ScaffoldOptions {
   date?: string | false;
   /** The `twx:` line of a file (relative to the file), or undefined for none. */
   twxFor?: (file: string) => string | undefined;
+  /** Chain cases per object at most (default 20); the others are counted and named in a comment. */
+  maxChains?: number;
+  /**
+   * --add-missing: the test file an object already has (any name). Its cases,
+   * comments and order are kept; the cases it lacks are appended.
+   */
+  existing?: (object: { kind: 'service' | 'process'; name: string; id: string; toolkit?: string }) => ExistingTestFile | undefined;
+}
+
+/** A test file that exists, for --add-missing. */
+export interface ExistingTestFile {
+  /** Relative to the output folder, "/" separators. */
+  file: string;
+  text: string;
+  parsed: ScenarioFile;
+  /** Its scaffold sidecar (__snapshots__/<name>.scaffold.yaml), when there is one. */
+  meta: ReadonlyMap<string, ScaffoldMetaCase>;
 }
 
 /** One file to write. */
 export interface ScaffoldFile {
   /** Relative to the output folder, "/" separators. */
   file: string;
-  /** The name an earlier scaffold gave the file (the object's name as it is): when only that file exists, it is the file (kept, or overwritten with --force). */
-  legacyFile?: string;
+  /**
+   * The names earlier versions of scaffold gave the file (kebab-case without
+   * camelCase words apart, "testserviceflow.tw.yaml"; the object's name as
+   * it is, "TestServiceFlow.tw.yaml"): when only one of them exists, it is
+   * the file (kept, or overwritten with --force), never renamed.
+   */
+  legacyFiles?: string[];
   kind: 'service' | 'process';
   name: string;
   id: string;
@@ -92,6 +125,22 @@ export interface ScaffoldFile {
   gatewayAlone: number;
   /** Server script tasks with no script: a comment each, no case. */
   emptyScripts: string[];
+  /** Chain cases written (active; included in cases). */
+  chains: number;
+  /** Chain cases written commented out (no inputs found that take their way). */
+  chainsCommented: number;
+  /** Chains left out by maxChains. */
+  chainsNotWritten: number;
+  /** The scaffold sidecar (__snapshots__/<name>.scaffold.yaml): a fingerprint of each case's inputs and its steps' ids. */
+  meta: string;
+  /** new: a file to write; add: cases appended to a file that exists (--add-missing). */
+  mode: 'new' | 'add';
+  /** add: the cases appended (name, commented out or not, what it is). */
+  added?: Array<{ name: string; commented: boolean; what: 'script' | 'gateway' | 'chain' | 'throws' }>;
+  /** add: cases of the file whose steps the export no longer has, and why. */
+  stale?: string[];
+  /** add: the cases could not be appended (the file's shape); nothing is written. */
+  cannotAdd?: string;
 }
 
 /** An object left out, and why. */
@@ -118,8 +167,8 @@ interface Candidate {
   toolkit?: string;
   /** The file, relative to the output folder. */
   out: string;
-  /** The name scaffold gave the file before file names were kebab-case. */
-  legacyOut: string;
+  /** The names scaffold gave the file before (kebab-case without camelCase words apart; the object's name as it is). */
+  legacyOuts: string[];
 }
 
 /** The files `tw-mock scaffold` writes for an export opened with loadTwx (toolkits loaded). Writes nothing. */
@@ -165,6 +214,7 @@ function candidatesOf(app: TwMockApp, options: ScaffoldOptions): Candidate[] {
   for (const scope of scopes) {
     const taken = new Set<string>();
     const legacyTaken = new Set<string>();
+    const oldTaken = new Set<string>();
     for (const model of flowObjectsOf(scope.file)) {
       // Two packed snapshots of one toolkit: the first is kept.
       if (seen.has(model.id)) continue;
@@ -175,11 +225,17 @@ function candidatesOf(app: TwMockApp, options: ScaffoldOptions): Candidate[] {
       if (taken.has(name)) name = `${base}-${shortId(model.id)}`;
       for (let n = 2; taken.has(name); n++) name = `${base}-${shortId(model.id)}-${n}`;
       taken.add(name);
-      // The name scaffold gave files before (the object's name as it is): a file of that name is kept, not written again under the new name.
+      // The names scaffold gave files before (kebab-case with camelCase words together; the object's name as it is): a file of such a name is kept, not written again under the new name.
       let legacy = safeSegment(model.name || model.id);
       if (legacyTaken.has(legacy.toLowerCase())) legacy = safeSegment(`${model.name}~${model.id}`);
       legacyTaken.add(legacy.toLowerCase());
-      all.push({ model, file: scope.file, ...(scope.toolkit !== undefined ? { toolkit: scope.toolkit } : {}), out: `${scope.folder}${name}.tw.yaml`, legacyOut: `${scope.folder}${legacy}.tw.yaml` });
+      const oldBase = kebabName(model.name, { camelCase: false }) || `object-${shortId(model.id)}`;
+      let oldKebab = oldBase;
+      if (oldTaken.has(oldKebab)) oldKebab = `${oldBase}-${shortId(model.id)}`;
+      oldTaken.add(oldKebab);
+      const out = `${scope.folder}${name}.tw.yaml`;
+      const legacyOuts = [...new Set([`${scope.folder}${oldKebab}.tw.yaml`, `${scope.folder}${legacy}.tw.yaml`])].filter((f) => f !== out);
+      all.push({ model, file: scope.file, ...(scope.toolkit !== undefined ? { toolkit: scope.toolkit } : {}), out, legacyOuts });
     }
   }
   const services = options.services ?? [];
@@ -362,6 +418,15 @@ interface DraftCase {
   commented: boolean;
   /** A comment only, not a case (an empty script): not counted as commented out. */
   note?: boolean;
+  /** What the case covers, for tw-mock scaffold --add-missing: step:<kind>:<node id>, gateway:<id>:<path>, chain:<kind>:<node id>, throws:<node id>:<code>. */
+  key?: string;
+  /** A chain case. */
+  chain?: boolean;
+  /** A throws suggestion: the key of its script's case (--add-missing adds it only with that case). */
+  parentKey?: string;
+  /** --add-missing: stubs and tw.system values the file's defaults lack. */
+  system?: Record<string, unknown>;
+  services?: Record<string, unknown>;
 }
 
 class FileBuilder {
@@ -383,6 +448,9 @@ class FileBuilder {
   private problem?: string;
   /** What every probe starts from. */
   private probeDefaults!: ScenarioInputs;
+  /** The data flow of the object (writer → reader links), for chain cases. */
+  private flow!: DataFlow;
+  private chainCounts = { chains: 0, commented: 0, notWritten: 0 };
 
   constructor(
     private readonly app: TwMockApp,
@@ -394,7 +462,11 @@ class FileBuilder {
     this.kind = candidate.model.kind === 'service' ? 'service' : 'process';
     this.ref = { name: candidate.model.name, id: candidate.model.id };
     this.emptyScripts = emptyScriptsOf(candidate.model);
+    this.existing = options.existing?.({ kind: this.kind, name: candidate.model.name, id: candidate.model.id, ...(candidate.toolkit !== undefined ? { toolkit: candidate.toolkit } : {}) });
   }
+
+  /** --add-missing: the file the object already has. */
+  private readonly existing?: ExistingTestFile;
 
   build(): { file: ScaffoldFile; cases: number; problem?: string } {
     this.defaults();
@@ -405,7 +477,22 @@ class FileBuilder {
       ...(Object.keys(this.system).length > 0 ? { system: plain(this.system) as Record<string, unknown> } : {}),
       ...(Object.keys(this.services).length > 0 ? { services: plain(this.services) as Record<string, { returns: unknown }> } : {}),
     };
+    if (this.existing) {
+      // The file's own defaults win: the cases added are probed as they will run in it.
+      const ex = this.existing.parsed.scenario.defaults ?? {};
+      this.probeDefaults = {
+        ...this.probeDefaults,
+        ...(ex.epv ? { epv: ex.epv } : {}),
+        ...(ex.env ? { env: ex.env } : {}),
+        ...(ex.environment !== undefined ? { environment: ex.environment } : {}),
+        ...(ex.clock !== undefined ? { clock: ex.clock } : {}),
+        local: deepMerge((this.probeDefaults.local ?? {}) as Record<string, unknown>, ex.local),
+        system: deepMerge((this.probeDefaults.system ?? {}) as Record<string, unknown>, ex.system),
+        services: { ...(this.probeDefaults.services ?? {}), ...(ex.services ?? {}) },
+      };
+    }
     this.buildCases();
+    if (this.existing) return this.buildAdditions(this.existing);
     const active = this.cases.filter((c) => !c.commented);
     // A test file needs a case that runs: an object without one gets no file (the plan says why).
     if (active.length === 0) return { file: undefined as unknown as ScaffoldFile, cases: 0, ...(this.problem !== undefined ? { problem: this.problem } : {}) };
@@ -414,7 +501,7 @@ class FileBuilder {
     parseScenarioYaml(content, this.candidate.out);
     const file: ScaffoldFile = {
       file: this.candidate.out,
-      ...(this.candidate.legacyOut !== this.candidate.out ? { legacyFile: this.candidate.legacyOut } : {}),
+      ...(this.candidate.legacyOuts.length > 0 ? { legacyFiles: this.candidate.legacyOuts } : {}),
       kind: this.kind,
       name: this.ref.name,
       id: this.ref.id,
@@ -426,8 +513,147 @@ class FileBuilder {
       ...this.counts,
       skips: active.filter((c) => c.skip !== undefined).map((c) => ({ name: c.name, reason: c.skip as string })),
       emptyScripts: this.emptyScripts.map((e) => e.holder),
+      chains: this.chainCounts.chains,
+      chainsCommented: this.chainCounts.commented,
+      chainsNotWritten: this.chainCounts.notWritten,
+      meta: this.metaOf(content, new Set(active.map((c) => c.name)), path.basename(this.candidate.out)),
+      mode: 'new',
     };
     return { file, cases: active.length };
+  }
+
+  /** The sidecar of a file's text: each case named in `names` that has values scaffold made up (merged with `keep`, the entries the file had). */
+  private metaOf(content: string, names: ReadonlySet<string>, testFile: string, keep: ReadonlyMap<string, ScaffoldMetaCase> = new Map()): string {
+    const scenario = parseScenarioYaml(content, testFile).scenario;
+    const entries = new Map(keep);
+    for (const c of expandCases(scenario)) {
+      if (!names.has(c.name) || (typeof c.skip === 'string' && c.skip !== '') || !hasMadeUpValues(c)) continue;
+      const steps = stepsOf(c).flatMap((st) => {
+        const [kind, ref] = Object.entries(st)[0] as [StepKind, TwMockRef];
+        const node = resolveNode(this.candidate.model.nodes, ref);
+        return node ? [{ kind, name: node.name, id: node.id }] : [];
+      });
+      entries.set(c.name, { inputs: inputsFingerprint(c), steps });
+    }
+    const order = expandCases(scenario).map((c) => c.name);
+    return renderScaffoldMeta(testFile, [...entries].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)));
+  }
+
+  // --- --add-missing ---
+
+  /** The cases the existing file lacks, appended to its text; its stale steps reported. */
+  private buildAdditions(ex: ExistingTestFile): { file: ScaffoldFile; cases: number } {
+    const model = this.candidate.model;
+    const scenario = ex.parsed.scenario;
+    const covered = new Set<string>();
+    const names = new Set<string>(scenario.cases.map((c) => c.name));
+    // Cases kept as comments ("# - name: …") count as there: the user chose to keep them so.
+    for (const m of ex.text.matchAll(/^[ \t]*#[ \t]*-[ \t]*name:[ \t]*(.+?)[ \t]*$/gm)) {
+      try {
+        const v = parseYaml(m[1]);
+        if (typeof v === 'string') names.add(v);
+      } catch {
+        names.add(m[1]);
+      }
+    }
+    const stale: string[] = [];
+    scenario.cases.forEach((c) => {
+      const steps = stepsOf(c);
+      const resolved = steps.map((st) => {
+        const [kind, ref] = Object.entries(st)[0] as [StepKind, TwMockRef];
+        return { kind, ref, node: resolveNode(model.nodes, ref) };
+      });
+      resolved.forEach((r, j) => {
+        if (r.node) return;
+        const shown = typeof r.ref === 'string' ? r.ref : (r.ref.name ?? r.ref.id ?? '?');
+        const recorded = ex.meta.get(c.name)?.steps[j];
+        const refId = typeof r.ref === 'object' ? r.ref.id : undefined;
+        const byId = (refId !== undefined ? model.nodes.find((n) => n.id === refId) : undefined) ?? (recorded ? model.nodes.find((n) => n.id === recorded.id) : undefined);
+        if (byId) stale.push(`case ${quote(c.name)} refers to a step that no longer exists (${quote(shown)}); its id ${byId.id} is now ${quote(byId.name || byId.id)}: renamed? write ${r.kind}: ${refText(byId.name || byId.id)}`);
+        else {
+          const close = closestNames(shown, model.nodes.filter((n) => n.name !== '').map((n) => ({ name: n.name, id: n.id })));
+          stale.push(`case ${quote(c.name)} refers to a step that no longer exists (${quote(shown)}; renamed? see id${close.length > 0 ? `; closest names: ${close.map((x) => quote(x.name)).join(', ')}` : ''})`);
+        }
+      });
+      const nodes = resolved.map((r) => r.node);
+      if (nodes.some((n) => !n) || resolved.length === 0) return;
+      const last = resolved[resolved.length - 1];
+      if (resolved.length === 1 && last.kind !== 'gateway') covered.add(`step:${last.kind}:${last.node!.id}`);
+      if (last.kind === 'gateway' && c.expect?.path !== undefined) covered.add(`gateway:${last.node!.id}:${typeof c.expect.path === 'string' ? c.expect.path : c.expect.path[c.expect.path.length - 1]}`);
+      if (resolved.length > 1 && last.kind !== 'gateway') covered.add(`chain:${last.kind}:${last.node!.id}`);
+      if (resolved.length === 1 && c.expect?.throws?.code !== undefined) covered.add(`throws:${last.node!.id}:${String(c.expect.throws.code)}`);
+    });
+    const missing = this.cases.filter((c) => c.key !== undefined && !c.note && c.name !== '' && !covered.has(c.key) && !names.has(c.name));
+    const addedKeys = new Set(missing.map((c) => c.key));
+    // A throws suggestion comes with its script's case, not on its own.
+    const additions = missing.filter((c) => c.parentKey === undefined || addedKeys.has(c.parentKey));
+    // What the cases need that the file's defaults lack goes into each case.
+    const exDefaults = scenario.defaults ?? {};
+    const extraLocal = missingLeaves(plain(this.local) as Record<string, unknown>, exDefaults.local ?? {});
+    const extraSystem = missingLeaves(plain(this.system) as Record<string, unknown>, exDefaults.system ?? {});
+    const extraServices = Object.fromEntries(Object.entries(plain(this.services) as Record<string, unknown>).filter(([k]) => !Object.hasOwn(exDefaults.services ?? {}, k)));
+    const date = this.options.date === false ? '' : ` on ${this.options.date ?? new Date().toISOString().slice(0, 10)}`;
+    const lines: string[] = [];
+    let chainSection = ex.text.includes(CHAIN_SECTION);
+    const used = new Set(names);
+    for (const c of additions) {
+      if (c.name !== '' && used.has(c.name)) {
+        let n = 2;
+        while (used.has(`${c.name} (${n})`)) n++;
+        c.name = `${c.name} (${n})`;
+      }
+      used.add(c.name);
+      if (!c.commented && Object.keys(extraLocal).length > 0) c.local = deepMerge(extraLocal, c.local ?? {});
+      if (!c.commented && Object.keys(extraSystem).length > 0) c.system = extraSystem;
+      if (!c.commented && Object.keys(extraServices).length > 0) c.services = extraServices;
+      const above = c.above.filter((a) => a !== CHAIN_SECTION);
+      if (c.chain && !chainSection) {
+        lines.push(`  # ${CHAIN_SECTION}`);
+        chainSection = true;
+      }
+      lines.push(`  # added by scaffold${date}`);
+      for (const a of above) lines.push(`  # ${comment(a)}`);
+      const body = this.caseLines(c);
+      lines.push(...(c.commented ? body.map((l) => `  # ${l.slice(2)}`) : body));
+    }
+    const appended = additions.length > 0 ? appendCases(ex.text, lines) : { text: ex.text };
+    const what = (c: DraftCase): 'script' | 'gateway' | 'chain' | 'throws' => (c.chain ? 'chain' : c.key!.startsWith('gateway:') ? 'gateway' : c.key!.startsWith('throws:') ? 'throws' : 'script');
+    const content = appended.text ?? ex.text;
+    let error = appended.error;
+    if (error === undefined && additions.length > 0) {
+      try {
+        const again = parseScenarioYaml(content, ex.file);
+        if (again.scenario.cases.length !== scenario.cases.length + additions.filter((c) => !c.commented).length) error = 'the cases did not read back as appended';
+      } catch (err) {
+        error = `the file would not read back (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`;
+      }
+    }
+    const activeAdded = additions.filter((c) => !c.commented);
+    const file: ScaffoldFile = {
+      file: ex.file,
+      kind: this.kind,
+      name: this.ref.name,
+      id: this.ref.id,
+      ...(this.candidate.toolkit !== undefined ? { toolkit: this.candidate.toolkit } : {}),
+      content: error === undefined ? content : ex.text,
+      cases: activeAdded.length,
+      commented: additions.filter((c) => c.commented && c.name !== '').length,
+      needsValue: 0,
+      skipped: activeAdded.filter((c) => c.skip !== undefined).length,
+      skips: activeAdded.filter((c) => c.skip !== undefined).map((c) => ({ name: c.name, reason: c.skip as string })),
+      unreachedPaths: additions.filter((c) => c.commented && c.key?.startsWith('gateway:')).length,
+      gatewayAlone: 0,
+      emptyScripts: [],
+      chains: activeAdded.filter((c) => c.chain).length,
+      chainsCommented: additions.filter((c) => c.chain && c.commented).length,
+      chainsNotWritten: this.chainCounts.notWritten,
+      meta: error === undefined && additions.length > 0 ? this.metaOf(content, new Set(activeAdded.map((c) => c.name)), path.basename(ex.file), ex.meta) : '',
+      mode: 'add',
+      added: additions.map((c) => ({ name: c.name, commented: c.commented, what: what(c) })),
+      stale,
+      ...(error !== undefined ? { cannotAdd: error } : {}),
+    };
+    return { file, cases: Math.max(1, activeAdded.length) };
   }
 
   // --- defaults ---
@@ -527,6 +753,7 @@ class FileBuilder {
       const g = gateways.get(node.id);
       if (g) this.gatewayCases(g);
     }
+    this.chainCases();
   }
 
   private readsWrites(analyses: ReadonlyArray<AnalysedScript['analysis']>): string[] {
@@ -548,7 +775,7 @@ class FileBuilder {
   private scriptCase(s: AnalysedScript): void {
     const kind = s.kind as 'script' | 'preAssignment' | 'postAssignment';
     const label = kind === 'script' ? s.node.name || s.node.id : `${s.node.name || s.node.id}: ${kind === 'preAssignment' ? 'pre' : 'post'}-assignment${this.kind === 'process' ? 's' : ''}`;
-    const draft: DraftCase = { name: this.caseName(label, s.node), above: [], notes: this.readsWrites([s.analysis]), steps: [{ kind, ref: this.nodeRef(s.node) }], commented: false };
+    const draft: DraftCase = { name: this.caseName(label, s.node), above: [], notes: this.readsWrites([s.analysis]), steps: [{ kind, ref: this.nodeRef(s.node) }], commented: false, key: `step:${kind}:${s.node.id}` };
     const vars = this.varsOf([s]);
     const found = this.search(draft, vars, undefined, (r) => r.status === 'passed');
     if (found.ok) {
@@ -577,7 +804,7 @@ class FileBuilder {
 
   private throwsSuggestion(s: AnalysedScript, kind: 'script' | 'preAssignment' | 'postAssignment', code: string, vars: SearchVar[]): void {
     const name = this.caseName(`${s.node.name || s.node.id} throws ${code}`, s.node);
-    const draft: DraftCase = { name, above: [], notes: [], steps: [{ kind, ref: this.nodeRef(s.node) }], expect: { throws: { code } }, commented: true };
+    const draft: DraftCase = { name, above: [], notes: [], steps: [{ kind, ref: this.nodeRef(s.node) }], expect: { throws: { code } }, commented: true, key: `throws:${s.node.id}:${code}`, parentKey: `step:${kind}:${s.node.id}` };
     const found = this.search(draft, vars, undefined, (r) => r.status === 'passed');
     if (found.ok) {
       if (found.override) draft.local = found.override;
@@ -637,6 +864,7 @@ class FileBuilder {
         steps: gatewayAlone ? [{ kind: 'gateway', ref: this.nodeRef(g) }] : [...this.stepsTo(g), { kind: 'gateway', ref: this.nodeRef(g) }],
         expect: { path: want },
         commented: false,
+        key: `gateway:${g.id}:${want}`,
       });
       const conditionScripts = this.summary.scripts.filter((s) => s.kind === 'condition' && s.node.id === g.id);
       const direct = solveConditions(wishes, (p) => this.typeOfPath(p));
@@ -677,6 +905,165 @@ class FileBuilder {
       }
       this.cases.push(draft);
     }
+  }
+
+  /** The conditions to make true and false so that a gateway takes flow f: service flows, the ones tested before it; BPDs, the ones before it in document order. */
+  private wishesFor(g: GatewaySummary, f: GatewayFlowSummary): Array<[string, boolean]> {
+    const ordered = this.kind === 'service' ? [...g.flows.filter((x) => !x.isDefault)].sort((a, b) => (a.conditionOrder ?? Infinity) - (b.conditionOrder ?? Infinity)) : g.flows.filter((x) => !x.isDefault);
+    const before = f.isDefault ? ordered : ordered.slice(0, ordered.indexOf(f));
+    return [...before.filter((x) => x.condition !== undefined).map((x) => [x.condition as string, false] as [string, boolean]), ...(f.condition !== undefined ? [[f.condition, true] as [string, boolean]] : [])];
+  }
+
+  /** A step's label in a case name: the node, and which assignments. */
+  private stepLabel(step: { kind: string; node: { name: string; id: string } }): string {
+    const name = step.node.name || step.node.id;
+    if (step.kind === 'preAssignment' || step.kind === 'postAssignment') return `${name}: ${step.kind === 'preAssignment' ? 'pre' : 'post'}-assignment${this.kind === 'process' ? 's' : ''}`;
+    return name;
+  }
+
+  /**
+   * The steps of a chain along a way (start → … → the reader's node): each
+   * node's pre-assignment, script and post-assignment, each conditional
+   * gateway (with the node the way goes on to), and at the reader's node
+   * the steps up to the reader (a call: its input mappings). Calls, tasks and
+   * other nodes on the way are not run (listed in a comment).
+   */
+  private chainSteps(way: readonly TwxNode[], reader: DataFlowStep): { steps: Array<{ kind: StepKind; node: { name: string; id: string }; next?: string }>; notRun: string[] } {
+    const steps: Array<{ kind: StepKind; node: { name: string; id: string }; next?: string }> = [];
+    const notRun: string[] = [];
+    const gateways = new Map(this.summary.gateways.map((g) => [g.id, g]));
+    way.forEach((node, i) => {
+      const last = i === way.length - 1;
+      const scripts = this.summary.scripts.filter((s) => s.kind !== 'condition' && s.node.id === node.id);
+      const own = scripts.filter((s) => !last || STEP_ORDER[s.kind as StepKind] < STEP_ORDER[reader.kind] || s.kind === reader.kind);
+      for (const s of own) steps.push({ kind: s.kind as StepKind, node: s.node });
+      if (last && reader.kind === 'call') steps.push({ kind: 'call', node: reader.node });
+      if (last) return;
+      if (gateways.has(node.id)) steps.push({ kind: 'gateway', node: { name: node.name, id: node.id }, next: way[i + 1].id });
+      else if (scripts.length === 0 && node.kind !== 'event' && node.kind !== 'gateway') notRun.push(`${quote(node.name || node.id)} (a ${node.kind}: not run)`);
+    });
+    return { steps, notRun };
+  }
+
+  /**
+   * One chain case per step that reads what another step wrote (gateways
+   * are left out: their gateway cases run the way to them): the steps on
+   * the shortest way from the start through a writer to the reader, without
+   * expect, so that its snapshot holds what the reader made of the writer's
+   * value. A reader with several writers gets one chain: the way through the
+   * most of them. At most maxChains per object (the readers of the most
+   * paths, then the longest chains).
+   */
+  private chainCases(): void {
+    const model = this.candidate.model;
+    this.flow = dataFlow(model, { calleeOf: (n) => this.app.calleeOf(n.calledElement) });
+    const byReader = new Map<string, { reader: DataFlowStep; links: DataFlowLink[] }>();
+    for (const link of this.flow.links) {
+      if (link.reader.kind === 'gateway') continue;
+      const key = `${link.reader.kind}:${link.reader.node.id}`;
+      const entry = byReader.get(key) ?? { reader: link.reader, links: [] };
+      entry.links.push(link);
+      byReader.set(key, entry);
+    }
+    type Chain = { reader: DataFlowStep; links: DataFlowLink[]; writers: DataFlowLink[]; way: TwxNode[]; steps: ReturnType<FileBuilder['chainSteps']>; paths: number; order: number };
+    const chains: Chain[] = [];
+    const order = new Map(this.flow.steps.map((st, i) => [`${st.kind}:${st.node.id}`, i] as const));
+    for (const { reader, links } of byReader.values()) {
+      let best: Chain | undefined;
+      for (const link of links) {
+        const way = chainWay(model, link.writer, reader);
+        if (!way) continue;
+        const steps = this.chainSteps(way, reader);
+        const writers = links.filter((l) => steps.steps.some((x) => sameStep(x, l.writer)));
+        if (!writers.includes(link)) continue;
+        const candidate: Chain = { reader, links, writers, way, steps, paths: new Set(links.flatMap((l) => l.paths)).size, order: order.get(`${reader.kind}:${reader.node.id}`) ?? 0 };
+        if (!best || writers.length > best.writers.length || (writers.length === best.writers.length && steps.steps.length < best.steps.steps.length)) best = candidate;
+      }
+      if (best) chains.push(best);
+    }
+    const max = Math.max(0, this.options.maxChains ?? DEFAULT_MAX_CHAINS);
+    const chosen = new Set([...chains].sort((a, b) => b.paths - a.paths || b.steps.steps.length - a.steps.steps.length || a.order - b.order).slice(0, max));
+    this.chainCounts.notWritten = chains.length - chosen.size;
+    let first = true;
+    for (const chain of chains.filter((c) => chosen.has(c)).sort((a, b) => a.order - b.order)) {
+      const draft = this.chainCase(chain);
+      if (first) {
+        draft.above.unshift(CHAIN_SECTION);
+        first = false;
+      }
+      this.cases.push(draft);
+    }
+    if (this.chainCounts.notWritten > 0) {
+      this.cases.push({
+        name: '',
+        above: [`${this.chainCounts.notWritten} chain${this.chainCounts.notWritten === 1 ? '' : 's'} not written (more than ${max} in this ${this.kind}); raise with --max-chains.`],
+        notes: [],
+        steps: [],
+        commented: true,
+        note: true,
+      });
+    }
+  }
+
+  private chainCase(chain: { reader: DataFlowStep; links: DataFlowLink[]; writers: DataFlowLink[]; steps: ReturnType<FileBuilder['chainSteps']> }): DraftCase {
+    const { reader, links, writers } = chain;
+    const label = `chain: ${writers.map((l) => this.stepLabel(l.writer)).join(', ')} → ${this.stepLabel(reader)}${reader.kind === 'call' ? ' (inputs)' : ''}`;
+    const steps = chain.steps.steps;
+    const draft: DraftCase = {
+      name: this.caseName(label, reader.node),
+      above: [],
+      notes: [],
+      steps: steps.map((x) => ({ kind: x.kind, ref: this.nodeRef(x.node) })),
+      commented: false,
+      key: `chain:${reader.kind}:${reader.node.id}`,
+      chain: true,
+    };
+    for (const l of writers) {
+      const passed = reader.kind === 'call' ? (reader.inputs ?? []).filter((i) => i.reads.some((r) => l.paths.some((p) => p === r || r.startsWith(`${p}.`) || p.startsWith(`${r}.`)))).map((i) => i.name) : [];
+      draft.notes.push(`${quote(this.stepLabel(l.writer))} writes ${l.paths.join(', ')}; ${quote(this.stepLabel(reader))} ${reader.kind === 'call' ? `passes ${l.paths.length > 1 ? 'them' : 'it'} on${passed.length > 0 ? ` (input${passed.length > 1 ? 's' : ''} ${passed.map((n) => quote(n)).join(', ')})` : ''}` : `reads ${l.paths.length > 1 ? 'them' : 'it'}`}`);
+    }
+    const others = links.filter((l) => !writers.includes(l));
+    if (others.length > 0) draft.notes.push(`also written by ${others.map((l) => quote(this.stepLabel(l.writer))).join(', ')} on another way (not in this chain)`);
+    draft.notes.push('steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it');
+    if (chain.steps.notRun.length > 0) draft.notes.push(`on the way, not run here: ${clip(chain.steps.notRun.join(', '), 300)}`);
+    // The gateways on the way must take it: their conditions are what the search solves.
+    const gateways = new Map(this.summary.gateways.map((g) => [g.id, g]));
+    const wishes: Array<[string, boolean]> = [];
+    const conditionScripts: AnalysedScript[] = [];
+    for (const st of steps) {
+      if (st.kind !== 'gateway') continue;
+      const g = gateways.get(st.node.id) as GatewaySummary;
+      const f = g.flows.find((x) => x.targetId === st.next);
+      if (!f || (f.condition === undefined && !f.isDefault)) {
+        draft.commented = true;
+        draft.above.push(`No inputs can take the way of ${quote(draft.name)}: the flow from ${g.name || g.id} to ${quote(f?.targetName || st.next || '?')} has no condition and is not the default flow.`);
+        this.chainCounts.commented++;
+        return draft;
+      }
+      wishes.push(...this.wishesFor(g, f));
+      conditionScripts.push(...this.summary.scripts.filter((x) => x.kind === 'condition' && x.node.id === g.id));
+    }
+    const stepScripts = steps.flatMap((x) => this.summary.scripts.filter((sc) => sc.kind === x.kind && sc.node.id === x.node.id));
+    const followsWay = (r: CaseResult) =>
+      r.status === 'passed' &&
+      steps.every((x) => x.kind !== 'gateway' || r.ran.some((ran) => ran.kind === 'gateway' && ran.node.id === x.node.id && ran.flow?.targetId === x.next));
+    const direct = wishes.length > 0 ? solveConditions(wishes, (p) => this.typeOfPath(p)) : undefined;
+    const found = this.search(draft, this.varsOf([...stepScripts, ...conditionScripts]), direct, followsWay);
+    if (found.ok) {
+      if (found.override) {
+        draft.local = found.override;
+        draft.localNote = 'scaffold chose these values so that the chain takes this way (checked); replace them with values of your own';
+      }
+      this.chainCounts.chains++;
+    } else {
+      draft.commented = true;
+      const went = found.result.ran.find((ran) => ran.kind === 'gateway' && steps.some((x) => x.kind === 'gateway' && x.node.id === ran.node.id && ran.flow && ran.flow.targetId !== x.next));
+      const reason = found.result.status !== 'passed' ? `the chain fails: ${clip(failureMessage(found.result), 200)}` : went ? `with the values it tried, ${went.node.name || went.node.id} goes to ${quote(went.flow?.targetName || went.flow?.name || '?')}` : 'no values it tried take this way';
+      draft.above.push(`Scaffold found no inputs for ${quote(draft.name)} (${reason}). Adjust local so that it runs and takes this way, then uncomment it.`);
+      draft.local = draft.local ?? {};
+      this.chainCounts.commented++;
+    }
+    return draft;
   }
 
   private pathTo(g: { id: string }): TwxNode[] {
@@ -724,13 +1111,20 @@ class FileBuilder {
 
   /** The tw.local paths a search varies: what the scripts read (inputs and paths without a value first). */
   private varsOf(scripts: readonly AnalysedScript[]): SearchVar[] {
-    const out: SearchVar[] = [];
-    const add = (p: string, literals: ReadonlyArray<string | number | boolean | null>) => {
-      if (out.some((v) => v.path === p) || out.length >= 12) return;
-      out.push({ path: p, candidates: candidatesFor(this.typeOfPath(p), literals) });
-    };
-    for (const s of scripts) for (const p of s.analysis.paths) if (p.namespace === 'local' && p.access === 'read') add(p.path, p.literals);
-    return out;
+    // Each path once (at most 12), with the literals every script compares it with.
+    const literals = new Map<string, Array<string | number | boolean | null>>();
+    for (const s of scripts) {
+      for (const p of s.analysis.paths) {
+        if (p.namespace !== 'local' || p.access !== 'read') continue;
+        if (!literals.has(p.path)) {
+          if (literals.size >= 12) continue;
+          literals.set(p.path, []);
+        }
+        const list = literals.get(p.path) as Array<string | number | boolean | null>;
+        for (const l of p.literals) if (!list.includes(l)) list.push(l);
+      }
+    }
+    return [...literals].map(([p, l]) => ({ path: p, candidates: candidatesFor(this.typeOfPath(p), l) }));
   }
 
   /** Runs one case on the export (as the test will), with the probe defaults. */
@@ -801,6 +1195,7 @@ class FileBuilder {
     const date = this.options.date === false ? '' : ` on ${this.options.date ?? new Date().toISOString().slice(0, 10)}`;
     lines.push(`# tw-mock tests for ${what}, scaffolded from ${this.options.source ?? 'the export'}${date}.`);
     lines.push('# Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.');
+    lines.push(`# ${PLACEHOLDER_NOTE}`);
     if (s.needsValue.length > 0) lines.push('# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.');
     const twx = this.options.twxFor?.(this.candidate.out);
     if (twx !== undefined) lines.push(`twx: ${scalar(twx)}`);
@@ -838,7 +1233,7 @@ class FileBuilder {
     for (const n of c.notes) lines.push(`    # ${comment(n)}`);
     if (c.skip !== undefined) lines.push(`    skip: ${scalar(c.skip)}`);
     const gateway = c.steps.find((s) => s.kind === 'gateway');
-    if (gateway && c.steps.length > 1) {
+    if (gateway && c.steps.length > 1 && !c.chain) {
       const gw = this.summary.gateways.find((g) => g.name === (typeof gateway.ref === 'string' ? gateway.ref : gateway.ref.name) || g.id === (typeof gateway.ref === 'string' ? gateway.ref : gateway.ref.id));
       const skipped = gw ? this.skippedOnTheWay(gw) : [];
       lines.push('    # steps: the scripts on the shortest way from the start to the gateway');
@@ -847,6 +1242,11 @@ class FileBuilder {
     if (c.local !== undefined) {
       if (c.localNote) lines.push(`    # ${comment(c.localNote)}`);
       lines.push(...(Object.keys(c.local).length === 0 ? ['    local: {}'] : ['    local:', ...block(c.local, 6)]));
+    }
+    if (c.system !== undefined) lines.push('    system:', ...block(c.system, 6));
+    if (c.services !== undefined) {
+      lines.push('    services:');
+      for (const [name, stub] of Object.entries(c.services)) lines.push(`      ${scalar(name)}:`, ...block(stub as Record<string, unknown>, 8));
     }
     if (c.steps.length === 1) lines.push(`    ${c.steps[0].kind}: ${refText(c.steps[0].ref)}`);
     else lines.push('    steps:', ...c.steps.map((s) => `      - ${s.kind}: ${refText(s.ref)}`));
@@ -1036,6 +1436,62 @@ function valueFor(op: string, literal: unknown, want: boolean, type: string | un
   return NONE;
 }
 
+/** A node by a reference as a test file gives it (as the runner finds it: name, else id; { name, id }), without warnings; undefined when none. */
+function resolveNode(nodes: readonly TwxNode[], ref: TwMockRef): TwxNode | undefined {
+  try {
+    return findByIdentity(nodes, ref, 'Node').item;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The leaves of `plan` that `existing` does not have (by key path). */
+function missingLeaves(plan: Record<string, unknown>, existing: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(plan)) {
+    if (!Object.hasOwn(existing, k)) out[k] = v;
+    else if (isPlainObject(v) && isPlainObject(existing[k])) {
+      const inner = missingLeaves(v, existing[k] as Record<string, unknown>);
+      if (Object.keys(inner).length > 0) out[k] = inner;
+    }
+  }
+  return out;
+}
+
+/**
+ * The text with case lines (written for "  - name:" items) appended at its
+ * end, at the indentation of the file's own cases. Only when `cases` is the
+ * last key of the file and a block list (or the empty "cases: []" scaffold
+ * writes for none): nothing before it changes.
+ */
+export function appendCases(text: string, caseLines: readonly string[]): { text?: string; error?: string } {
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, { lineCounter, keepSourceTokens: false });
+  if (doc.errors.length > 0 || !isMap(doc.contents)) return { error: 'the file does not read as a map' };
+  const pairs = doc.contents.items;
+  const last = pairs[pairs.length - 1];
+  if (!last || !isScalar(last.key) || last.key.value !== 'cases') return { error: 'cases is not the last key of the file: add the cases by hand (--dry-run lists them)' };
+  const seq = last.value;
+  const body = text.endsWith('\n') ? text : `${text}\n`;
+  if (isSeq(seq) && seq.flow) {
+    if (seq.items.length > 0) return { error: 'cases is written as a [ … ] list: add the cases by hand (--dry-run lists them)' };
+    const replaced = body.replace(/^cases:[ \t]*\[[ \t]*\][^\n]*$/m, 'cases:');
+    if (replaced === body) return { error: 'cases: [] could not be found as one line' };
+    return { text: `${replaced}${caseLines.join('\n')}\n` };
+  }
+  if (!isSeq(seq)) return { error: 'cases is not a list' };
+  let indent = 2;
+  const first = seq.items[0] as { range?: [number, number, number] } | undefined;
+  if (first?.range) {
+    const { line } = lineCounter.linePos(first.range[0]);
+    const lineText = body.split('\n')[line - 1] ?? '';
+    const dash = lineText.search(/-(\s|$)/);
+    if (dash >= 0) indent = dash;
+  }
+  const shift = (l: string) => (indent >= 2 ? `${' '.repeat(indent - 2)}${l}` : l.slice(2 - indent));
+  return { text: `${body}${caseLines.map(shift).join('\n')}\n` };
+}
+
 // --- Writing ------------------------------------------------------------------------------
 
 export interface WriteScaffoldOptions {
@@ -1052,28 +1508,98 @@ export interface WriteScaffoldResult {
   overwritten: string[];
   /** Left as they are: they exist and force was not given. */
   kept: string[];
-  /** Files an earlier scaffold named after the object (plan file → that file): used in place of the kebab-case name, never renamed. */
+  /** Files an earlier scaffold named otherwise (plan file → that file): used in place of the kebab-case name, never renamed. */
   legacy: Record<string, string>;
+  /** --add-missing: files cases were appended to (or, with dryRun, would be). */
+  appended: string[];
 }
 
-/** Writes the plan's files inside `dir`; a file that exists is kept unless force (never through a symbolic link). */
+/** <folder of the test>/__snapshots__/<name without .tw.yaml>.scaffold.yaml, relative as the test file is. */
+export function scaffoldMetaFileOf(testFile: string): string {
+  const dir = path.posix.dirname(testFile.split(path.sep).join('/'));
+  const base = path.posix.basename(testFile.split(path.sep).join('/')).replace(/\.tw\.ya?ml$/i, '');
+  return `${dir === '.' ? '' : `${dir}/`}__snapshots__/${base}.scaffold.yaml`;
+}
+
+/**
+ * Writes the plan's files inside `dir`, each with its scaffold sidecar; a
+ * file that exists is kept unless force (never through a symbolic link). A
+ * file of mode add (--add-missing) is written with its cases appended.
+ */
 export function writeScaffold(plan: ScaffoldPlan, dir: string, options: WriteScaffoldOptions = {}): WriteScaffoldResult {
-  const out: WriteScaffoldResult = { written: [], overwritten: [], kept: [], legacy: {} };
+  const out: WriteScaffoldResult = { written: [], overwritten: [], kept: [], legacy: {}, appended: [] };
   const there = (file: string) => existsSync(path.resolve(dir, file)) || isLink(path.resolve(dir, file));
   for (const f of plan.files) {
-    // A file of the old name ("Quote Order.tw.yaml") stands for the object: it is kept (or overwritten), not doubled under the new name.
-    const target = !there(f.file) && f.legacyFile !== undefined && there(f.legacyFile) ? f.legacyFile : f.file;
+    if (f.mode === 'add') {
+      if ((f.added?.length ?? 0) === 0 || f.cannotAdd !== undefined) continue;
+      if (!options.dryRun) {
+        writeInside(dir, f.file, f.content);
+        if (f.meta !== '') writeInside(dir, scaffoldMetaFileOf(f.file), f.meta);
+      }
+      out.appended.push(f.file);
+      continue;
+    }
+    // A file of an older name ("Quote Order.tw.yaml", "quoteorder.tw.yaml") stands for the object: it is kept (or overwritten), not doubled under the new name.
+    const target = there(f.file) ? f.file : ((f.legacyFiles ?? []).find(there) ?? f.file);
     if (target !== f.file) out.legacy[f.file] = target;
     const exists = there(target);
     if (exists && !options.force) {
       out.kept.push(f.file);
       continue;
     }
-    if (!options.dryRun) writeInside(dir, target, f.content);
+    if (!options.dryRun) {
+      writeInside(dir, target, f.content);
+      writeInside(dir, scaffoldMetaFileOf(target), f.meta);
+    }
     out.written.push(f.file);
     if (exists) out.overwritten.push(f.file);
   }
   return out;
+}
+
+const TEST_FILE_NAME = /\.tw\.ya?ml$/i;
+
+/**
+ * The test files under `dir` (not in __snapshots__, node_modules, .git,
+ * .tw-mock) read for --add-missing, with their sidecars; a file that cannot
+ * be read is listed in `unreadable` (its object gets no second file when
+ * its name is the one scaffold would write).
+ */
+export function readExistingTests(dir: string): { files: ExistingTestFile[]; unreadable: Array<{ file: string; message: string }> } {
+  const files: ExistingTestFile[] = [];
+  const unreadable: Array<{ file: string; message: string }> = [];
+  if (!existsSync(dir)) return { files, unreadable };
+  const walk = (at: string): string[] =>
+    readdirSync(at, { withFileTypes: true })
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+      .flatMap((e) => {
+        const full = path.join(at, e.name);
+        if (e.isDirectory()) return ['__snapshots__', 'node_modules', '.git', '.tw-mock'].includes(e.name) ? [] : walk(full);
+        return e.isFile() && TEST_FILE_NAME.test(e.name) ? [full] : [];
+      });
+  for (const full of walk(dir)) {
+    const file = path.relative(dir, full).split(path.sep).join('/');
+    const text = readFileSync(full, 'utf8');
+    try {
+      const parsed = parseScenarioYaml(text, file);
+      const metaPath = path.join(dir, scaffoldMetaFileOf(file));
+      const meta = existsSync(metaPath) ? parseScaffoldMeta(readFileSync(metaPath, 'utf8')) : new Map<string, ScaffoldMetaCase>();
+      files.push({ file, text, parsed, meta });
+    } catch (err) {
+      unreadable.push({ file, message: err instanceof Error ? err.message.split('\n')[0] : String(err) });
+    }
+  }
+  return { files, unreadable };
+}
+
+/** The existing file of an object: the first whose service or process names its id, else its name (and the same kind). */
+export function existingFileFinder(files: readonly ExistingTestFile[]): NonNullable<ScaffoldOptions['existing']> {
+  return (object) => {
+    const refOf = (f: ExistingTestFile) => (object.kind === 'service' ? f.parsed.scenario.service : f.parsed.scenario.process);
+    const idOf = (r: TwMockRef | undefined) => (r === undefined ? undefined : typeof r === 'string' ? r : r.id);
+    const nameOf = (r: TwMockRef | undefined) => (r === undefined ? undefined : typeof r === 'string' ? r : r.name);
+    return files.find((f) => idOf(refOf(f)) === object.id) ?? files.find((f) => nameOf(refOf(f)) === object.name);
+  };
 }
 
 function isLink(file: string): boolean {
