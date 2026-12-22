@@ -346,7 +346,7 @@ function errorCase(c: ExpandedCase, problem: { at: Array<string | number>; messa
 /** A step ready to run. */
 type Runner =
   | { kind: 'script' | 'preAssignment' | 'postAssignment'; node: { name: string; id: string }; run: TwMockScript | TwMockAssignments }
-  | { kind: 'gateway'; node: { name: string; id: string }; run: TwMockGateway; flows: Array<{ name: string; targetName: string }> };
+  | { kind: 'gateway'; node: { name: string; id: string }; run: TwMockGateway; flows: Array<{ name: string; targetName: string; condition?: string; isDefault: boolean }> };
 
 function resolveStep(object: TwMockService | TwMockProcess, kind: StepKind, ref: TwMockRef): Runner {
   const nodeOf = () => {
@@ -357,7 +357,15 @@ function resolveStep(object: TwMockService | TwMockProcess, kind: StepKind, ref:
     const run = object.gateway(ref);
     const node = nodeOf();
     const names = new Map(object.model.nodes.map((n) => [n.id, n.name]));
-    const flows = object.model.flows.filter((f) => f.sourceId === node.id).map((f) => ({ name: f.name, targetName: names.get(f.targetId) ?? f.targetId }));
+    const gatewayNode = object.model.nodes.find((n) => n.id === node.id) as { defaultFlowId?: string } | undefined;
+    const flows = object.model.flows
+      .filter((f) => f.sourceId === node.id)
+      .map((f) => ({
+        name: f.name,
+        targetName: names.get(f.targetId) ?? f.targetId,
+        ...(f.condition && f.condition.text.trim() !== '' ? { condition: f.condition.text } : {}),
+        isDefault: f.isDefault || f.id === gatewayNode?.defaultFlowId,
+      }));
     return { kind, node, run, flows };
   }
   const run = kind === 'script' ? object.script(ref) : kind === 'preAssignment' ? object.preAssignment(ref) : object.postAssignment(ref);
@@ -651,7 +659,13 @@ function checkPath(r: CaseResult, path: string | string[], decisions: ReadonlyAr
     if (decision.isDefault) r.details.push(`no condition held: the default flow${decision.name ? ` ${quote(decision.name)}` : ''} was taken`);
     if (byFlow.length === 0 && byTarget.length === 0) {
       r.details.push(`${runner.node.name} has no flow or target named ${quote(want)}; its targets: ${[...new Set(names.map((n) => quote(n.target)))].join(', ')}`);
+      return;
     }
+    // What to change: the condition of the flow the case expects.
+    const wanted = runner.flows.find((f) => f.name === want) ?? runner.flows.find((f) => f.targetName === want);
+    if (wanted?.condition !== undefined) r.details.push(`to go to ${quote(want)}, adjust local so that this holds: ${oneLine(wanted.condition)}`);
+    else if (wanted?.isDefault) r.details.push(`${quote(want)} is the default flow: adjust local so that no condition holds`);
+    else if (wanted) r.details.push(`the flow to ${quote(want)} has no condition and is not the default flow: the gateway does not take it`);
   });
 }
 

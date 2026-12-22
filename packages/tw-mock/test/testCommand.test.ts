@@ -124,6 +124,7 @@ describe('tw-mock test', () => {
         '  ✗ zero amount is unpriced',
         '    Has Total? went to "Priced", expected "Unpriced".',
         '      tested: tw.local.total > 0 → true',
+        '      "Unpriced" is the default flow: adjust local so that no condition holds',
         '  ✗ normal order gets surcharge',
         '    tw.local.total is 120, expected 125.',
       ].join('\n'),

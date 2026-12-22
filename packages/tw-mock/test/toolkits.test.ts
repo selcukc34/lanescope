@@ -19,6 +19,25 @@ describe('packed toolkits', () => {
     expect(tw.env.SHIP_URL).toBe('');
   });
 
+  it('finds a toolkit service the export does not have (by name or id); its scripts see their toolkit EPVs at tw.epv.<epv>', async () => {
+    const app = await loadTwx(await syntheticTwxBytes({ scripting: true, toolkits: true }));
+    const svc = app.service('Format Label');
+    expect(svc.scope).toBe('SYNKIT');
+    expect(app.service({ name: 'Format Label', id: svc.id }).id).toBe(svc.id);
+    const tw = svc.createTw();
+    expect(tw.epv.KitSettings).toEqual({ retries: 2 });
+    expect(tw.epv.toolkit).toEqual({ SYNKIT: { KitSettings: { retries: 2 } } });
+    svc.script('Format').run(tw);
+    expect(tw.local.label).toBe('kit');
+    // The export's own objects are not given a toolkit's EPVs at the top.
+    expect(app.service('Ship Order').createTw().epv.KitSettings).toBeUndefined();
+    // A name neither the export nor a toolkit has: the export's lookup error.
+    expect(() => app.service('Format Lable')).toThrow('Service "Format Lable" not found.');
+    // Not with toolkits: false.
+    const without = await loadTwx(await syntheticTwxBytes({ scripting: true, toolkits: true }), { toolkits: false });
+    expect(() => without.service('Format Label')).toThrow('Service "Format Label" not found.');
+  });
+
   it('reads none of them with toolkits: false', async () => {
     const app = await loadTwx(await syntheticTwxBytes({ scripting: true, toolkits: true }), { toolkits: false });
     const tw = app.createTw();

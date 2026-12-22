@@ -1,0 +1,38 @@
+# tw-mock tests for service "Price Order", scaffolded from OrderApp.twx.
+# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
+service:
+  name: Price Order
+  id: 1.00000000-0000-4000-8000-000000000002
+defaults:
+  clock: 2026-01-01T09:00:00.000Z  # the time scripts see (new Date())
+  local:
+    amount: 0  # needs a value: read by "Compute Total" before anything sets it (not declared)
+cases:
+  - name: Compute Total
+    # reads: tw.local.amount
+    # writes: tw.local.total
+    script: Compute Total
+  - name: Has Total? → Priced
+    # condition: tw.local.total > 0
+    # reads: tw.local.total
+    # steps: the scripts on the shortest way from the start to the gateway
+    # on the way, not run here: "Call Discount" (a call: not run)
+    # scaffold chose these values so that the condition holds (checked); replace them with values of your own
+    local:
+      amount: 1
+    steps:
+      - script: Compute Total
+      - gateway: Has Total?
+    expect:
+      path: Priced
+  - name: Has Total? → Unpriced
+    # default flow: taken when no condition holds (tw.local.total > 0)
+    # reads: tw.local.total
+    # steps: the scripts on the shortest way from the start to the gateway
+    # on the way, not run here: "Call Discount" (a call: not run)
+    steps:
+      - script: Compute Total
+      - gateway: Has Total?
+    expect:
+      path: Unpriced

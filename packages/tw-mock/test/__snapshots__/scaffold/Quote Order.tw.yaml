@@ -1,0 +1,60 @@
+# tw-mock tests for service "Quote Order", scaffolded from OrderApp.twx.
+# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+service:
+  name: Quote Order
+  id: 1.00000000-0000-4000-8000-000000000060
+defaults:
+  clock: 2026-01-01T09:00:00.000Z  # the time scripts see (new Date())
+  services:
+    Get Customer:
+      # not in the export; the scripts read result.customer.name
+      returns:
+        customer:
+          name: ""
+  local:
+    amount: 0.0  # input (Decimal)
+    customerId: ""  # input (String)
+cases:
+  - name: Validate
+    # reads: tw.local.amount
+    script: Validate
+  # Suggestion: Validate can throw INVALID_AMOUNT (tw.system.throwError). Scaffold found inputs that throw it (checked); uncomment to keep the case.
+  # - name: Validate throws INVALID_AMOUNT
+  #   local:
+  #     amount: -1
+  #   script: Validate
+  #   expect:
+  #     throws: { code: INVALID_AMOUNT }
+  - name: Look Up Customer
+    # reads: tw.local.customerId
+    # writes: tw.local.customerName
+    script: Look Up Customer
+  - name: Compute Quote
+    # reads: tw.local.amount
+    # writes: tw.local.total, tw.local.quotedAt
+    script: Compute Quote
+  - name: Large? → Review
+    # condition (flow "large"): tw.local.total > 1000
+    # reads: tw.local.total
+    # steps: the scripts on the shortest way from the start to the gateway
+    # scaffold chose these values so that the condition holds (checked); replace them with values of your own
+    local:
+      amount: 1000
+    steps:
+      - script: Validate
+      - script: Look Up Customer
+      - script: Compute Quote
+      - gateway: Large?
+    expect:
+      path: Review
+  - name: Large? → Auto Approve
+    # default flow: taken when no condition holds (tw.local.total > 1000)
+    # reads: tw.local.total
+    # steps: the scripts on the shortest way from the start to the gateway
+    steps:
+      - script: Validate
+      - script: Look Up Customer
+      - script: Compute Quote
+      - gateway: Large?
+    expect:
+      path: Auto Approve

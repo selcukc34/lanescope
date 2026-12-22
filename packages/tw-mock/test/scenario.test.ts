@@ -33,7 +33,7 @@ describe('runScenario', () => {
     expect(result.cases.map((c) => c.status)).toEqual(['passed', 'passed', 'failed']);
     expect([result.passed, result.failed, result.errors]).toEqual([2, 1, 0]);
     expect(result.cases[2].failures).toEqual(['Has Total? went to "Priced", expected "Unpriced".']);
-    expect(result.cases[2].details).toEqual(['tested: tw.local.total > 0 → true']);
+    expect(result.cases[2].details).toEqual(['tested: tw.local.total > 0 → true', '"Unpriced" is the default flow: adjust local so that no condition holds']);
     expect(result.cases[2].ran.map((r) => [r.kind, r.node.name, r.flow?.targetName])).toEqual([
       ['script', 'Compute Total', undefined],
       ['gateway', 'Has Total?', 'Priced'],

@@ -1,0 +1,26 @@
+# tw-mock tests for process "Synthetic Order", scaffolded from OrderApp.twx.
+# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
+process:
+  name: Synthetic Order
+  id: 25.00000000-0000-4000-8000-000000000001
+defaults:
+  clock: 2026-01-01T09:00:00.000Z  # the time scripts see (new Date())
+  local:
+    approved: false  # needs a value: read by "Approved? condition" before anything sets it (not declared)
+cases:
+  - name: Approved? → Done
+    # condition (flow "yes"): tw.local.approved == true
+    # reads: tw.local.approved
+    # scaffold chose these values so that the condition holds (checked); replace them with values of your own
+    local:
+      approved: true
+    gateway: Approved?
+    expect:
+      path: Done
+  - name: Approved? → Rejected
+    # default flow: taken when no condition holds (tw.local.approved == true)
+    # reads: tw.local.approved
+    gateway: Approved?
+    expect:
+      path: Rejected

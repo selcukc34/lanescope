@@ -55,7 +55,7 @@ export const DEFAULT_RESULTS = path.join('.tw-mock', 'tw-mock-results.json');
 export const RESULTS_SCHEMA = 'tw-mock-results/1';
 
 /** tw-mock.config.json. */
-interface Config {
+export interface Config {
   exports: string;
   tests: string;
 }
@@ -150,7 +150,8 @@ function twxAt(parsed: ScenarioFile): { line?: number; column?: number } {
   return parsed.twx !== undefined ? (parsed.positionOf(['twx']) ?? {}) : {};
 }
 
-function readConfig(cwd: string): Config {
+/** tw-mock.config.json in `cwd` (defaults for what it does not set; none: the defaults). */
+export function readConfig(cwd: string): Config {
   const file = path.join(cwd, 'tw-mock.config.json');
   const config: Config = { exports: 'exports', tests: 'tests' };
   if (!existsSync(file)) return config;

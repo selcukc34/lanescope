@@ -31,8 +31,29 @@ export { sourceLineOf, type CheckOptions, type CheckProblem, type CheckResult } 
 export type { ScriptEntry, ScriptPart } from './scripts';
 export { extractScripts, type ExtractedFile, type ExtractOptions, type ExtractResult } from './extract';
 export { initProject, type InitOptions } from './init';
+export { analyzeScript, type ScriptAnalysis, type PathUse, type PathAccess, type PathHint, type UnmockedUse } from './analyze';
+export {
+  summarizeObject,
+  type ObjectSummary,
+  type AnalysedScript,
+  type VariableSummary,
+  type NeedsValue,
+  type GatewaySummary,
+  type GatewayFlowSummary,
+} from './summary';
+export {
+  planScaffold,
+  writeScaffold,
+  SCAFFOLD_CLOCK,
+  type ScaffoldOptions,
+  type ScaffoldPlan,
+  type ScaffoldFile,
+  type ScaffoldSkip,
+  type WriteScaffoldOptions,
+  type WriteScaffoldResult,
+} from './scaffold';
 export { safeSegment } from './paths';
-export { runCli, type CliIo, type CliOptions } from './cli';
+export { runCli, renderScaffold, type CliIo, type CliOptions } from './cli';
 export {
   runScenario,
   expandCases,
