@@ -9,9 +9,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import JSZip from 'jszip';
-import { SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
+import { HELPER_A_ID, HELPER_B_ID, SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { loadTwx, parseScenarioYaml, planScaffold, runCli, safeSegment, type TwMockApp } from '../src/index';
+import { kebabName, loadTwx, parseScenarioYaml, planScaffold, runCli, safeSegment, shortId, type TwMockApp } from '../src/index';
 import { skipReason } from '../src/scaffold';
 
 let twxBytes: Uint8Array;
@@ -55,11 +55,11 @@ describe('planScaffold on the synthetic export', () => {
   it('writes one file per object with something to run; the YAML as written', async () => {
     const plan = planScaffold(app, { source: 'OrderApp.twx', date: false });
     expect(plan.files.map((f) => [f.file, f.cases, f.commented, f.needsValue, f.skipped, f.unreachedPaths, f.gatewayAlone])).toEqual([
-      ['Synthetic Order.tw.yaml', 2, 0, 1, 0, 0, 0],
-      ['Price Order.tw.yaml', 3, 0, 1, 0, 0, 0],
-      ['Ship Order.tw.yaml', 14, 3, 1, 1, 1, 0],
-      ['Dispatch Order.tw.yaml', 6, 1, 1, 0, 1, 1],
-      ['Quote Order.tw.yaml', 5, 1, 0, 0, 0, 0],
+      ['synthetic-order.tw.yaml', 2, 0, 1, 0, 0, 0],
+      ['price-order.tw.yaml', 3, 0, 1, 0, 0, 0],
+      ['ship-order.tw.yaml', 14, 3, 1, 1, 1, 0],
+      ['dispatch-order.tw.yaml', 6, 1, 1, 0, 1, 1],
+      ['quote-order.tw.yaml', 5, 1, 0, 0, 0, 0],
     ]);
     for (const f of plan.files) {
       await expect(f.content).toMatchFileSnapshot(`__snapshots__/scaffold/${f.file}`);
@@ -94,7 +94,7 @@ describe('planScaffold on the synthetic export', () => {
 
   it('filters by service and process (name or id); an unknown name is an error with the closest names', () => {
     const only = planScaffold(app, { services: ['Quote Order'], processes: ['25.00000000-0000-4000-8000-000000000044'], date: false });
-    expect(only.files.map((f) => f.file)).toEqual(['Dispatch Order.tw.yaml', 'Quote Order.tw.yaml']);
+    expect(only.files.map((f) => f.file)).toEqual(['dispatch-order.tw.yaml', 'quote-order.tw.yaml']);
     expect(only.skipped).toEqual([]);
     expect(() => planScaffold(app, { services: ['Quote Ordr'] })).toThrow('no service "Quote Ordr" in the export. Closest names: "Quote Order".');
     expect(() => planScaffold(app, { processes: ['Quote Order'] })).toThrow('no process "Quote Order" in the export.');
@@ -128,36 +128,36 @@ describe('tw-mock scaffold', () => {
     expect(first.out).toBe(
       [
         'Scaffolding tests from OrderApp.twx into tests/',
-        '  wrote tests/Synthetic Order.tw.yaml (2 cases, 1 needs a value)',
-        '  wrote tests/Price Order.tw.yaml (3 cases, 1 needs a value)',
-        '  wrote tests/Ship Order.tw.yaml (14 cases, 1 skipped, 3 commented out, 1 needs a value)',
+        '  wrote tests/synthetic-order.tw.yaml (2 cases, 1 needs a value)',
+        '  wrote tests/price-order.tw.yaml (3 cases, 1 needs a value)',
+        '  wrote tests/ship-order.tw.yaml (14 cases, 1 skipped, 3 commented out, 1 needs a value)',
         '    ○ Fail — skip: fails with every value scaffold tried: missingHelper is not defined; fill in local',
-        '  wrote tests/Dispatch Order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
-        '  wrote tests/Quote Order.tw.yaml (5 cases, 1 commented out)',
+        '  wrote tests/dispatch-order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
+        '  wrote tests/quote-order.tw.yaml (5 cases, 1 commented out)',
         'Wrote 5 test files with 30 cases (and 5 commented out); 4 values marked "needs a value".',
         '1 case skipped (reasons above).',
         'Skipped 3 objects: 3 with no server script, assignment or condition.',
         'To look at: 2 gateway cases commented out (no inputs found that reach the flow); 1 gateway case decide the gateway alone (the scripts before it never reach the flow). The comments in the files say what to change.',
         '',
-        'Next: tw-mock test --update-snapshots',
+        'Next: tw-mock test (records a snapshot for each case without expect)',
         '',
       ].join('\n'),
     );
     // The export is the one in exports/: the files do not name it.
-    expect(readFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), 'utf8')).not.toContain('twx:');
+    expect(readFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), 'utf8')).not.toContain('twx:');
 
-    writeFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), '# mine\n');
+    writeFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), '# mine\n');
     const again = await run('scaffold', 'exports/OrderApp.twx');
     expect(again.code).toBe(0);
-    expect(again.out).toContain('  kept tests/Quote Order.tw.yaml (exists; --force overwrites it)\n');
+    expect(again.out).toContain('  kept tests/quote-order.tw.yaml (exists; --force overwrites it)\n');
     expect(again.out).toContain('Wrote 0 test files with 0 cases; 0 values marked "needs a value".\nKept 5 files that exist (--force overwrites them).\n');
     expect(again.out).not.toContain('Next:');
-    expect(readFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), 'utf8')).toBe('# mine\n');
+    expect(readFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), 'utf8')).toBe('# mine\n');
 
     const forced = await run('scaffold', 'exports/OrderApp.twx', '--force', '--service', 'Quote Order');
     expect(forced.code).toBe(0);
-    expect(forced.out).toContain('  overwrote tests/Quote Order.tw.yaml (5 cases, 1 commented out)\n');
-    expect(readFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), 'utf8')).toMatch(/^# tw-mock tests for service "Quote Order", scaffolded from OrderApp.twx on \d{4}-\d{2}-\d{2}\.\n/);
+    expect(forced.out).toContain('  overwrote tests/quote-order.tw.yaml (5 cases, 1 commented out)\n');
+    expect(readFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), 'utf8')).toMatch(/^# tw-mock tests for service "Quote Order", scaffolded from OrderApp.twx on \d{4}-\d{2}-\d{2}\.\n/);
   });
 
   it('--dry-run writes nothing and lists what it would write', async () => {
@@ -168,7 +168,7 @@ describe('tw-mock scaffold', () => {
     expect(out).toBe(
       [
         'Would scaffold tests from OrderApp.twx into tests/',
-        '  would write tests/Dispatch Order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
+        '  would write tests/dispatch-order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
         'Would write 1 test file with 6 cases (and 1 commented out); 1 value marked "needs a value".',
         'To look at: 1 gateway case commented out (no inputs found that reach the flow); 1 gateway case decide the gateway alone (the scripts before it never reach the flow). The comments in the files say what to change.',
         'Dry run: nothing was written.',
@@ -182,7 +182,7 @@ describe('tw-mock scaffold', () => {
     writeFileSync(path.join(dir, 'App.twx'), twxBytes);
     const { code } = await run('scaffold', 'App.twx', '--out', 'suite/unit', '--service', 'Price Order');
     expect(code).toBe(0);
-    expect(readFileSync(path.join(dir, 'suite', 'unit', 'Price Order.tw.yaml'), 'utf8')).toContain('\ntwx: ../../App.twx\nservice:\n');
+    expect(readFileSync(path.join(dir, 'suite', 'unit', 'price-order.tw.yaml'), 'utf8')).toContain('\ntwx: ../../App.twx\nservice:\n');
     const test = await run('test', 'suite', '--no-results');
     expect(test.out).toContain('Cases: 3 passed, 3 total');
     expect(test.code).toBe(0);
@@ -190,9 +190,9 @@ describe('tw-mock scaffold', () => {
 
   it('usage errors: no export, an unknown option, --force with --dry-run, an unknown service', async () => {
     await project();
-    expect((await run('scaffold')).err).toContain('tw-mock: scaffold: give one export (.twx).');
-    expect((await run('scaffold', 'exports/OrderApp.twx', '--all')).err).toContain('tw-mock: unknown option --all.');
-    expect((await run('scaffold', 'exports/OrderApp.twx', '--force', '--dry-run')).err).toContain('tw-mock: scaffold: give --force or --dry-run, not both.');
+    expect(await run('scaffold', 'a.twx', 'b.twx')).toMatchObject({ code: 2, out: '', err: "tw-mock: give one export (.twx), not several.\nRun 'tw-mock scaffold --help' for the options.\n" });
+    expect((await run('scaffold', 'exports/OrderApp.twx', '--all')).err).toBe("tw-mock: unknown option --all.\nRun 'tw-mock scaffold --help' for the options.\n");
+    expect((await run('scaffold', 'exports/OrderApp.twx', '--force', '--dry-run')).err).toContain('tw-mock: give --force or --dry-run, not both.');
     const unknown = await run('scaffold', 'exports/OrderApp.twx', '--service', 'Ship Ordr');
     expect(unknown.code).toBe(2);
     expect(unknown.err).toBe('tw-mock: no service "Ship Ordr" in the export. Closest names: "Ship Order".\n');
@@ -206,11 +206,66 @@ describe('tw-mock scaffold', () => {
     writeFileSync(path.join(dir, 'evil.twx'), await zip.generateAsync({ type: 'uint8array' }));
     expect((await run('scaffold', 'evil.twx', '--out', 'out')).code).toBe(0);
     const files = filesUnder(path.join(dir, 'out'));
-    expect(files).toContain(`${safeSegment('../../../escape')}.tw.yaml`);
+    expect(files).toContain('escape.tw.yaml');
     for (const f of files) expect(f.split('/')).not.toContain('..');
     expect(readdirSync(dir).sort()).toEqual(['evil.twx', 'out']);
     // The file still names the service as the export does.
-    expect(readFileSync(path.join(dir, 'out', '______escape.tw.yaml'), 'utf8')).toContain('\n  name: ../../../escape\n');
+    expect(readFileSync(path.join(dir, 'out', 'escape.tw.yaml'), 'utf8')).toContain('\n  name: ../../../escape\n');
+    // The name an earlier scaffold gave it stays safe too.
+    expect(safeSegment('../../../escape')).toBe('______escape');
+  });
+
+  it('names files in kebab-case, folded to ASCII; a name two objects have gets a short id', async () => {
+    expect(kebabName('Test Process 1')).toBe('test-process-1');
+    expect(kebabName('Günlük Özet İşlemi: Çağrı')).toBe('gunluk-ozet-islemi-cagri');
+    expect(kebabName('Straße / Ærø — ŁÓDŹ')).toBe('strasse-aero-lodz');
+    expect(kebabName('  ../a__b..c  ')).toBe('a-b-c');
+    expect(kebabName('日本')).toBe('');
+    expect(kebabName('CON')).toBe('con-object');
+    expect(kebabName('x'.repeat(70))).toHaveLength(60);
+    expect(shortId('1.00000000-0000-4000-8000-000000000060')).toBe('000060');
+    const plan = planScaffold(app, { date: false });
+    // Two service flows named "Helper": the second gets its id.
+    const helpers = plan.files.filter((f) => f.name === 'Helper').map((f) => [f.id, f.file]);
+    expect(helpers.length === 0 || helpers.every(([, f]) => /^helper(-[0-9a-z]{6})?\.tw\.yaml$/.test(f))).toBe(true);
+    const all = planScaffold(await loadTwx(await syntheticTwxBytes({ scripting: true })), { date: false, services: [HELPER_A_ID, HELPER_B_ID] });
+    expect(all.files.map((f) => f.file).sort()).toEqual(all.files.length === 2 ? [`helper-${shortId(HELPER_B_ID)}.tw.yaml`, 'helper.tw.yaml'] : all.files.map((f) => f.file).sort());
+  });
+
+  it('keeps a file an earlier scaffold named after the object ("Quote Order.tw.yaml"): no second file, no rename', async () => {
+    await project();
+    writeFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), '# mine\n');
+    const kept = await run('scaffold', '--service', 'Quote Order');
+    expect(kept.code).toBe(0);
+    expect(kept.out).toContain('  kept tests/Quote Order.tw.yaml (exists; --force overwrites it)\n');
+    expect(readdirSync(path.join(dir, 'tests')).sort()).toEqual(['.gitkeep', 'Quote Order.tw.yaml']);
+    const forced = await run('scaffold', '--service', 'Quote Order', '--force');
+    expect(forced.out).toContain('  overwrote tests/Quote Order.tw.yaml (');
+    expect(readdirSync(path.join(dir, 'tests')).sort()).toEqual(['.gitkeep', 'Quote Order.tw.yaml']);
+    expect(readFileSync(path.join(dir, 'tests', 'Quote Order.tw.yaml'), 'utf8')).toContain('  name: Quote Order\n');
+  });
+
+  it('writes a comment for an empty script, no case; the summary counts it and coverage leaves it out', async () => {
+    await project(await syntheticTwxBytes({ usability: true }));
+    const out = await run('scaffold', '--no-header-date');
+    expect(out.code).toBe(0);
+    expect(out.out).toContain('  wrote tests/send-digest.tw.yaml (1 case)\n');
+    expect(out.out).not.toContain('commented out');
+    expect(out.out).toContain('1 empty script: nothing to test (a comment in the file; not counted in coverage).\n');
+    expect(out.out).toContain('\nNext: tw-mock test (records a snapshot for each case without expect)\n');
+    const text = readFileSync(path.join(dir, 'tests', 'send-digest.tw.yaml'), 'utf8');
+    expect(text).toContain('cases:\n  # Timer fired: empty script, nothing to test\n  - name: Collect Users\n');
+    const test = await run('test', 'tests/send-digest.tw.yaml', '--report', 'reports/r.html', '--verbose');
+    expect(test.code).toBe(0);
+    expect(test.out).toContain('  ✓ Collect Users (snapshot written)\n');
+    expect(test.out).toContain('Coverage: 1/1 scripts, 0/0 gateway flows');
+    // At run time, listLength of a JavaScript array warns once.
+    expect(test.out).toContain('    warning: A script read listLength of a JavaScript array or object (not a TWList)');
+    const html = readFileSync(path.join(dir, 'reports', 'r.html'), 'utf8');
+    expect(html).toContain('<h2>Empty scripts</h2>');
+    expect(html).toContain('<li>service "Send Digest" › "Timer fired"</li>');
+    const results = JSON.parse(readFileSync(path.join(dir, '.tw-mock', 'tw-mock-results.json'), 'utf8'));
+    expect(results.coverage.objects[0]).toMatchObject({ scripts: { covered: 1, total: 1 }, empty: [{ node: { name: 'Timer fired', id: 'digest:timer' } }] });
   });
 
   it('never writes through a symbolic link, also with --force', async () => {
@@ -218,19 +273,19 @@ describe('tw-mock scaffold', () => {
     const outside = mkdtempSync(path.join(tmpdir(), 'tw-mock-outside-'));
     try {
       writeFileSync(path.join(outside, 'target.yaml'), 'outside\n');
-      symlinkSync(path.join(outside, 'target.yaml'), path.join(dir, 'tests', 'Quote Order.tw.yaml'));
+      symlinkSync(path.join(outside, 'target.yaml'), path.join(dir, 'tests', 'quote-order.tw.yaml'));
       const kept = await run('scaffold', 'exports/OrderApp.twx', '--service', 'Quote Order');
-      expect(kept.out).toContain('kept tests/Quote Order.tw.yaml');
+      expect(kept.out).toContain('kept tests/quote-order.tw.yaml');
       const forced = await run('scaffold', 'exports/OrderApp.twx', '--service', 'Quote Order', '--force');
       expect(forced.code).toBe(2);
-      expect(forced.err).toBe('tw-mock: Refusing to write through a symbolic link: Quote Order.tw.yaml\n');
+      expect(forced.err).toBe('tw-mock: Refusing to write through a symbolic link: quote-order.tw.yaml\n');
       expect(readFileSync(path.join(outside, 'target.yaml'), 'utf8')).toBe('outside\n');
 
       mkdirSync(path.join(dir, 'out'));
       symlinkSync(outside, path.join(dir, 'out', 'toolkits'));
       const kit = await run('scaffold', 'exports/OrderApp.twx', '--out', 'out', '--include-toolkits');
       expect(kit.code).toBe(2);
-      expect(kit.err).toBe('tw-mock: Refusing to write outside out (a symbolic link): toolkits/SYNKIT/Format Label.tw.yaml\n');
+      expect(kit.err).toBe('tw-mock: Refusing to write outside out (a symbolic link): toolkits/SYNKIT/format-label.tw.yaml\n');
       expect(readdirSync(outside)).toEqual(['target.yaml']);
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -238,20 +293,20 @@ describe('tw-mock scaffold', () => {
   });
 });
 
-describe('export → init → scaffold → test --update-snapshots → test', () => {
+describe('export → init → scaffold → test → test', () => {
   it('runs on the synthetic export without any edit: exit 0 each time', async () => {
     await project();
-    const scaffold = await run('scaffold', 'exports/OrderApp.twx');
+    const scaffold = await run('scaffold');
     expect(scaffold.code).toBe(0);
-    expect(scaffold.out).toContain('Next: tw-mock test --update-snapshots');
+    expect(scaffold.out).toContain('Next: tw-mock test (records a snapshot for each case without expect)');
 
-    const update = await run('test', '--update-snapshots');
-    expect(update.err).toBe('');
-    expect(update.code).toBe(0);
-    expect(update.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 written\n');
-    expect(update.out).toContain('  ○ Fail — skipped: fails with every value scaffold tried: missingHelper is not defined; fill in local\n');
-    expect(update.out).toContain('  ✓ Route? → Heavy\n');
-    expect(filesUnder(path.join(dir, 'tests', '__snapshots__'))).toEqual(['Dispatch Order.snap.yaml', 'Price Order.snap.yaml', 'Quote Order.snap.yaml', 'Ship Order.snap.yaml']);
+    const first = await run('test');
+    expect(first.err).toBe('');
+    expect(first.code).toBe(0);
+    expect(first.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 written\n');
+    expect(first.out).toContain('  ○ Fail — skipped: fails with every value scaffold tried: missingHelper is not defined; fill in local\n');
+    expect(first.out).toContain('  ✓ Route? → Heavy\n');
+    expect(filesUnder(path.join(dir, 'tests', '__snapshots__'))).toEqual(['dispatch-order.snap.yaml', 'price-order.snap.yaml', 'quote-order.snap.yaml', 'ship-order.snap.yaml']);
 
     const test = await run('test', '--ci');
     expect(test.code).toBe(0);
@@ -263,7 +318,7 @@ describe('export → init → scaffold → test --update-snapshots → test', ()
   it('then test --report writes the HTML report and the coverage line: exit 0 each time', async () => {
     await project();
     expect((await run('scaffold', 'exports/OrderApp.twx')).code).toBe(0);
-    expect((await run('test', '--update-snapshots')).code).toBe(0);
+    expect((await run('test')).code).toBe(0);
     const report = await run('test', '--report', 'reports/out.html');
     expect(report.err).toBe('');
     expect(report.code).toBe(0);
@@ -286,14 +341,14 @@ describe('export → init → scaffold → test --update-snapshots → test', ()
   it('a gateway case whose inputs no longer reach its flow says which condition to make hold', async () => {
     await project();
     await run('scaffold', 'exports/OrderApp.twx', '--service', 'Quote Order');
-    const file = path.join(dir, 'tests', 'Quote Order.tw.yaml');
+    const file = path.join(dir, 'tests', 'quote-order.tw.yaml');
     writeFileSync(file, readFileSync(file, 'utf8').replace('      amount: 1000\n', '      amount: 10\n'));
     const { code, out } = await run('test', '--update-snapshots');
     expect(code).toBe(1);
     expect(out).toContain(
       [
         '  ✗ Large? → Review',
-        '    Large? went to "Auto Approve", expected "Review".',
+        '    Large? went to "Auto Approve", expected "Review". (tests/quote-order.tw.yaml:49:7)',
         '      tested: tw.local.total > 1000 → false',
         '      no condition held: the default flow "small" was taken',
         '      to go to "Review", adjust local so that this holds: tw.local.total > 1000',
@@ -305,11 +360,11 @@ describe('export → init → scaffold → test --update-snapshots → test', ()
     await project(await syntheticTwxBytes({ scripting: true, toolkits: true }));
     const scaffold = await run('scaffold', 'exports/OrderApp.twx', '--include-toolkits');
     expect(scaffold.code).toBe(0);
-    expect(scaffold.out).toContain('  wrote tests/toolkits/SYNKIT/Format Label.tw.yaml (');
-    expect(readFileSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', 'Format Label.tw.yaml'), 'utf8')).toContain('# tw-mock tests for service "Format Label" of toolkit SYNKIT');
-    const update = await run('test', '--update-snapshots');
+    expect(scaffold.out).toContain('  wrote tests/toolkits/SYNKIT/format-label.tw.yaml (');
+    expect(readFileSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', 'format-label.tw.yaml'), 'utf8')).toContain('# tw-mock tests for service "Format Label" of toolkit SYNKIT');
+    const update = await run('test');
     expect(update.err).toBe('');
-    expect(update.out).toContain('tests/toolkits/SYNKIT/Format Label.tw.yaml (service "Format Label")\n  ✓ Format');
+    expect(update.out).toContain('tests/toolkits/SYNKIT/format-label.tw.yaml (service "Format Label")\n  ✓ Format');
     expect(update.code).toBe(0);
     expect((await run('test')).code).toBe(0);
     expect(existsSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', '__snapshots__'))).toBe(true);

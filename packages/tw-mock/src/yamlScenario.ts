@@ -13,7 +13,7 @@
 // Every problem names the line and column, and for an unknown key the
 // closest known one ("unknown key "expct" — did you mean "expect"?").
 
-import { isMap, isScalar, isSeq, LineCounter, parseDocument, visit, type Document, type Node as YamlNode, type Pair, type YAMLMap } from 'yaml';
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, visit, type Document, type Node as YamlNode, type Pair, type YAMLError, type YAMLMap } from 'yaml';
 import { TwMockError } from './errors';
 import { closestNames } from './identity';
 import { checkExpectation } from './match';
@@ -24,6 +24,10 @@ export interface ScenarioFileProblem {
   line?: number;
   column?: number;
   message: string;
+  /** For a YAML syntax error: the line before and the line itself, numbered, and a ^ under the column (for a terminal). */
+  excerpt?: string[];
+  /** For a YAML syntax error: what the YAML parser said (for --verbose). */
+  parser?: string[];
 }
 
 /** A test file that cannot be used: every problem found. */
@@ -71,7 +75,7 @@ export function parseScenarioYaml(text: string, file: string): ScenarioFile {
     const { line, col } = lineCounter.linePos(offset);
     return { line, column: col };
   };
-  for (const e of [...doc.errors, ...doc.warnings]) problems.push({ ...at(e.pos[0]), message: yamlMessage(e.message) });
+  problems.push(...syntaxProblems(text, [...doc.errors, ...doc.warnings], lineCounter));
   if (problems.length > 0) throw new TwMockScenarioFileError(file, problems);
 
   // Anchors and aliases (&steps, *steps) are allowed: each alias is checked as the node it stands for.
@@ -140,6 +144,93 @@ function sorted(problems: ScenarioFileProblem[]): ScenarioFileProblem[] {
       seen.add(key);
       return true;
     });
+}
+
+/**
+ * YAML syntax errors in plain words: the parser's errors at one place as one
+ * problem, a common cause named when the text shows it (indentation, no
+ * space after ':', a map inside { } without its own braces, unquoted text
+ * holding ': ', text after a closing quote, a tab, a quote or brace not
+ * closed), the line before and the
+ * line quoted with a ^ under the column. The parser's own words are kept for
+ * --verbose.
+ */
+function syntaxProblems(text: string, errors: readonly YAMLError[], lineCounter: LineCounter): ScenarioFileProblem[] {
+  const lines = text.split(/\r\n|\r|\n/);
+  const groups = new Map<string, { line: number; column: number; errors: YAMLError[] }>();
+  for (const e of errors) {
+    const { line, col } = lineCounter.linePos(e.pos[0]);
+    const key = `${line}:${col}`;
+    const group = groups.get(key) ?? { line, column: col, errors: [] };
+    group.errors.push(e);
+    groups.set(key, group);
+  }
+  const out: ScenarioFileProblem[] = [];
+  const seen = new Set<string>();
+  for (const g of groups.values()) {
+    const cause = causeOf(g.line, g.column, g.errors, lines);
+    const key = `${cause.line}:${cause.column}:${cause.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      line: cause.line,
+      column: cause.column,
+      message: cause.message,
+      excerpt: excerptOf(lines, cause.line, cause.column),
+      parser: g.errors.map((e) => `${yamlMessage(e.message)} (${e.code})`),
+    });
+  }
+  return out;
+}
+
+/** The line before (when there is one) and the line, numbered, and a ^ under the column. */
+function excerptOf(lines: readonly string[], line: number, column: number): string[] {
+  const width = String(line).length;
+  const row = (n: number) => `${String(n).padStart(width)} | ${(lines[n - 1] ?? '').replace(/\t/g, ' ')}`;
+  return [...(line > 1 ? [row(line - 1)] : []), row(line), `${' '.repeat(width)} | ${' '.repeat(Math.max(0, column - 1))}^`];
+}
+
+const KEY_WITHOUT_SPACE = /^(\s*(?:-\s+)?)([A-Za-z_$][\w$.-]*):(?=[^\s:/])/;
+
+/** What most likely went wrong, in plain words, and where to point. */
+function causeOf(line: number, column: number, errors: readonly YAMLError[], lines: readonly string[]): { line: number; column: number; message: string } {
+  const codes = new Set(errors.map((e) => e.code));
+  const textOf = (n: number) => lines[n - 1] ?? '';
+  const first = (n: number) => textOf(n).search(/\S/) + 1;
+  const raw = errors.map((e) => yamlMessage(e.message)).join(' ');
+  if (codes.has('TAB_AS_INDENT')) return { line, column, message: 'a tab is used for indentation: YAML takes spaces only.' };
+  if (/missing closing "?quote/i.test(raw) || /missing closing/i.test(raw)) return { line, column, message: 'a quote is not closed: end the text with the same quote it starts with (" or \').' };
+  // name: "a: b" more: text after the closing quote.
+  if (/at node end/.test(raw) && /["']\s*$/.test(textOf(line).slice(0, column - 1))) {
+    return { line, column, message: 'text after a closing quote: put all of the text inside the quotes (name: "a: b more").' };
+  }
+  if (/end with a \}/.test(raw)) return { line, column, message: 'a { is not closed: end the map with } on the same line, or write it as indented lines.' };
+  if (/end with a \]/.test(raw)) return { line, column, message: 'a [ is not closed: end the list with ] on the same line, or write it as - items.' };
+  // "name:a": the key and its value without a space read as one text.
+  for (const n of [line, line - 1]) {
+    const m = KEY_WITHOUT_SPACE.exec(textOf(n));
+    if (m && n >= 1) return { line: n, column: m[1].length + m[2].length + 2, message: `':' needs a space after it: write "${m[2]}: …", not "${m[2]}:…".` };
+  }
+  if (codes.has('BLOCK_IN_FLOW')) {
+    return { line, column, message: 'inside { }, a value that is itself a map needs braces of its own ({ local: { total: 1 } }), or write the map as indented lines.' };
+  }
+  if (codes.has('BLOCK_AS_IMPLICIT_KEY') || codes.has('MULTILINE_IMPLICIT_KEY')) {
+    // "skip: needs: a value": the value holds ": ", so YAML reads another key.
+    const after = textOf(line).slice(column - 1);
+    if (/:\s/.test(after) || /:$/.test(after.trim())) {
+      return { line, column, message: `the value holds ':' followed by a space, so YAML reads another key: put the text in quotes ("${after.trim().replace(/"/g, '\\"')}").` };
+    }
+    // The key on the next line is indented more than the keys around it.
+    const next = line + 1;
+    if (next <= lines.length && textOf(next).trim() !== '') {
+      return { line: next, column: first(next), message: 'this line is indented more than the key above it: the keys of one map (and of one case) start at the same column.' };
+    }
+  }
+  if (codes.has('BAD_INDENT') || /without - indicator/.test(raw) || /indent/i.test(raw)) {
+    return { line, column, message: 'the indentation does not match the lines above: the keys of one map (and of one case) start at the same column, and a case starts with "- " under the one before.' };
+  }
+  if (codes.has('DUPLICATE_KEY')) return { line, column, message: `${yamlMessage(errors[0].message).replace(/^Map keys must be unique$/, 'a key is given twice in one map (keys must be unique)')}.` };
+  return { line, column, message: `${yamlMessage(errors[0].message)}.` };
 }
 
 /** The first line of a yaml error, without the position (given apart). */

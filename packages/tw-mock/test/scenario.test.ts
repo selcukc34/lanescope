@@ -192,7 +192,9 @@ describe('snapshots in runScenario', () => {
   it('records the last tw.local (sorted, dates as ISO text), the path, the calls; never the logs', () => {
     const r = quote(cases)[0];
     expect(r.snapshotStatus).toBe('missing');
-    expect(r.notes).toEqual(['no expectation and no snapshot: run tw-mock test --update-snapshots to record one.']);
+    expect(r.notes).toEqual(['no expectation and no snapshot: tw-mock test records one (runScenario: pass writeNewSnapshots or updateSnapshots and store result.snapshot).']);
+    const first = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { writeNewSnapshots: true }).cases[0];
+    expect(first).toMatchObject({ status: 'passed', snapshotStatus: 'written', notes: [] });
     expect(r.snapshot).toEqual({
       local: { amount: 2000, customerId: 'c1', customerName: 'Alice', quotedAt: '2026-01-15T09:00:00.000Z', total: 2400 },
       path: ['Review'],
@@ -206,9 +208,13 @@ describe('snapshots in runScenario', () => {
     const r = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { snapshots: stored }).cases[0];
     expect(r.status).toBe('failed');
     expect(r.snapshotChanges).toEqual(['tw.local.total changed: 2500 → 2400', 'path changed: ["Auto Approve"] → ["Review"]', 'service calls added: {"Get Customer":[{"id":"c1"}]}']);
-    const ci = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { ci: true }).cases[0];
-    expect(ci.status).toBe('failed');
-    expect(ci.failures[0]).toContain('no expectation and no snapshot (with --ci');
+    expect(r.failures[r.failures.length - 1]).toBe('If this change is intended, run: tw-mock test --update-snapshots --filter "snap" (or add an expect to the case).');
+    // A stored snapshot is never replaced without updateSnapshots, also with writeNewSnapshots.
+    const again = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { snapshots: stored, writeNewSnapshots: true }).cases[0];
+    expect(again).toMatchObject({ status: 'failed', snapshotStatus: 'changed' });
+    const ci = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { ci: true, writeNewSnapshots: true }).cases[0];
+    expect(ci).toMatchObject({ status: 'failed', snapshotStatus: 'missing' });
+    expect(ci.failures[0]).toBe('no expectation and no snapshot: with --ci no snapshot is written. Run tw-mock test to record it and commit the snapshot file (or add an expect to the case).');
   });
 
   it('records a BPM error, and fails (never records) a script error', () => {

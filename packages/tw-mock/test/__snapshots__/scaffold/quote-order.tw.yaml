@@ -1,5 +1,5 @@
 # tw-mock tests for service "Quote Order", scaffolded from OrderApp.twx.
-# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+# Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.
 service:
   name: Quote Order
   id: 1.00000000-0000-4000-8000-000000000060

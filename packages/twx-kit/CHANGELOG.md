@@ -8,6 +8,7 @@
 
 ### Added
 
+- `twx-kit/testing`: the `usability` option adds a service flow "Send Digest" with an empty script task and a script that reads `listLength` of a JavaScript array, for tw-mock's lint and empty-script handling. Without it the export is unchanged.
 - `twx-kit/testing`: the `scenarios` option adds a service flow "Quote Order" for tw-mock's YAML tests (a script that calls `tw.system.throwError`, one that calls a service by name, one that reads the time, a gateway). Without it the export is unchanged.
 - `twx-kit/testing`: the `characterReferences` option adds a service flow "Format Address" whose CRs are written as `&#xD;` and `&#13;`, with escaped text in its script. Without it the export is unchanged.
 

@@ -1,5 +1,5 @@
 # tw-mock tests for process "Dispatch Order", scaffolded from OrderApp.twx.
-# Fill in values and expectations; cases without `expect` are recorded by `tw-mock test --update-snapshots`.
+# Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.
 # Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.
 process:
   name: Dispatch Order

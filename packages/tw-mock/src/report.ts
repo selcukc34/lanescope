@@ -53,7 +53,7 @@ export function renderReport(results: TestResults, options: ReportOptions = {}):
   const style = STYLE;
   if (/<\/style/i.test(style)) throw new Error('The report styles hold "</style".');
   const title = options.title ?? `tw-mock test report${appName(results) ? `: ${appName(results)}` : ''}`;
-  const body = [header(results, title, options), cards(results), cases(results, options), coverage(results), skipped(results), warnings(results), footer(results, options)].join('\n');
+  const body = [header(results, title, options), cards(results), cases(results, options), coverage(results), emptyScripts(results), skipped(results), warnings(results), footer(results, options)].join('\n');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -213,6 +213,17 @@ ${bar(all)}
 <p class="counts">${escapeText(counts)}</p>
 ${lists.length > 0 ? `<div class="uncovered">${lists.join('')}</div>` : all.total > 0 ? '<p class="muted">Everything ran.</p>' : '<p class="muted">Nothing to count.</p>'}
 </article>`;
+}
+
+/** The empty server script tasks of the objects in the coverage: nothing to test, not counted. */
+function emptyScripts(results: TestResults): string {
+  const items = results.coverage.objects.flatMap((o) => (o.empty ?? []).map((e) => `<li>${escapeText(`${objectLabel(o)} › ${JSON.stringify(e.node.name || e.node.id)}`)}</li>`));
+  if (items.length === 0) return '';
+  return `<section id="empty-scripts">
+<h2>Empty scripts</h2>
+<p class="muted">Script tasks with no script: nothing to test, and not counted in the coverage.</p>
+<ul>${items.join('')}</ul>
+</section>`;
 }
 
 function skipped(results: TestResults): string {

@@ -28,7 +28,9 @@ export type { TwMockRef } from './identity';
 export { TwMockError, TwMockNotMockedError, TwMockLookupError, TwMockScriptError, TwMockBpmError, type TwMockCandidate, type TwMockScriptSource } from './errors';
 export { checkEs5, EXPRESSION_KINDS, ES5_FEATURES, type Es5Finding, type Es5Options } from './es5';
 export { sourceLineOf, type CheckOptions, type CheckProblem, type CheckResult } from './check';
-export type { ScriptEntry, ScriptPart } from './scripts';
+export type { EmptyScript, ScriptEntry, ScriptPart } from './scripts';
+export { lintScript, nativeListMessage, type LintFinding } from './lint';
+export { NATIVE_LIST_LENGTH_WARNING } from './vm';
 export { extractScripts, type ExtractedFile, type ExtractOptions, type ExtractResult } from './extract';
 export { initProject, type InitOptions } from './init';
 export { analyzeScript, type ScriptAnalysis, type PathUse, type PathAccess, type PathHint, type UnmockedUse } from './analyze';
@@ -54,7 +56,7 @@ export {
   type WriteScaffoldOptions,
   type WriteScaffoldResult,
 } from './scaffold';
-export { safeSegment } from './paths';
+export { kebabName, safeSegment, shortId } from './paths';
 export { runCli, renderScaffold, type CliIo, type CliOptions } from './cli';
 export {
   runScenario,

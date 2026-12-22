@@ -1,7 +1,8 @@
 // Coverage: which server scripts, pre/post assignments and gateway flows of
 // a service or BPD at least one case ran, and which none did.
 //
-//   scripts       the server script tasks (stepScriptsOf: not empty)
+//   scripts       the server script tasks (stepScriptsOf: not empty; the
+//                 empty ones are listed apart, `empty`, and not counted)
 //   assignments   a service's pre/post scripts, a BPD activity's assignment
 //                 lists (one item per node and side)
 //   flows         the flows of each exclusive gateway with at least one
@@ -18,6 +19,7 @@
 import type { TwxProcess, TwxService } from 'twx-kit';
 import type { Coverage, CoverageCount, ObjectCoverage, UncoveredFlow, UncoveredScript } from './results';
 import type { RanStep } from './scenario';
+import { emptyScriptsOf } from './scripts';
 import { gatewaysOf, stepScriptsOf } from './summary';
 
 /** The flows of an object's conditional exclusive gateways that a decision can take. */
@@ -34,7 +36,7 @@ export function coverableFlowsOf(model: TwxService | TwxProcess): UncoveredFlow[
 }
 
 /** What `ran` (the steps of every case that named the object) covered of it. */
-export function coverageOf(model: TwxService | TwxProcess, ran: Iterable<RanStep>): Pick<ObjectCoverage, 'scripts' | 'assignments' | 'flows' | 'notRun' | 'notTaken'> {
+export function coverageOf(model: TwxService | TwxProcess, ran: Iterable<RanStep>): Pick<ObjectCoverage, 'scripts' | 'assignments' | 'flows' | 'notRun' | 'notTaken' | 'empty'> {
   const runSteps = new Set<string>();
   const taken = new Set<string>();
   for (const step of ran) {
@@ -60,7 +62,8 @@ export function coverageOf(model: TwxService | TwxProcess, ran: Iterable<RanStep
     if (taken.has(`${f.gateway.id}\u0000${f.flow.id}`)) flows.covered++;
     else notTaken.push(f);
   }
-  return { scripts, assignments, flows, notRun, notTaken };
+  const empty = emptyScriptsOf(model).map((e) => ({ node: { name: e.holder, id: e.holderId } }));
+  return { scripts, assignments, flows, notRun, notTaken, empty };
 }
 
 const add = (a: CoverageCount, b: CoverageCount): CoverageCount => ({ covered: a.covered + b.covered, total: a.total + b.total });

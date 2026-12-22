@@ -164,3 +164,74 @@ describe('every problem of a file at once', () => {
     expect(() => parseScenarioYaml(text, 'x.tw.yaml')).toThrow(TwMockScenarioFileError);
   });
 });
+
+describe('YAML syntax errors in plain words', () => {
+  const one = (...l: string[]) => {
+    const p = problems(lines(...l));
+    expect(p).toHaveLength(1);
+    return p[0];
+  };
+
+  it('a key indented more than the one above: the line itself, the line before, a ^ under the column', () => {
+    const p = one('service: A', 'cases:', '  - name: a', '     script: B');
+    expect(p).toMatchObject({ line: 4, column: 6, message: 'this line is indented more than the key above it: the keys of one map (and of one case) start at the same column.' });
+    expect(p.excerpt).toEqual(['3 |   - name: a', '4 |      script: B', '  |      ^']);
+    // Two parser errors at one place: one problem; the parser's own words kept for --verbose.
+    expect(p.parser).toEqual(['Nested mappings are not allowed in compact mappings (BLOCK_AS_IMPLICIT_KEY)', 'Implicit keys need to be on a single line (MULTILINE_IMPLICIT_KEY)']);
+  });
+
+  it('no space after ":"', () => {
+    expect(one('service: A', 'cases:', '  - name:a', '    script: B')).toMatchObject({ line: 3, column: 10, message: '\':\' needs a space after it: write "name: …", not "name:…".' });
+    expect(one('service: A', 'cases:', '  - name: a', '    script:B', '    expect: { path: x }')).toMatchObject({ line: 4, column: 12 });
+  });
+
+  it('a map inside { } without braces of its own, and unquoted text holding ": "', () => {
+    expect(one('service: A', 'cases:', '  - name: a', '    script: B', '    expect: { local: total: 1 }').message).toBe(
+      'inside { }, a value that is itself a map needs braces of its own ({ local: { total: 1 } }), or write the map as indented lines.',
+    );
+    expect(one('service: A', 'cases:', '  - name: a', '    skip: needs: a value', '    script: B')).toMatchObject({
+      line: 4,
+      column: 11,
+      message: 'the value holds \':\' followed by a space, so YAML reads another key: put the text in quotes ("needs: a value").',
+    });
+  });
+
+  it('a tab, a quote or a { not closed, a case not under the one before', () => {
+    expect(one('service: A', 'cases:', '\t- name: a').message).toBe('a tab is used for indentation: YAML takes spaces only.');
+    expect(one('service: A', 'cases:', '  - name: "a', '    script: B').message).toMatch(/^a quote is not closed/);
+    expect(one('service: A', 'cases:', '  - name: a', '    local: { a: 1', '    script: B').message).toMatch(/^a \{ is not closed/);
+    expect(one('service: A', 'cases:', '  - name: a', '    script: B', '   expect: {}').message).toMatch(/^the indentation does not match the lines above/);
+    expect(one('service: A', 'cases:', '  - name: "a: b" renamed', '    script: B')).toMatchObject({ line: 3, column: 18, message: 'text after a closing quote: put all of the text inside the quotes (name: "a: b more").' });
+  });
+
+  it('shows the excerpt on the terminal, the parser message with --verbose, and counts the file in the coverage line', async () => {
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const { syntheticTwxBytes } = await import('twx-kit/testing');
+    const { runCli } = await import('../src/index');
+    const dir = mkdtempSync(path.join(tmpdir(), 'tw-mock-yaml-'));
+    try {
+      mkdirSync(path.join(dir, 'exports'));
+      mkdirSync(path.join(dir, 'tests'));
+      writeFileSync(path.join(dir, 'exports', 'a.twx'), await syntheticTwxBytes({ scripting: true, scenarios: true }));
+      writeFileSync(path.join(dir, 'tests', 'bad.tw.yaml'), lines('service: Quote Order', 'cases:', '  - name:a', '    script: Validate'));
+      writeFileSync(path.join(dir, 'tests', 'good.tw.yaml'), lines('service: Quote Order', 'cases:', '  - name: a', '    local: { amount: 1 }', '    script: Validate', '    expect: { local: { amount: 1 } }'));
+      const run = async (...argv: string[]) => {
+        let out = '';
+        const code = await runCli(['test', '--no-results', ...argv], { stdout: (t) => (out += t), stderr: (t) => (out += t) }, { cwd: dir });
+        return { code, out };
+      };
+      const plain = await run();
+      expect(plain.code).toBe(2);
+      expect(plain.out).toContain(['tests/bad.tw.yaml', '  ✗ line 3:10: \':\' needs a space after it: write "name: …", not "name:…".', '      2 | cases:', '      3 |   - name:a', '        |          ^', ''].join('\n'));
+      expect(plain.out).not.toContain('parser:');
+      expect(plain.out).toContain('Coverage: 1/3 scripts, 0/2 gateway flows (run with --report for details; 1 file could not be read; its objects are not counted)');
+      expect((await run('--verbose')).out).toContain('    parser: Implicit keys need to be on a single line (MULTILINE_IMPLICIT_KEY)\n');
+      const json = await run('--json');
+      expect(JSON.parse(json.out).files[0].problems).toEqual([{ line: 3, column: 10, message: '\':\' needs a space after it: write "name: …", not "name:…".' }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

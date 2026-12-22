@@ -1,11 +1,16 @@
-// Checks over the scripts of an export. One check so far: strict ES5 (es5.ts).
+// Checks over the scripts of an export: strict ES5 (es5.ts) and lint
+// (lint.ts: mistakes that run but do not do what the script means). Empty
+// server scripts are listed apart: a note, not a problem.
 
 import { checkEs5, LINE_BREAK, type Es5Finding } from './es5';
-import type { ScriptEntry } from './scripts';
+import { lintScript } from './lint';
+import type { EmptyScript, ScriptEntry } from './scripts';
 
 export interface CheckOptions {
-  /** Check every script against strict ES5 (BAW's Rhino engine). The only check so far; required. */
-  es5: boolean;
+  /** Check every script against strict ES5 (BAW's Rhino engine). */
+  es5?: boolean;
+  /** Lint every script (a TWList member on a JavaScript array, ...). */
+  lint?: boolean;
   /** Also check client-side scripts (they run in the browser, not in Rhino). Default false. */
   includeClientSide?: boolean;
   /** Also check the scripts of the packed toolkits. Default false. */
@@ -14,6 +19,8 @@ export interface CheckOptions {
 
 /** A finding, with where it is. JSON holds no script text. */
 export interface CheckProblem extends Es5Finding {
+  /** The check that found it. */
+  check: 'es5' | 'lint';
   scope: string;
   objectKind: 'service' | 'bpd';
   objectName: string;
@@ -33,6 +40,8 @@ export interface CheckResult {
   /** Scripts with at least one problem. */
   withProblems: number;
   problems: CheckProblem[];
+  /** Server script tasks with no script: not checked, not a problem. */
+  empty: EmptyScript[];
 }
 
 const SOURCE_LINE = Symbol('tw-mock.check.sourceLine');
@@ -42,8 +51,8 @@ export function sourceLineOf(problem: CheckProblem): string | undefined {
   return (problem as { [SOURCE_LINE]?: string })[SOURCE_LINE];
 }
 
-/** Checks the given scripts (client-side ones only with includeClientSide). */
-export function checkScripts(entries: readonly ScriptEntry[], options: CheckOptions): CheckResult {
+/** Checks the given scripts (client-side ones only with includeClientSide); `empty`: the empty script tasks, listed in the result. */
+export function checkScripts(entries: readonly ScriptEntry[], options: CheckOptions, empty: readonly EmptyScript[] = []): CheckResult {
   const problems: CheckProblem[] = [];
   let checked = 0;
   let withProblems = 0;
@@ -52,7 +61,11 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
     checked++;
     let found = false;
     for (const part of entry.parts) {
-      for (const finding of checkEs5(part.text, { kind: part.checkKind })) {
+      const findings = [
+        ...(options.es5 ? checkEs5(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'es5' as const })) : []),
+        ...(options.lint ? lintScript(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'lint' as const })) : []),
+      ].sort((a, b) => a.line - b.line || a.column - b.column);
+      for (const finding of findings) {
         found = true;
         const problem: CheckProblem = {
           scope: entry.scope,
@@ -73,5 +86,5 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
     }
     if (found) withProblems++;
   }
-  return { checked, withProblems, problems };
+  return { checked, withProblems, problems, empty: [...empty] };
 }

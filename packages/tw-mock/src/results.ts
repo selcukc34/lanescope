@@ -49,6 +49,8 @@ export interface ObjectCoverage {
   flows: CoverageCount;
   notRun: UncoveredScript[];
   notTaken: UncoveredFlow[];
+  /** Server script tasks with no script: listed apart, not counted (version 2, added later; may be missing in older files). */
+  empty?: Array<{ node: { name: string; id: string } }>;
 }
 
 /** Coverage of a run: totals and each object. */
@@ -80,7 +82,17 @@ export interface ResultsSummary {
   errors: number;
   skipped: number;
   filteredOut: number;
-  snapshots: { written: number; updated: number; matched: number; changed: number; missing: number };
+  snapshots: {
+    written: number;
+    updated: number;
+    matched: number;
+    changed: number;
+    missing: number;
+    /** Stored snapshots no case without expect has the name of (added later in version 2). */
+    obsolete?: number;
+    /** Obsolete snapshots --update-snapshots removed (added later in version 2). */
+    removed?: number;
+  };
 }
 
 export interface ResultsCase {
@@ -112,6 +124,8 @@ export interface ResultsFile {
   object: { kind: 'service' | 'process'; name: string; id: string } | null;
   problems: Array<{ line?: number; column?: number; message: string }>;
   cases: ResultsCase[];
+  /** The names of the file's obsolete snapshots (added later in version 2). */
+  obsoleteSnapshots?: string[];
 }
 
 /** The results document. */
