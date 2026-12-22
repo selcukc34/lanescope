@@ -207,7 +207,7 @@ describe('snapshots in runScenario', () => {
     const stored = new Map([['snap', { local: { amount: 2000, customerId: 'c1', customerName: 'Alice', quotedAt: '2026-01-15T09:00:00.000Z', total: 2500 }, path: ['Auto Approve'] }]]);
     const r = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { snapshots: stored }).cases[0];
     expect(r.status).toBe('failed');
-    expect(r.snapshotChanges).toEqual(['tw.local.total changed: 2500 → 2400', 'path changed: ["Auto Approve"] → ["Review"]', 'service calls added: {"Get Customer":[{"id":"c1"}]}']);
+    expect(r.snapshotChanges).toEqual(['tw.local.total changed: 2500 → 2400', 'path changed: ["Auto Approve"] → ["Review"]', 'Get Customer is now called once (it was not called).']);
     expect(r.failures[r.failures.length - 1]).toBe('If this change is intended, run: tw-mock test --update-snapshots --filter "snap" (or add an expect to the case).');
     // A stored snapshot is never replaced without updateSnapshots, also with writeNewSnapshots.
     const again = runScenario(app, { service: 'Quote Order', defaults: { clock: '2026-01-15T09:00:00Z', services: { 'Get Customer': { returns: { customer: { name: 'Alice' } } } } }, cases }, { snapshots: stored, writeNewSnapshots: true }).cases[0];

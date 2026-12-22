@@ -1,9 +1,10 @@
 // Chain cases, impact warnings, the call step and scaffold --add-missing end
 // to end, on the synthetic export's "Data Flow Order" service (twx-kit's
 // syntheticTwxBytes({ dataFlow })): init → scaffold → test, then the export
-// with a changed writer ('changed': Compute Total multiplies by 1.25, not
-// 1.2) → test: the writer's case and the chain cases that run it break, the
-// readers' own cases stay green and the impact warning names them. All in a
+// with a changed writer → test. 'changed' (Compute Total multiplies by 1.25,
+// not 1.2): the writer's case breaks, the chain cases (shape snapshots) and
+// the readers' own cases stay green, and the impact warning names them.
+// 'text' (the same value as text): the chains break too. All in a
 // temporary folder.
 
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -81,6 +82,7 @@ describe('scaffold writes chain cases', () => {
         '    # "Apply Discount" writes tw.local.finalTotal; "Book Round" passes it on (input "amount")',
         '    # also written by "Full Price" on another way (not in this chain)',
         '    # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it',
+        '    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values',
         '    # scaffold chose these values so that the chain takes this way (checked); replace them with values of your own',
         '    local:',
         '      customerType: member',
@@ -120,16 +122,18 @@ describe('scaffold writes chain cases', () => {
 });
 
 describe('export → scaffold → test → changed writer → test', () => {
-  it('the writer and its chains break, the readers stay green, the impact warning names the readers and the call', async () => {
+  it('a new value: the writer breaks, the chains (shape) stay green, the impact warning names each reader on a line of its own', async () => {
     await project(base);
     expect((await run('scaffold')).code).toBe(0);
     const first = await run('test');
     expect(first.err).toBe('');
     expect(first.code).toBe(0);
     expect(first.out).toContain('Placeholders: ');
-    // The call's inputs are in the snapshot: the expression's value, the literal, null for the unmapped one.
+    // Chains keep the shape: types, nulls, the call's inputs; single steps the values.
     const snap = read(path.join(dir, 'tests', '__snapshots__', 'data-flow-order.snap.yaml'));
-    expect(snap).toMatch(/calls:\n\s+Book Round:\n\s+- amount: 108\n\s+mode: express\n\s+note: null\n/);
+    expect(snap).toContain(['  "chain: Apply Discount → Book Round (inputs)":', '    kind: shape', '    local:', '      amount: number', '      bookingId: "null"'].join('\n'));
+    expect(snap).toMatch(/calls:\n\s+Book Round:\n\s+- amount: number\n\s+mode: text\n\s+note: "null"\n/);
+    expect(snap).toMatch(/ {2}Compute Total:\n {4}local:\n(?: {6}.*\n)* {6}total: 120\n/);
 
     writeFileSync(path.join(dir, 'exports', 'OrderApp.twx'), changed);
     const second = await run('test', '--report', 'reports/r.html');
@@ -145,37 +149,87 @@ describe('export → scaffold → test → changed writer → test', () => {
       '✓ Member? → Full Price',
       '✓ Apply Discount',
       '✓ Full Price',
-      '✗ chain: Compute Total → Apply Discount',
-      '✗ chain: Compute Total → Full Price',
-      '✗ chain: Apply Discount → Book Round (inputs)',
+      '✓ chain: Compute Total → Apply Discount',
+      '✓ chain: Compute Total → Full Price',
+      '✓ chain: Apply Discount → Book Round (inputs)',
     ]);
     expect(second.out).toMatch(
-      /impact: tw\.local\.total \(written by Compute Total\) is also read by: Has Total\? \(gateway; no case; runs with it in "Has Total\? → Log Order" \(tests\/data-flow-order\.tw\.yaml:\d+\)\), Apply Discount \(tests\/data-flow-order\.tw\.yaml:\d+; runs with it in "chain: Compute Total → Apply Discount" \(tests\/data-flow-order\.tw\.yaml:\d+\)\), Full Price \(tests\/data-flow-order\.tw\.yaml:\d+; runs with it in "chain: Compute Total → Full Price" \(tests\/data-flow-order\.tw\.yaml:\d+\)\)\. Their cases run with their own fixed input; check them, or add a chain case\./,
+      new RegExp(
+        [
+          '    impact: tw\\.local\\.total \\(written by Compute Total\\) is also read by:',
+          '      - Has Total\\? \\(gateway, no case\\), runs with it in "Has Total\\? → Log Order"',
+          '      - Apply Discount \\(tests/data-flow-order\\.tw\\.yaml:\\d+\\), runs with it in "chain: Compute Total → Apply Discount"',
+          '      - Full Price \\(tests/data-flow-order\\.tw\\.yaml:\\d+\\), runs with it in "chain: Compute Total → Full Price"',
+          '      Their cases run with their own fixed input; check them, or add a chain case\\.',
+        ].join('\n'),
+      ),
     );
-    expect(second.out).toContain("impact: tw.local.finalTotal (written by Full Price) is passed to Book Round (input 'amount') (no case): the call gets another value; check its case, or add a chain case.");
-    expect(second.out).toContain('calls of "Book Round"[0].amount changed: 108 → 112.5');
-    expect(second.out).toContain('Impact: 4 changed results are read by 4 other steps (see above).');
+    expect(second.out).toContain('Impact: 1 changed result is read by 3 other steps (see above).');
 
-    // The results file and the report carry the impact.
+    // The results file and the report carry the impact, the report in the same words.
     const results = JSON.parse(read(path.join(dir, '.tw-mock', 'tw-mock-results.json')));
-    expect(results.summary.impact).toEqual({ cases: 4, steps: 4 });
+    expect(results.summary.impact).toEqual({ cases: 1, steps: 3 });
     const computeTotal = results.files.find((f: { file: string }) => f.file === 'tests/data-flow-order.tw.yaml').cases.find((c: { name: string }) => c.name === 'Compute Total');
     expect(computeTotal.impact[0]).toMatchObject({ path: 'tw.local.total', writer: { kind: 'script', node: { name: 'Compute Total' } } });
     expect(computeTotal.impact[0].readers.map((r: { node: { name: string } }) => r.node.name)).toEqual(['Has Total?', 'Apply Discount', 'Full Price']);
     const html = read(path.join(dir, 'reports', 'r.html'));
-    expect(html).toContain('id="impact"');
     const section = /<section id="impact">[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
     expect(section).toContain('<h2>Impact</h2>');
-    expect(section).toMatch(/Book Round[^<]*\(input (&#39;|')amount(&#39;|')\)/);
-    expect(section).toContain('<strong>chain: Compute Total → Apply Discount</strong>');
+    expect(section).toContain('<li>tw.local.total (written by Compute Total) is also read by:<ul><li>Has Total? (gateway, no case), runs with it in "Has Total? → Log Order"</li>');
+    expect(section).toContain('Their cases run with their own fixed input; check them, or add a chain case.');
 
     // Accepting the change keeps the warning, then the next run is green and quiet.
     const update = await run('test', '--update-snapshots');
     expect(update.code).toBe(0);
-    expect(update.out).toContain('Impact: 4 changed results are read by 4 other steps (see above).');
+    expect(update.out).toContain('Impact: 1 changed result is read by 3 other steps (see above).');
     const third = await run('test');
     expect(third.code).toBe(0);
     expect(third.out).not.toContain('impact:');
+  });
+
+  it('a new type (a number becomes text): the chains break too, in words', async () => {
+    await project(base);
+    await run('scaffold', '--service', 'Data Flow Order');
+    expect((await run('test')).code).toBe(0);
+    writeFileSync(path.join(dir, 'exports', 'OrderApp.twx'), await syntheticTwxBytes({ scripting: true, dataFlow: 'text' }));
+    const { code, out } = await run('test');
+    expect(code).toBe(1);
+    expect(marks(out, 'tests/data-flow-order.tw.yaml').filter((m) => m.startsWith('✗'))).toEqual([
+      '✗ Compute Total',
+      '✗ chain: Compute Total → Apply Discount',
+      '✗ chain: Compute Total → Full Price',
+      '✗ chain: Apply Discount → Book Round (inputs)',
+    ]);
+    expect(out).toContain('    tw.local.total changed: 120 → "120"\n');
+    expect(out).toContain(['  ✗ chain: Compute Total → Full Price', '    tw.local.finalTotal is now text (was a number).', '    tw.local.total is now text (was a number).'].join('\n'));
+    expect(out).toContain(["    impact: tw.local.finalTotal (written by Full Price) is passed to:", "      - Book Round (input 'amount', no case)", '      The call gets another value; check its case, or add a chain case.'].join('\n'));
+  });
+
+  it('a chain with snapshot: values compares the values, the call in words; a snapshot of the other kind asks for an update', async () => {
+    await project(base);
+    await run('scaffold', '--service', 'Data Flow Order');
+    writeFileSync(testFile(), read(testFile()).replace('      - call: Book Round\n', '      - call: Book Round\n    snapshot: values\n'));
+    expect((await run('test')).code).toBe(0);
+    writeFileSync(path.join(dir, 'exports', 'OrderApp.twx'), changed);
+    const values = await run('test', '--filter', 'Book Round');
+    expect(values.code).toBe(1);
+    expect(values.out).toContain('    Book Round received amount 112.5 (was 108).\n');
+    expect(values.out).not.toContain('[0]');
+    const verbose = await run('test', '--filter', 'Book Round', '--verbose');
+    expect(verbose.out).toContain('    Book Round received amount 112.5 (was 108).\n      at calls of "Book Round"[0].amount\n');
+    // Back to shape: the stored values snapshot is of the other kind.
+    writeFileSync(testFile(), read(testFile()).replace('    snapshot: values\n', ''));
+    const other = await run('test', '--filter', 'Book Round');
+    expect(other.code).toBe(1);
+    expect(other.out).toContain('    snapshot kind changed (the stored one compares values, the case shape); run tw-mock test --update-snapshots --filter "chain: Apply Discount → Book Round (inputs)"\n');
+    expect((await run('test', '--update-snapshots', '--filter', 'Book Round')).code).toBe(0);
+    expect((await run('test')).code).toBe(1); // Compute Total still has the old value
+    expect((await run('test', '--filter', 'Book Round')).code).toBe(0);
+    // A wrong kind is a mistake in the file.
+    writeFileSync(testFile(), read(testFile()).replace('      - call: Book Round\n', '      - call: Book Round\n    snapshot: exact\n'));
+    const bad = await run('test');
+    expect(bad.code).toBe(2);
+    expect(bad.out).toContain('snapshot is shape (types, missing fields, nulls) or values (exact values).');
   });
 
   it('a case that ran with values of its own is no placeholder case', async () => {

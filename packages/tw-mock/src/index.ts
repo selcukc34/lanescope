@@ -69,11 +69,12 @@ export {
 export { kebabName, safeSegment, shortId } from './paths';
 export { dataFlow, pathsOverlap, chainWay, type DataFlow, type DataFlowStep, type DataFlowLink, type DataFlowOptions } from './dataFlow';
 export { callMappingsOf, literalText, type CallInput, type CallOutput, type CallNode } from './callMappings';
-export { impactOf, impactSentences, changedPaths, type CaseImpact, type ImpactReader, type IndexedCase } from './impact';
+export { impactOf, impactSentences, impactBlocks, changedPaths, type CaseImpact, type ImpactReader, type IndexedCase, type ImpactBlock } from './impact';
 export { inputsFingerprint, hasMadeUpValues, renderScaffoldMeta, parseScaffoldMeta, SCAFFOLD_META_VERSION, type ScaffoldMetaCase } from './scaffoldMeta';
 export { runCli, renderScaffold, type CliIo, type CliOptions } from './cli';
 export {
   runScenario,
+  snapshotKindOf,
   expandCases,
   checkScenario,
   stepsOf,
@@ -96,7 +97,8 @@ export {
   type SnapshotStatus,
 } from './scenario';
 export { match, matches, checkExpectation, describe as describeValue, MATCHERS, DEFAULT_TOLERANCE, type Mismatch, type MatcherName, type ExpectationProblem } from './match';
-export { toSnapshotValue, diffSnapshots, renderSnapshotFile, parseSnapshotFile, SNAPSHOT_VERSION, type CaseSnapshot } from './snapshot';
+export { toSnapshotValue, diffSnapshots, snapshotChanges, snapshotKind, renderSnapshotFile, parseSnapshotFile, SNAPSHOT_VERSION, type CaseSnapshot, type SnapshotChange, type SnapshotKind } from './snapshot';
+export { shapeOf, shapeWords, type Shape } from './shape';
 export { parseScenarioYaml, TwMockScenarioFileError, type ScenarioFile, type ScenarioFileProblem } from './yamlScenario';
 export { runTests, snapshotPathOf, DEFAULT_RESULTS, type TestOptions } from './testCommand';
 export {

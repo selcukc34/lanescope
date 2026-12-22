@@ -76,7 +76,8 @@
 // With `dataFlow`, the export also holds service flow "Data Flow Order", whose
 // scripts and nested call pass a value on, and its callee "Book Round"
 // (see "Data flow objects"); `dataFlow: 'changed'` is the same export with
-// its first script changed.
+// its first script computing another value, `dataFlow: 'text'` with it
+// writing text instead of a number.
 //
 // With `generated`, the export also holds objects BAW generates and names
 // after their own id (package.xml and the object XML name them so):
@@ -851,7 +852,7 @@ export interface SyntheticOptions {
   /** Also a service flow with an empty script and a list method on a JavaScript array (see "Usability objects" below). */
   usability?: boolean;
   /** Also a service flow whose scripts and nested call pass a value on, and its callee (see "Data flow objects" below); 'changed': its first script computes differently. */
-  dataFlow?: boolean | 'changed';
+  dataFlow?: boolean | 'changed' | 'text';
 }
 
 // ---------------------------------------------------------------------------
@@ -1294,12 +1295,13 @@ const DIGEST_SERVICE = `<?xml version="1.0" encoding="UTF-8"?>
 // impact warnings: a script writes tw.local.total, two scripts after two
 // gateways read it, and a nested call passes what they wrote on (an
 // expression, a literal and an input with no mapping). With `dataFlow:
-// 'changed'` the first script computes differently (the "next export").
+// 'changed'` the first script computes differently (the "next export"); with
+// `dataFlow: 'text'` it writes the same value as text.
 //
 //   service flow "Data Flow Order"   inputs amount (Decimal, default 100),
 //     customerType (String); output finalTotal (Decimal); private total
 //     (Decimal), isMember (Boolean), bookingId (String)
-//     Start -> Compute Total (total = amount * 1.2; changed: * 1.25)
+//     Start -> Compute Total (total = amount * 1.2; changed: * 1.25; text: String(amount * 1.2))
 //     -> Has Total? -> "priced" (tw.local.total > 0) Log Order | default
 //     "unpriced" Unpriced
 //     Log Order (reads customerType) -> Check Customer (isMember) -> Member?
@@ -1328,7 +1330,7 @@ const flowScript = (id: string, name: string, script: string) =>
 const flowLink = (id: string, source: string, target: string, condition?: string, name?: string) =>
   `<ns3:sequenceFlow id="${id}"${name ? ` name="${name}"` : ''} sourceRef="${source}" targetRef="${target}">${condition === undefined ? '' : `<ns3:conditionExpression>${escapeXml(condition)}</ns3:conditionExpression>`}</ns3:sequenceFlow>`;
 
-const dataFlowService = (changed: boolean) => `<?xml version="1.0" encoding="UTF-8"?>
+const dataFlowService = (variant: 'base' | 'changed' | 'text') => `<?xml version="1.0" encoding="UTF-8"?>
 <teamworks>
   <process id="${DATA_FLOW_SERVICE_ID}" name="Data Flow Order">
     <processType>12</processType>
@@ -1350,7 +1352,7 @@ const dataFlowService = (changed: boolean) => `<?xml version="1.0" encoding="UTF
           <ns3:dataObject id="2056.dfo-member" name="isMember" itemSubjectRef="itm.${BOOLEAN}"/>
           <ns3:dataObject id="2056.dfo-booking" name="bookingId" itemSubjectRef="itm.${STRING}"/>
           <ns3:startEvent id="dfo:start" name="Start"/>
-          ${flowScript('dfo:compute', 'Compute Total', `tw.local.total = tw.local.amount * ${changed ? '1.25' : '1.2'};`)}
+          ${flowScript('dfo:compute', 'Compute Total', variant === 'text' ? 'tw.local.total = String(tw.local.amount * 1.2);' : `tw.local.total = tw.local.amount * ${variant === 'changed' ? '1.25' : '1.2'};`)}
           <ns3:exclusiveGateway id="dfo:has-total" name="Has Total?" default="dfo:flow:unpriced"/>
           ${flowScript('dfo:log', 'Log Order', 'log.info("order for " + tw.local.customerType);')}
           ${flowScript('dfo:check', 'Check Customer', 'tw.local.isMember = tw.local.customerType == "member";')}
@@ -1798,7 +1800,7 @@ export async function syntheticTwxBytes(options: SyntheticOptions = {}): Promise
   if (options.scenarios) zip.file(`objects/${QUOTE_SERVICE_ID}.xml`, QUOTE_SERVICE);
   if (options.usability) zip.file(`objects/${DIGEST_SERVICE_ID}.xml`, DIGEST_SERVICE);
   if (options.dataFlow) {
-    zip.file(`objects/${DATA_FLOW_SERVICE_ID}.xml`, dataFlowService(options.dataFlow === 'changed'));
+    zip.file(`objects/${DATA_FLOW_SERVICE_ID}.xml`, dataFlowService(options.dataFlow === true ? 'base' : options.dataFlow));
     zip.file(`objects/${BOOK_ROUND_SERVICE_ID}.xml`, BOOK_ROUND_SERVICE);
   }
   if (options.toolkits) {

@@ -53,7 +53,7 @@ export interface ScenarioFile {
 
 const TOP = ['twx', 'service', 'process', 'defaults', 'cases'];
 const INPUTS = ['local', 'epv', 'env', 'system', 'environment', 'clock', 'services', 'timeout'];
-const CASE = ['name', 'skip', ...INPUTS, ...STEP_KINDS, 'steps', 'returns', 'each', 'expect'];
+const CASE = ['name', 'skip', ...INPUTS, ...STEP_KINDS, 'steps', 'returns', 'each', 'expect', 'snapshot'];
 const EXPECT = ['local', 'path', 'throws', 'error', 'logs', 'warnings', 'calls'];
 const STUB = ['returns', 'calls'];
 const STUB_CALL = ['when', 'returns'];
@@ -391,6 +391,10 @@ class Checker {
     }
     const expect = pairs.get('expect');
     if (expect) this.expect(expect.value);
+    const snapshot = pairs.get('snapshot');
+    if (snapshot && !(isScalar(snapshot.value) && (snapshot.value.value === 'shape' || snapshot.value.value === 'values'))) {
+      this.add(snapshot.value ?? snapshot, 'snapshot is shape (types, missing fields, nulls) or values (exact values).');
+    }
   }
 
   private expect(node: YamlNode | null): void {

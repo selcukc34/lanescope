@@ -20,7 +20,8 @@ import { TwMockBpmError, TwMockError, TwMockLookupError, TwMockScriptError } fro
 import type { GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
 import { checkExpectation, describe, match, matches, type Mismatch } from './match';
-import { diffSnapshots, toSnapshotValue, type CaseSnapshot } from './snapshot';
+import { shapeOf, distinct, type Shape } from './shape';
+import { snapshotChanges, snapshotKind, toSnapshotValue, type CaseSnapshot, type SnapshotKind } from './snapshot';
 import { DEFAULT_TIMEOUT_MS, stateOf, twWarnings, type Tw } from './tw';
 import { deepMerge, fromCaller } from './values';
 import type { LogEntry } from './vm';
@@ -87,6 +88,8 @@ export interface ScenarioCase extends ScenarioInputs, ScenarioStep {
   each?: Record<string, unknown[]>;
   /** Without it, the case is compared with its snapshot. */
   expect?: ScenarioExpect;
+  /** What the snapshot compares: values (the default) or shape (the default of a case whose name starts with "chain:"): types, missing fields, nulls, not values. */
+  snapshot?: SnapshotKind;
 }
 
 /** Test cases for one service or BPD. */
@@ -176,6 +179,10 @@ export interface CaseResult {
   snapshotStatus?: SnapshotStatus;
   /** Changes against the stored snapshot (changed, updated). */
   snapshotChanges?: string[];
+  /** Where each of snapshotChanges is (`calls of "Book Round"[0].amount`), for --verbose. */
+  snapshotChangeAt?: string[];
+  /** What the snapshot compares. */
+  snapshotKind?: SnapshotKind;
   durationMs: number;
 }
 
@@ -280,6 +287,7 @@ export function checkScenario(scenario: Scenario): Array<{ at: Array<string | nu
     }
   })();
   for (const c of expanded) {
+    if (c.snapshot !== undefined && c.snapshot !== 'shape' && c.snapshot !== 'values') out.push({ at: ['cases', c.index, 'snapshot'], message: 'snapshot is shape (types, missing fields, nulls) or values (exact values).' });
     if (names.has(c.name)) out.push({ at: ['cases', c.index, 'name'], message: `two cases are named ${quote(c.name)}; names must be unique (snapshots and reports use them).` });
     names.set(c.name, c.index);
   }
@@ -423,11 +431,15 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
   const timeout = c.timeout ?? DEFAULT_TIMEOUT_MS;
   const deadline = started + timeout;
   const calls: ServiceCall[] = r.calls;
+  const kind = snapshotKindOf(c);
+  /** The shape of each call's inputs, taken from the values as passed (dates stay dates), for a shape snapshot. */
+  const callShapes: Array<{ service: string; shape: Shape }> = [];
   const holder: { tw?: Tw } = {};
   const executeServiceByName = (name: unknown, inputs: unknown) => {
     const service = String(name);
     const plainInputs = toSnapshotValue(inputs) ?? null;
     calls.push({ service, inputs: plainInputs });
+    if (kind === 'shape') callShapes.push({ service, shape: shapeOf(inputs ?? null) ?? 'null' });
     const stub = c.services?.[service];
     if (!stub) {
       throw new TwMockStubError(`the script called service ${quote(service)}, which has no stub: add services: { ${JSON.stringify(service)}: { returns: … } } to the case or to defaults.`);
@@ -475,6 +487,7 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
           // The callee does not run: what the call passes is the result (and, with returns, what its output mappings write).
           const out = runner.run.run(tw, { timeout: left, ...(c.returns ? { returns: c.returns } : {}) });
           calls.push({ service: runner.run.name, inputs: toSnapshotValue(out.inputs) ?? null });
+          if (kind === 'shape') callShapes.push({ service: runner.run.name, shape: shapeOf(out.inputs) ?? 'null' });
           r.logs.push(...out.logs);
           lookupWarnings.push(...out.warnings);
         } else {
@@ -510,7 +523,8 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
   }
   if (r.scriptError?.sourceLine !== undefined) detail(r, `${r.scriptError.line} | ${r.scriptError.sourceLine.trim()}`, true);
 
-  r.snapshot = snapshotOf(tw, decisions, r.thrown, calls);
+  r.snapshot = kind === 'shape' ? shapeSnapshotOf(tw, r.thrown, callShapes) : snapshotOf(tw, decisions, r.thrown, calls);
+  if (c.expect === undefined) r.snapshotKind = kind;
   const e = c.expect;
   if (e === undefined) {
     if (unexpected !== undefined) r.failures.push(unexpected);
@@ -576,24 +590,51 @@ function snapshotOf(tw: Tw | undefined, decisions: ReadonlyArray<{ decision: Gat
   return snap;
 }
 
+/** What a case's snapshot compares: as it says, else shape for a chain case ("chain: …"), else values. */
+export function snapshotKindOf(c: Pick<ScenarioCase, 'name' | 'snapshot'>): SnapshotKind {
+  return c.snapshot ?? (/^chain:/.test(c.name) ? 'shape' : 'values');
+}
+
+/** A shape snapshot: the shape of tw.local, the BPM error's code, the distinct shapes of each service's call inputs. */
+function shapeSnapshotOf(tw: Tw | undefined, thrown: CaseResult['thrown'], calls: ReadonlyArray<{ service: string; shape: Shape }>): CaseSnapshot {
+  const local = tw ? shapeOf(tw.local) : {};
+  const snap: CaseSnapshot = { kind: 'shape', local: (local && typeof local === 'object' && !Array.isArray(local) ? local : {}) as Record<string, unknown> };
+  if (thrown) snap.throws = { code: thrown.code };
+  if (calls.length > 0) {
+    const byService: Record<string, Shape[]> = {};
+    for (const call of calls) (byService[call.service] ??= []).push(call.shape);
+    snap.calls = Object.fromEntries(Object.entries(byService).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, distinct(v)]));
+  }
+  return snap;
+}
+
 function snapshotCheck(r: CaseResult, c: ExpandedCase, options: RunScenarioOptions): void {
   const stored = options.snapshots?.get(c.name);
+  const other = stored !== undefined && snapshotKind(stored) !== snapshotKind(r.snapshot);
+  const changesOf = (s: CaseSnapshot) => {
+    const list = other ? [{ text: `snapshot kind changed (${snapshotKind(s)} → ${snapshotKind(r.snapshot)})`, at: 'snapshot' }] : snapshotChanges(s, r.snapshot);
+    if (list.length > 0) {
+      r.snapshotChanges = list.map((x) => x.text);
+      r.snapshotChangeAt = list.map((x) => x.at);
+    }
+    return list.length;
+  };
   if (options.updateSnapshots) {
     if (!stored) r.snapshotStatus = 'written';
-    else {
-      const changes = diffSnapshots(stored, r.snapshot);
-      r.snapshotStatus = changes.length > 0 ? 'updated' : 'unchanged';
-      if (changes.length > 0) r.snapshotChanges = changes;
-    }
+    else r.snapshotStatus = changesOf(stored) > 0 ? 'updated' : 'unchanged';
     return;
   }
   if (stored) {
-    const changes = diffSnapshots(stored, r.snapshot);
-    if (changes.length === 0) r.snapshotStatus = 'matched';
+    if (other) {
+      r.snapshotStatus = 'changed';
+      changesOf(stored);
+      r.failures.push(`snapshot kind changed (the stored one compares ${snapshotKind(stored)}, the case ${snapshotKind(r.snapshot)}); run tw-mock test --update-snapshots --filter ${JSON.stringify(c.name)}`);
+      return;
+    }
+    if (changesOf(stored) === 0) r.snapshotStatus = 'matched';
     else {
       r.snapshotStatus = 'changed';
-      r.snapshotChanges = changes;
-      r.failures.push(...changes, `If this change is intended, run: tw-mock test --update-snapshots --filter ${JSON.stringify(c.name)} (or add an expect to the case).`);
+      r.failures.push(...(r.snapshotChanges ?? []), `If this change is intended, run: tw-mock test --update-snapshots --filter ${JSON.stringify(c.name)} (or add an expect to the case).`);
     }
     return;
   }

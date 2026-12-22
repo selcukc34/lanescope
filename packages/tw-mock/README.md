@@ -10,6 +10,8 @@ Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` ex
 > | `tests/__snapshots__/*.snap.yaml` | The recorded results of the cases without `expect` | **tw-mock** (`tw-mock test` writes new ones; only `--update-snapshots` changes them) |
 >
 > `tests/__snapshots__/*.scaffold.yaml` is scaffold's note of the values it chose for each case (to count the cases that still run on them); commit it with the test file, or delete it to stop the count.
+>
+> **Values or shape.** A snapshot compares the **values** a case gave (`tw.local.total changed: 120 → 125`), or only their **shape**: the type of each path, the fields that are there, nulls, the shape of list items and of what a call is passed, a BPM error's code (`tw.local.total is now text (was a number).`). One-step cases compare values; chain cases (`chain: …`) compare the shape, so a new value in the writer breaks only the writer's case, and a new type breaks the chains too. `snapshot: values` or `snapshot: shape` on a case chooses.
 
 When a test breaks:
 
@@ -115,15 +117,16 @@ Every scaffolded file starts with `# Replace placeholder values (0, "") with rea
 
 ### Why chain cases?
 
-Each case runs one step with its own fixed input. Say *Compute Total* writes `tw.local.total` and *Apply Discount* reads it, and each has its case. Someone changes *Compute Total* in BAW from `amount * 1.2` to `amount * 1.25`. The *Compute Total* case breaks, the snapshot is updated (the change was intended), and every test is green, though *Apply Discount* now gets 125 instead of 120 in a real run and its case still feeds it 0.
+Each case runs one step with its own fixed input. Say *Compute Total* writes `tw.local.total` and *Apply Discount* reads it, and each has its case. Someone changes *Compute Total* in BAW so that it writes `String(amount * 1.2)`: the same number, as text. The *Compute Total* case breaks, the snapshot is updated (the value looks right), and every test is green, though *Apply Discount* now gets text in a real run and its case still feeds it a number.
 
-A **chain case** runs the steps together, from the start through the writer to the reader, so the change shows up where it lands:
+A **chain case** runs the steps together, from the start through the writer to the reader, and compares the **shape** of what they gave, so the change shows up where it lands:
 
 ```yaml
   # chain cases: run several steps together so a change in one step shows up in the steps that read its output
   - name: "chain: Compute Total → Apply Discount"
     # "Compute Total" writes tw.local.total; "Apply Discount" reads it
     # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
     local:
       customerType: member
     steps:
@@ -135,7 +138,15 @@ A **chain case** runs the steps together, from the start through the writer to t
       - script: Apply Discount
 ```
 
-`scaffold` writes one per reader (a step that reads a `tw.local` path another step writes before it on some way through the flow), with the gateways on the way solved so that the run takes that way; a chain no inputs were found for is commented out with the reason. At most 20 per service or BPD (`--max-chains <n>`), the readers of the most paths first. A call (a nested service or a BPD activity) is a reader too: its input mappings are evaluated (`chain: Apply Discount → Book Round (inputs)`, step `call:`), the callee is not run, and the snapshot holds what it was passed.
+```text
+  ✗ chain: Compute Total → Full Price
+    tw.local.finalTotal is now text (was a number).
+    tw.local.total is now text (was a number).
+```
+
+A new value of the same type (`amount * 1.25` instead of `* 1.2`) breaks only the writer's case: the chains stay green, as the readers would compute the same way with the new value; the impact warning (below) names them for you to check. Write `snapshot: values` on a chain to compare its exact values instead (`Book Round received amount 112.5 (was 108).`).
+
+`scaffold` writes one per reader (a step that reads a `tw.local` path another step writes before it on some way through the flow), with the gateways on the way solved so that the run takes that way; a chain no inputs were found for is commented out with the reason. At most 20 per service or BPD (`--max-chains <n>`), the readers of the most paths first. A call (a nested service or a BPD activity) is a reader too: its input mappings are evaluated (`chain: Apply Discount → Book Round (inputs)`, step `call:`), the callee is not run, and the snapshot holds the shape of what it was passed (`Book Round received amount as text (was a number).`, `New Round Amount no longer receives input2 (it was a number).`).
 
 And when a case breaks or its snapshot changes, `tw-mock test` names the steps that read what it wrote:
 
@@ -143,12 +154,16 @@ And when a case breaks or its snapshot changes, `tw-mock test` names the steps t
   ✗ Compute Total
     tw.local.total changed: 120 → 125
     If this change is intended, run: tw-mock test --update-snapshots --filter "Compute Total" (or add an expect to the case).
-    impact: tw.local.total (written by Compute Total) is also read by: Apply Discount (tests/data-flow-order.tw.yaml:74; runs with it in "chain: Compute Total → Apply Discount" (tests/data-flow-order.tw.yaml:83)). Its case runs with its own fixed input; check it, or add a chain case.
+    impact: tw.local.total (written by Compute Total) is also read by:
+      - Has Total? (gateway, no case), runs with it in "Has Total? → Log Order"
+      - Apply Discount (tests/data-flow-order.tw.yaml:74), runs with it in "chain: Compute Total → Apply Discount"
+      - Full Price (tests/data-flow-order.tw.yaml:78), runs with it in "chain: Compute Total → Full Price"
+      Their cases run with their own fixed input; check them, or add a chain case.
 ...
-Impact: 4 changed results are read by 4 other steps (see above).
+Impact: 1 changed result is read by 3 other steps (see above).
 ```
 
-A reader that only has its own case reads `(no case)` or its line; the HTML report lists the same under "Impact". What is linked (and what not: `tw.local[name]`, what a callee does inside) is in [docs/design.md](docs/design.md#data-flow).
+A reader that only has its own case reads `(no case)` or its line; a call reads `is passed to:` with `Book Round (input 'amount', no case)`; the HTML report lists the same under "Impact". What is linked (and what not: `tw.local[name]`, what a callee does inside) is in [docs/design.md](docs/design.md#data-flow).
 
 ## Status
 
@@ -235,6 +250,7 @@ cases:
 | `services` | Stubs of `tw.system.executeServiceByName` (below). |
 | `timeout` | The case's time limit in milliseconds, all steps together (default 5000). |
 | `script`, `preAssignment`, `postAssignment`, `gateway`, `call` | One step, by node name (else id) or `{ name, id }`. `call` is a call node (a nested service, a BPD activity that calls a service or a BPD): its input mappings are evaluated in the case's `tw` as BAW does (an expression; a literal as text; an unmapped input as `null`) and recorded as a call of the node (`expect.calls`, the snapshot); the callee does not run. |
+| `snapshot` | What the snapshot compares: `values` (the default; a chain case's default is `shape`) or `shape` (types, missing fields, nulls, list item and call input shapes, a BPM error's code; not values). A stored snapshot of the other kind fails the case: `snapshot kind changed …; run tw-mock test --update-snapshots --filter "<case>"`. |
 | `returns` | For a `call` step: the callee's outputs by name (`returns: { roundId: R-1 }`); each is written to the target of its output mapping. Without it the targets are not changed. |
 | `steps` | Several steps in order: `- script: …`, `- gateway: …`, `- call: …`. The case stops at the first error. |
 | `each` | `{ <local name>: [values] }`: one case per value; several keys give every combination. |
@@ -308,7 +324,7 @@ A call no stub answers fails the case: `"Get Rate" was called with {"region":"US
 
 ### Snapshots
 
-A case without `expect` is compared with a snapshot: what the case gave (the last `tw.local`, the gateway path, a BPM error, the service calls; never the logs), in `__snapshots__/<file>.snap.yaml` next to the test file, keys sorted, dates as ISO text, so the file only changes when the result does. As in Jest:
+A case without `expect` is compared with a snapshot: what the case gave (the last `tw.local`, the gateway path, a BPM error, the service calls; never the logs), in `__snapshots__/<file>.snap.yaml` next to the test file, keys sorted, dates as ISO text, so the file only changes when the result does. A change of a service call is said in words (`Book Round received amount 112.5 (was 108).`, `(call 2 of 3)` when there are several; `--verbose` adds where it is: `at calls of "Book Round"[0].amount`). A shape snapshot (`kind: shape`, chain cases) holds `number`, `text`, `null` … instead of the values. As in Jest:
 
 - **The first run records it.** `tw-mock test` writes the snapshot of a case that has none and reports it as written (`✓ Compute Quote (snapshot written)`, `Snapshots: 6 written`).
 - **A later run compares.** A difference fails the case, with what changed and what to do:

@@ -64,6 +64,7 @@ cases:
   - name: "chain: Pack: pre-assignments → Pack"
     # "Pack: pre-assignments" writes tw.local.count; "Pack" reads it
     # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
     steps:
       - preAssignment: Pack
       - script: Pack
@@ -71,6 +72,7 @@ cases:
     # "Pack: pre-assignments" writes tw.local.count; "Pack: post-assignments" reads it
     # "Pack" writes tw.local.count; "Pack: post-assignments" reads it
     # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
     steps:
       - preAssignment: Pack
       - script: Pack

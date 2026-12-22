@@ -129,12 +129,14 @@ cases:
   - name: "chain: Prepare: pre-assignment → Prepare"
     # "Prepare: pre-assignment" writes tw.local.count; "Prepare" reads it
     # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
     steps:
       - preAssignment: Prepare
       - script: Prepare
   - name: "chain: Prepare: pre-assignment → Prepare: post-assignment"
     # "Prepare: pre-assignment" writes tw.local.count; "Prepare: post-assignment" reads it
     # steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it
+    # compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values
     steps:
       - preAssignment: Prepare
       - script: Prepare

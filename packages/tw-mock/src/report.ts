@@ -18,6 +18,7 @@
 //     terminal's; they hold the values of the test, never a dump of tw.local.
 
 import { itemsOf, percent, type CoverageCount, type ObjectCoverage, type ResultsCase, type ResultsFile, type TestResults } from './results';
+import { impactBlocks } from './impactText';
 import { sha256Base64 } from './sha256';
 
 export interface ReportOptions {
@@ -247,23 +248,15 @@ function placeholders(results: TestResults): string {
   return `<p class="note-line" id="placeholders"><strong>${escapeText(`${plural(n, 'case')} ran with placeholder values only`)}</strong> (as tw-mock scaffold wrote them): replace them with realistic values; snapshots only catch changes on the paths these values take.</p>`;
 }
 
-const STEP_KIND: Record<string, string> = { script: 'script', preAssignment: 'pre-assignment', postAssignment: 'post-assignment', gateway: 'gateway', call: 'call' };
-
 /** The steps that read what a failed or changed case wrote (impact warnings), by case. */
 function impact(results: TestResults): string {
   const items: string[] = [];
   for (const f of results.files) {
     for (const c of f.cases) {
       if (!c.impact || c.impact.length === 0) continue;
-      const rows = c.impact.map((i) => {
-        const readers = i.readers.map((r) => {
-          const where = (x: { file: string; line: number | null }) => `${x.file}${x.line !== null ? `:${x.line}` : ''}`;
-          const parts = [r.case ? `its case: ${where(r.case)}` : 'no case of its own', r.with ? `runs with it in ${JSON.stringify(r.with.name)} (${where(r.with)})` : ''].filter(Boolean).join('; ');
-          const inputs = r.inputs && r.inputs.length > 0 ? ` (input ${r.inputs.map((x) => `'${x}'`).join(', ')})` : '';
-          return `<li>${escapeText(`${STEP_KIND[r.kind] ?? r.kind} ${JSON.stringify(r.node.name || r.node.id)}${inputs}`)} <span class="muted">${escapeText(parts)}</span></li>`;
-        });
-        return `<li>${escapeText(`${i.path} (written by ${STEP_KIND[i.writer.kind] ?? i.writer.kind} ${JSON.stringify(i.writer.node.name || i.writer.node.id)})`)} is read by:<ul>${readers.join('')}</ul></li>`;
-      });
+      const rows = impactBlocks(c.impact).map(
+        (b) => `<li>${escapeText(b.head)}<ul>${b.readers.map((r) => `<li>${escapeText(r)}</li>`).join('')}</ul><span class="muted">${escapeText(b.advice)}</span></li>`,
+      );
       const what = c.status === 'failed' ? 'failed' : c.snapshot === 'updated' ? 'snapshot updated' : 'snapshot changed';
       items.push(`<li><strong>${escapeText(c.name)}</strong> <span class="muted">${escapeText(`${f.file}, ${what}`)}</span><ul>${rows.join('')}</ul></li>`);
     }

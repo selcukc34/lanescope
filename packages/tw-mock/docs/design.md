@@ -51,7 +51,8 @@ analyzeScript(text, kind?): ScriptAnalysis          // see "Scaffolding"
 summarizeObject(model, registry?): ObjectSummary
 planScaffold(app, options): ScaffoldPlan            writeScaffold(plan, dir, { force?, dryRun? })
 dataFlow(objectOrModel, { calleeOf? }): DataFlow    chainWay(model, writer, reader)   // see "Data flow"
-impactOf(caseResult, flow, cases): CaseImpact[]     impactSentences(impact): string[]
+impactOf(caseResult, flow, cases): CaseImpact[]     impactSentences(impact): string[]   impactBlocks(impact)
+snapshotChanges(before, after): Array<{ text, at }>  shapeOf(value): Shape        snapshotKindOf(case)
 coverageOf(model, ran: RanStep[]): { scripts, assignments, flows, notRun, notTaken }   // see "Coverage"
 totalCoverage(objects, all?): Coverage              coverageLine(coverage): string
 renderReport(results: TestResults, { includeCode?, title? }): string                  // Node-free; see "The HTML report"
@@ -466,7 +467,7 @@ The values found are minimised (each left out while the case still passes) and w
 
 After the cases above, a section `# chain cases: run several steps together so a change in one step shows up in the steps that read its output`: one case per **reader**, a step (a script, a pre/post assignment, a call) that some step writes for (see "Data flow"). A gateway is no chain reader: its cases already run the steps before it. A reader with several writers gets one chain: of the ways from a start event through a writer to the reader (`chainWay`: the shortest way to the writer, then the shortest way on), the one that passes most writers, then the shortest; the writers it misses are named in a comment ("also written by … on another way"). Its steps are the pre-assignments, scripts, post-assignments and gateways of the nodes on that way, and the reader; a call on the way that is not the reader is a comment (it is not run). Name: `chain: <writers on the way> → <reader>` (`(inputs)` after a call). No `expect`: the snapshot holds what the reader made of it.
 
-Its inputs are probed like a gateway case: placeholders first, then values solved from the conditions of the gateways on the way (each gateway must take the flow the way follows), then the search. A chain no inputs make run that way is written commented out with the reason. At most `--max-chains` (default 20) per object: the readers of the most paths first, then the longest chains, then node order; the summary counts the rest ("N chains not written; raise with --max-chains").
+Its snapshot compares the **shape** (see "Shape snapshots"): the comment says so ("compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values"). Its inputs are probed like a gateway case: placeholders first, then values solved from the conditions of the gateways on the way (each gateway must take the flow the way follows), then the search. A chain no inputs make run that way is written commented out with the reason. At most `--max-chains` (default 20) per object: the readers of the most paths first, then the longest chains, then node order; the summary counts the rest ("N chains not written; raise with --max-chains").
 
 ### `--add-missing`
 
@@ -490,9 +491,28 @@ Not followed: a path a later step on the way writes again before the reader (the
 
 `call: <node>` runs a call node's input mappings in the case's `tw`, as BAW passes them: an expression evaluated in the caller's context, a literal as its text (Process Designer's `""text""` without the doubled quotes), an unmapped input as `null`; an unsupported mapping is left out with a warning. The callee does **not** run. The inputs are recorded as a call of the node's name (`expect.calls`, and `calls:` in the snapshot: `calls: { Book Round: [ { amount: 108, mode: express, note: null } ] }`). `returns: { <output>: value }` on the case writes each value to its output mapping's target (`tw.local.bookingId = …`); without it the targets are left as they are; an output name the call does not map is a warning.
 
+### Shape snapshots
+
+`snapshot: shape | values` on a case says what its snapshot compares; the default is `shape` for a case whose name starts with `chain:` and `values` for any other. A chain runs the writer with the case's fixed input: a new value in the writer (`* 1.25` instead of `* 1.2`) is what the writer's own case is there to catch, and comparing the chain's values would only fail every chain on the way for the same change. What a chain is there for is what the readers cannot cope with: a value of another type, a field gone, a null.
+
+A shape snapshot (`kind: shape` in the snapshot file) holds, instead of `tw.local`'s values, each path's type: `text`, `number`, `boolean`, `date`, `null`, `undefined`; an object as its fields; a list as the distinct shapes of its items, sorted (not its length; an empty list `[]` matches any items); the inputs of each call as the distinct shapes of its calls' inputs (not how many calls); a BPM error by its code; no gateway path. Shapes are taken from the values as they are (a date is a `date`, not its ISO text). Differences in words: `tw.local.total is now text (was a number).`, `tw.local.customer.name is now null (was text).`, `tw.local.customer.phone is missing (it was text).`, `Book Round received amount as text (was a number).`, `New Round Amount no longer receives input2 (it was a number).`, `Book Round is no longer called (it was).`
+
+A stored snapshot of the other kind (a chain given `snapshot: values`, or a values snapshot from before this rule) fails the case with `snapshot kind changed (the stored one compares values, the case shape); run tw-mock test --update-snapshots --filter "<case>"`; `--update-snapshots` rewrites it.
+
+**Service calls in values snapshots** are said in words too: `Book Round received amount 112.5 (was 108).`; `Rate (call 2 of 3) received v 5 (was 2).`; `Rate is called twice (was once).`; `Rate no longer receives w (it was 2).` The place (`calls of "Book Round"[0].amount`) is only shown with `--verbose` (`at …` under the sentence) and kept in `snapshotChangeAt`.
+
 ### Impact warnings
 
-When a case fails or its snapshot changed (or was rewritten with `--update-snapshots`), `tw-mock test` names the other steps that read what it wrote. The paths: those a snapshot change names; those a failed `expect.local` names; for any other failure, every path its steps write. The readers: the data flow's links from a step the case ran to a step it did not run. For each, where it is tested: its own case (a case of that step alone, with file and line, or "no case"), and a case that runs the writer and then it ("runs with it in …"). One sentence per path and writer; a call reads "is passed to <call> (input 'amount')". The summary adds "Impact: N changed results are read by M other steps (see above)."; the results file holds `impact` per case and `summary.impact`; the HTML report an "Impact" section.
+When a case fails or its snapshot changed (or was rewritten with `--update-snapshots`), `tw-mock test` names the other steps that read what it wrote. The paths: those a snapshot change names; those a failed `expect.local` names; for any other failure, every path its steps write. The readers: the data flow's links from a step the case ran to a step it did not run. For each, where it is tested: its own case (a case of that step alone, with file and line, or "no case"), and a case that runs the writer and then it ("runs with it in …"). One warning per path and writer: a head line, a line per reader, the advice:
+
+```text
+    impact: tw.local.total (written by Compute Total) is also read by:
+      - Apply Discount (tests/data-flow-order.tw.yaml:74), runs with it in "chain: Compute Total → Apply Discount"
+      - Has Total? (gateway, no case)
+      Their cases run with their own fixed input; check them, or add a chain case.
+```
+
+A call reads "is passed to:" with `- Book Round (input 'amount', no case)` and "The call gets another value; …". The HTML report uses the same words (`impactBlocks`, Node-free in `impactText.ts`). The summary adds "Impact: N changed results are read by M other steps (see above)."; the results file holds `impact` per case and `summary.impact`; the HTML report an "Impact" section.
 
 **On the local exports** (counts only): 14 exports, 57 files with 146 cases, of them 3 chain cases (none commented out, none over the limit); the first `tw-mock test --update-snapshots` passed every case that runs.
 

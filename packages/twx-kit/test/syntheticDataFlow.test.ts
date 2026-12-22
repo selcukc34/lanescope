@@ -25,8 +25,8 @@ describe('syntheticTwxBytes({ dataFlow })', () => {
     expect(callee?.kind === 'service' ? callee.inputs.map((p) => p.name) : []).toEqual(['amount', 'mode', 'note']);
   });
 
-  it("'changed' changes the writer's script only; without the option the export has neither", async () => {
-    const text = async (dataFlow?: boolean | 'changed') => {
+  it("'changed' and 'text' change the writer's script only; without the option the export has neither", async () => {
+    const text = async (dataFlow?: boolean | 'changed' | 'text') => {
       const twx = await openTwx(await syntheticTwxBytes({ scripting: true, ...(dataFlow !== undefined ? { dataFlow } : {}) }), { path: 'synthetic.twx' });
       const flow = await twx.readObject(DATA_FLOW_SERVICE_ID);
       return flow?.kind === 'service' ? flow.nodes.flatMap((n) => (n.kind === 'script' && n.script?.kind === 'server' ? [`${n.name}: ${n.script.text}`] : [])) : undefined;
@@ -36,6 +36,7 @@ describe('syntheticTwxBytes({ dataFlow })', () => {
     expect(plain?.find((s) => s.startsWith('Compute Total'))).toContain('* 1.2;');
     expect(changed?.find((s) => s.startsWith('Compute Total'))).toContain('* 1.25;');
     expect(changed?.filter((s) => !s.startsWith('Compute Total'))).toEqual(plain?.filter((s) => !s.startsWith('Compute Total')));
+    expect((await text('text'))?.find((s) => s.startsWith('Compute Total'))).toContain('String(tw.local.amount * 1.2);');
     expect(await text()).toBeUndefined();
     expect(await syntheticTwxBytes({ scripting: true, dataFlow: false })).toEqual(await syntheticTwxBytes({ scripting: true }));
   });

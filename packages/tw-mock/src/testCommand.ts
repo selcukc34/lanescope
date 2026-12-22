@@ -522,7 +522,7 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
     }
     for (const c of run.result?.cases ?? []) {
       lines.push(...renderCase(c, options));
-      for (const sentence of impactSentences(run.impact?.get(c.name) ?? [])) lines.push(`    impact: ${sentence}`);
+      for (const sentence of impactSentences(run.impact?.get(c.name) ?? [])) lines.push(...sentence.split('\n').map((l, k) => (k === 0 ? `    impact: ${l}` : `    ${l}`)));
     }
     if (run.snapshotFile) {
       const removed = run.snapshotsRemoved ? `${run.snapshotsRemoved} obsolete removed` : '';
@@ -573,9 +573,15 @@ function renderCase(c: CaseResult, options: TestOptions): string[] {
             : '';
   const lines = [`  ${mark} ${c.name}${tag}`];
   const indent = (text: string, n: number) => text.split('\n').map((l) => `${' '.repeat(n)}${l}`);
-  for (const f of c.failures) lines.push(...indent(f, 4));
+  // --verbose: where each snapshot change is (calls of "Book Round"[0].amount).
+  const at = (text: string) => {
+    const i = c.snapshotChanges?.indexOf(text) ?? -1;
+    const where = i >= 0 ? c.snapshotChangeAt?.[i] : undefined;
+    return options.verbose && where !== undefined && !text.startsWith(where) ? [`      at ${where}`] : [];
+  };
+  for (const f of c.failures) lines.push(...indent(f, 4), ...at(f));
   if (c.status !== 'passed') for (const d of c.details) lines.push(...indent(d, 6));
-  for (const change of c.status === 'passed' ? (c.snapshotChanges ?? []) : []) lines.push(`    ${change}`);
+  for (const change of c.status === 'passed' ? (c.snapshotChanges ?? []) : []) lines.push(`    ${change}`, ...at(change));
   for (const n of c.notes) lines.push(`    note: ${n}`);
   if (options.verbose) {
     for (const l of c.logs) lines.push(`    log ${l.level}: ${l.message}`);

@@ -1025,6 +1025,7 @@ class FileBuilder {
     const others = links.filter((l) => !writers.includes(l));
     if (others.length > 0) draft.notes.push(`also written by ${others.map((l) => quote(this.stepLabel(l.writer))).join(', ')} on another way (not in this chain)`);
     draft.notes.push('steps: the shortest way from the start through the writer to the reader; no expect: the snapshot holds what the reader made of it');
+    draft.notes.push('compares the shape of the result (types, missing fields, nulls); write snapshot: values to compare exact values');
     if (chain.steps.notRun.length > 0) draft.notes.push(`on the way, not run here: ${clip(chain.steps.notRun.join(', '), 300)}`);
     // The gateways on the way must take it: their conditions are what the search solves.
     const gateways = new Map(this.summary.gateways.map((g) => [g.id, g]));

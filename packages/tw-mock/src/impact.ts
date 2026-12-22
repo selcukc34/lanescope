@@ -94,33 +94,4 @@ function readerOf(reader: DataFlowStep, writer: DataFlowStep, path: string, case
   return { kind: reader.kind, node: reader.node, ...(inputs ? { inputs } : {}), case: own ? at(own) : null, with: together ? at(together) : null };
 }
 
-const quoted = (s: string) => JSON.stringify(s);
-const where = (x: { file: string; line: number | null }) => `${x.file}${x.line !== null ? `:${x.line}` : ''}`;
-
-/** A step as the warning names it. */
-function stepName(s: { kind: StepKind; node: { name: string; id: string } }): string {
-  const name = s.node.name || s.node.id;
-  return s.kind === 'preAssignment' ? `${name} (pre-assignment)` : s.kind === 'postAssignment' ? `${name} (post-assignment)` : name;
-}
-
-function readerText(r: ImpactReader): string {
-  const parts = [r.kind === 'gateway' ? 'gateway' : '', r.case ? where(r.case) : 'no case', r.with ? `runs with it in ${quoted(r.with.name)} (${where(r.with)})` : ''].filter(Boolean);
-  const inputs = r.inputs && r.inputs.length > 0 ? ` (input ${r.inputs.map((i) => `'${i}'`).join(', ')})` : '';
-  return `${stepName(r)}${inputs} (${parts.join('; ')})`;
-}
-
-/** The warning sentences of a case's impact (one per path and writer; calls apart). */
-export function impactSentences(impact: readonly CaseImpact[]): string[] {
-  const out: string[] = [];
-  for (const i of impact) {
-    const head = `${i.path} (written by ${stepName(i.writer)})`;
-    const read = i.readers.filter((r) => r.kind !== 'call');
-    const passed = i.readers.filter((r) => r.kind === 'call');
-    if (read.length > 0) {
-      const one = read.length === 1;
-      out.push(`${head} is also read by: ${read.map(readerText).join(', ')}. ${one ? 'Its case runs with its own fixed input; check it' : 'Their cases run with their own fixed input; check them'}, or add a chain case.`);
-    }
-    if (passed.length > 0) out.push(`${head} is passed to ${passed.map(readerText).join(', ')}: the call gets another value; check ${passed.length === 1 ? 'its' : 'their'} case, or add a chain case.`);
-  }
-  return out;
-}
+export { impactBlocks, impactSentences, readerLine, type ImpactBlock } from './impactText';
