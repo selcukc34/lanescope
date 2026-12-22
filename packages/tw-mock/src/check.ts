@@ -3,6 +3,7 @@
 // server scripts are listed apart: a note, not a problem.
 
 import { checkEs5, LINE_BREAK, type Es5Finding } from './es5';
+import { isGeneratedDefault } from './generated';
 import { lintScript } from './lint';
 import type { EmptyScript, ScriptEntry } from './scripts';
 
@@ -58,6 +59,8 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
   let withProblems = 0;
   for (const entry of entries) {
     if (entry.clientSide && !options.includeClientSide) continue;
+    // BAW's generated autoObject default (generated.ts) is not a person's script: run, not checked.
+    if (entry.kind === 'default' && entry.parts.every((p) => isGeneratedDefault(p.text))) continue;
     checked++;
     let found = false;
     for (const part of entry.parts) {

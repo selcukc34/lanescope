@@ -1,0 +1,77 @@
+// What tw-mock does differently from BAW, as the golden tests measured it.
+// golden.test.ts checks every entry: the paths named still differ (an entry
+// that no longer differs fails, so the list stays true) and everything else
+// of the probe's result is equal.
+//
+// category:
+//   rhino  V8 and Rhino differ and tw-mock cannot (or should not) change it
+//   mock   tw-mock's mock of a BAW object differs on purpose (the reason is in the note)
+//
+// Syntax probes (es-*, es5-*, rhino-*) are compared by rhinoSyntax.ts, not here.
+
+export interface KnownDifference {
+  probe: string;
+  /** Dotted paths in the result ("ok.d.cls"); none: the whole result. */
+  paths?: string[];
+  category: 'rhino' | 'mock';
+  topic: string;
+  note: string;
+  /** BAW versions it applies to; none: every version measured. */
+  baw?: string[];
+}
+
+/** Applied to both sides before any comparison; each is a known difference of its own (README "Rhino vs V8"). */
+export const CANONICAL_RULES = [
+  'Object.prototype.toString of undefined and null: Rhino gives "[object Object]", V8 "[object Undefined]" and "[object Null]"; the class of an undefined or null value is not compared.',
+  'Errors: only that a probe threw is compared, not the error class or message (Rhino: JavaException, java.lang.IndexOutOfBoundsException, Rhino messages; tw-mock: TwMockError and V8 messages).',
+] as const;
+
+const BO_CLASS = 'A business object is "[object TWObject]" on BAW; tw-mock keeps "[object Object]" so that a test can compare it with a plain object (toEqual).';
+const TW_DATE = 'tw.object.Date and a Date variable hold a TWDate on BAW ("[object TWDate]", not instanceof Date); tw-mock holds a JavaScript Date.';
+
+export const KNOWN_DIFFERENCES: KnownDifference[] = [
+  { probe: 'default-bo', paths: ['ok.d.cls'], category: 'mock', topic: 'Business object class', note: BO_CLASS },
+  { probe: 'q09-new-bo-fields', paths: ['ok.d.cls'], category: 'mock', topic: 'Business object class', note: BO_CLASS },
+  { probe: 'bo-local-assign', paths: ['ok.ok.d.cls'], category: 'mock', topic: 'Business object class', note: BO_CLASS },
+  {
+    probe: 'bo-type-objects',
+    paths: ['ok.GoldenItem', 'ok.Map', 'ok.Date'],
+    category: 'rhino',
+    topic: 'typeof tw.object.<Type>',
+    note: 'typeof tw.object.GoldenItem (and Map, Date) is "object" on BAW (a Java host object that can be called with new); in tw-mock a constructor, so "function". A JavaScript object that new accepts is always a function.',
+  },
+  {
+    probe: 'list-string',
+    paths: ['ok.ok'],
+    category: 'mock',
+    topic: 'String(list)',
+    note: 'String(list) gives BAW\'s XML (<variable type="String[]"><item …><![CDATA[a]]>…) on BAW; tw-mock gives "a,b". Not mocked: the XML of lists of business objects and other types is not measured. Do not rely on it in a script.',
+  },
+  { probe: 'q14-tw-object-date', paths: ['ok.d.cls'], category: 'mock', topic: 'TWDate', note: TW_DATE },
+  { probe: 'date-local-assign', paths: ['ok.ok.d.cls', 'ok.ok.isDate'], category: 'mock', topic: 'TWDate', note: `${TW_DATE} A JavaScript Date assigned to a Date variable becomes a TWDate on BAW.` },
+  {
+    probe: 'string-local',
+    paths: ['ok.equals'],
+    category: 'rhino',
+    topic: 'String.prototype.equals',
+    note: 'Rhino strings have equals (and equalsIgnoreCase); V8 strings do not: s.equals(t) throws in tw-mock.',
+  },
+  { probe: 'string-literal', paths: ['ok.equals'], category: 'rhino', topic: 'String.prototype.equals', note: 'As string-local.' },
+  { probe: 'string-assigned-back', paths: ['ok.equals'], category: 'rhino', topic: 'String.prototype.equals', note: 'As string-local.' },
+  {
+    probe: 'string-java',
+    category: 'rhino',
+    topic: 'Java classes',
+    note: 'new java.lang.String(…) works on BAW (a Java object: === to a JavaScript string is false, == true); Java is out of scope in tw-mock (TwMockNotMockedError).',
+  },
+  { probe: 'num-parse', paths: ['ok.leadingZero'], category: 'rhino', topic: "parseInt('08')", note: "parseInt('08') is NaN in Rhino (a leading 0 reads octal), 8 in V8. Pass the radix: parseInt(text, 10)." },
+  {
+    probe: 'builtin-es2015',
+    paths: ['ok.globals.Symbol', 'ok.globals.Promise', 'ok.globals.Map', 'ok.globals.Set', 'ok.globals.WeakMap', 'ok.globals.Proxy', 'ok.globals.Reflect', 'ok.arrayProto.flat', 'ok.object.entries', 'ok.object.values', 'ok.object.fromEntries'],
+    category: 'rhino',
+    topic: 'ES2015+ built-ins',
+    note: 'BAW 23.0.2 has Array.from/of, find, findIndex, includes, fill, entries, Object.assign, Number.isInteger, String includes/startsWith/padStart/repeat/trimStart, Math.trunc and globalThis, but no Symbol, Promise, Map, Set, WeakMap, Proxy, Reflect, Array.prototype.flat, Object.entries/values/fromEntries; V8 has them all.',
+  },
+  { probe: 'builtin-rhino', paths: ['ok.java', 'ok.Packages', 'ok.JavaImporter', 'ok.uneval'], category: 'rhino', topic: 'Rhino globals', note: 'java and Packages are objects on BAW (tw-mock: functions that throw TwMockNotMockedError); JavaImporter and uneval exist only on BAW.' },
+  { probe: 'builtin-strict-mode', paths: ['ok.value.value'], category: 'rhino', topic: '"use strict"', note: 'Rhino ignores "use strict": assigning an undeclared name works; V8 throws a ReferenceError.' },
+];

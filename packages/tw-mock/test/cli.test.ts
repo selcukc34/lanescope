@@ -92,7 +92,7 @@ describe('tw-mock check', () => {
     const { code, out, err } = await run('check', file, '--es5');
     expect(err).toBe('');
     expect(code).toBe(1);
-    expect(out).toContain('app.twx\n  service "Ship Order"\n    "Modern Step" (server)\n      1:1    let and const declarations are not supported');
+    expect(out).toContain('app.twx\n  service "Ship Order"\n    "Modern Step" (server)\n      1:1    const declarations are not ES5: accepted by the Rhino of BAW 23.0.2');
     expect(out).toContain('             | tw.local.cost = ((w) => w * rate)(tw.local.weight);');
     expect(out).toContain('    flow "Modern? -> Heavy" (flowCondition)');
     expect(out).toMatch(/app\.twx: 4 problems in 2 of \d+ scripts\n$/);
@@ -175,7 +175,7 @@ describe('tw-mock check', () => {
       line: 1,
       column: 1,
       feature: 'let-const',
-      message: "let and const declarations are not supported by BAW's Rhino engine (strict ES5).",
+      message: 'const declarations are not ES5: accepted by the Rhino of BAW 23.0.2 (measured; assigning to a const is silently ignored there), but not portable to other BAW versions (strict ES5).',
     });
     expect(out).not.toContain('ratePerKg');
   });

@@ -33,7 +33,7 @@ describe('Price Order (the spike)', () => {
   it('warns about a local the service does not declare (Price Order has no BPMN2 signature in the synthetic export)', () => {
     const tw = app.service('Price Order').createTw({ local: { amount: 100 } });
     expect(twWarnings(tw)).toEqual(['service "Price Order": tw.local.amount is given but not declared as an input, output or private variable.']);
-    expect(tw.local.discount).toBeNull();
+    expect('discount' in tw.local && tw.local.discount).toBeUndefined();
   });
 });
 
@@ -56,7 +56,7 @@ describe('Date variables given as text', () => {
 });
 
 describe('tw.local from the declarations', () => {
-  it('applies defaults in declaration order (they can use tw), keeps given values, null and undefined otherwise', () => {
+  it('applies defaults in declaration order (they can use tw), keeps given values, undefined otherwise (a service, as on BAW)', () => {
     const svc = app.service('Ship Order');
     const tw = svc.createTw({ local: { weight: 10, rush: true } });
     expect(tw.local.weight).toBe(10);
@@ -64,12 +64,9 @@ describe('tw.local from the declarations', () => {
     // Input default "EU", then the private variable of the same name with default "US".
     expect(tw.local.region).toBe('US');
     expect(tw.local.count).toBe(2);
-    expect(tw.local.items).toBeNull();
-    expect(tw.local.cost).toBeNull();
-    expect('tags' in tw.local && tw.local.tags).toBeUndefined();
-    expect('notes' in tw.local && tw.local.notes).toBeUndefined();
-    expect(tw.local.label).toBeNull();
-    expect(tw.local.parcel).toBeNull();
+    for (const name of ['items', 'cost', 'tags', 'notes', 'label', 'parcel']) {
+      expect(name in tw.local && tw.local[name], name).toBeUndefined();
+    }
     expect(twWarnings(tw)).toEqual(['service "Ship Order": tw.local.region is declared more than once (input, private); defaults apply in that order, the last one wins.']);
   });
 
@@ -95,7 +92,7 @@ describe('Ship Order: scripts, EPVs, environment variables, objects and lists', 
     expect(tw.local.count).toBe(2);
     const result = svc.script('Prepare').run(tw);
     expect(tw.local.cost).toBe(20);
-    expect(tw.local.parcel).toEqual({ weight: 4, contents: undefined, status: 'ready', pieces: 3, shippedAt: undefined });
+    expect(tw.local.parcel).toEqual({ weight: 4, contents: null, status: 'ready', pieces: 3, shippedAt: null });
     expect(tw.local.tags.listToNativeArray()).toEqual(['US']);
     expect(tw.local.label).toBe('https://example.test/42');
     expect(result.logs).toEqual([{ level: 'debug', message: 'cost 20' }]);

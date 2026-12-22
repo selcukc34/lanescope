@@ -159,10 +159,7 @@ export function analyzeScript(text: string, kind = 'server'): ScriptAnalysis {
   const options = { ecmaVersion: 5 as const, sourceType: 'script' as const, locations: true };
   try {
     if (EXPRESSION_KINDS.has(kind)) {
-      const node = parseExpressionAt(text, 0, options);
-      const rest = text.slice(node.end).replace(/(\s+|;|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)/g, '');
-      if (rest !== '') throw Object.assign(new SyntaxError('Unexpected text after the expression'), { loc: undefined });
-      root = node;
+      root = parseOneExpression(text, options, kind === 'default');
     } else {
       root = parse(text, options);
     }
@@ -636,5 +633,18 @@ class Analyzer {
         if (l.type !== 'Literal') this.hint(right, 'number');
       }
     }
+  }
+}
+
+/** One expression; for a default, statements whose last value is the default are a program (see vm.ts CompileMode). */
+function parseOneExpression(text: string, options: { ecmaVersion: 5; sourceType: 'script'; locations: boolean }, isDefault: boolean): Node {
+  try {
+    const node = parseExpressionAt(text, 0, options);
+    const rest = text.slice(node.end).replace(/(\s+|;|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)/g, '');
+    if (rest !== '') throw Object.assign(new SyntaxError('Unexpected text after the expression'), { loc: undefined });
+    return node;
+  } catch (err) {
+    if (!isDefault) throw err;
+    return parse(text, options);
   }
 }

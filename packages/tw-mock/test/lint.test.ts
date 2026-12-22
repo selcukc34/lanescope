@@ -59,3 +59,10 @@ describe('listLength on a value that is not a list, at run time', () => {
     expect(twWarnings(tw)).toEqual([]);
   });
 });
+
+describe('lintScript: a default of statements', () => {
+  it('is linted as a program', () => {
+    expect(lintScript('var a = [];\nfor (var i = 0; i < a.listLength; i++) {}\na', { kind: 'default' }).map((f) => f.feature)).toEqual(['twlist-on-native']);
+    expect(lintScript('two words', { kind: 'default' })).toEqual([]);
+  });
+});

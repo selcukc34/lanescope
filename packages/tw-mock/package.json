@@ -22,7 +22,10 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "typecheck": "tsc -p . --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "golden:harness": "node test/golden/write-harness.mjs",
+    "golden:from-log": "node test/golden/from-log.mjs",
+    "golden:normalize": "node test/golden/normalize.mjs"
   },
   "dependencies": {
     "acorn": "^8.19.2",

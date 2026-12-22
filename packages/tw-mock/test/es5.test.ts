@@ -55,7 +55,8 @@ describe('checkEs5: ES2015+ features', () => {
 
   it('names every feature it reports, and says why', () => {
     const [finding] = checkEs5('var f = () => 1;');
-    expect(finding).toEqual({ line: 1, column: 9, feature: 'arrow-function', message: "arrow functions are not supported by BAW's Rhino engine (strict ES5)." });
+    expect(finding).toEqual({ line: 1, column: 9, feature: 'arrow-function', message: 'arrow functions are not ES5: accepted by the Rhino of BAW 23.0.2 (measured), but not portable to other BAW versions (strict ES5).' });
+    expect(checkEs5('var a = b?.c;')[0]!.message).toBe("optional chaining (?.) is not supported by BAW's Rhino engine (strict ES5).");
     for (const [, text] of cases) for (const f of checkEs5(text)) expect(ES5_FEATURES[f.feature]).toBeDefined();
   });
 
@@ -114,3 +115,37 @@ describe('checkEs5: modes and syntax errors', () => {
     expect(checkEs5('var = ;\nlet a = 1;')).toEqual([expect.objectContaining({ feature: 'syntax-error', line: 1, column: 5 })]);
   });
 });
+
+describe('checkEs5: variable defaults', () => {
+  // As Process Designer writes the default of a business object or a list (seen in sample exports).
+  const statements = 'var autoObject = new tw.object.Order();\nautoObject.name = "a";\nautoObject.lines = new tw.object.listOf.Line();\nautoObject';
+
+  it('accepts one expression or statements whose last value is the default', () => {
+    expect(checkEs5('"golden"', { kind: 'default' })).toEqual([]);
+    expect(checkEs5(statements, { kind: 'default' })).toEqual([]);
+  });
+
+  it('still reports ES2015+ features and syntax errors in either form', () => {
+    expect(checkEs5('let a = 1;\na', { kind: 'default' }).map((f) => f.feature)).toEqual(['let-const']);
+    expect(checkEs5('() => 1', { kind: 'default' }).map((f) => f.feature)).toEqual(['arrow-function']);
+    expect(checkEs5('two words', { kind: 'default' }).map((f) => f.feature)).toEqual(['syntax-error']);
+  });
+});
+
+describe('checkEs5: what the Rhino of a measured BAW version accepts (a hint, still a finding)', () => {
+  it('says so for const, array destructuring, arrow functions, template literals and shorthand methods, not for let or object destructuring', () => {
+    const msg = (text: string) => checkEs5(text).map((f) => f.message);
+    expect(msg('const a = 1;')[0]).toMatch(/^const declarations are not ES5: accepted by the Rhino of BAW 23\.0\.2 \(measured; assigning to a const is silently ignored there\), but not portable/);
+    expect(msg('let a = 1;')[0]).toBe("let and const declarations are not supported by BAW's Rhino engine (strict ES5).");
+    expect(msg('var [a, b] = c;')[0]).toMatch(/^array destructuring is not ES5: accepted by the Rhino of BAW 23\.0\.2/);
+    expect(msg('var { a } = c;')[0]).toBe("destructuring is not supported by BAW's Rhino engine (strict ES5).");
+    expect(msg('var o = { f() {} };')[0]).toMatch(/^shorthand methods are not ES5: accepted/);
+    expect(msg('var t = `x`;')[0]).toMatch(/^template literals are not ES5: accepted/);
+  });
+
+  it('adds the hint to the Rhino extensions for each and E4X', () => {
+    expect(checkEs5('for each (var x in y) {}')[0]!.message).toBe("for each (...) is a Rhino extension, not ES5; tw-mock cannot run it (accepted by the Rhino of BAW 23.0.2, but not portable).");
+    expect(checkEs5('var x = <a/>;')[0]!.message).toMatch(/E4X .* \(accepted by the Rhino of BAW 23\.0\.2, but not portable\)\.$/);
+  });
+});
+

@@ -92,8 +92,10 @@ Names are compared exactly as written (trailing spaces kept). Warnings go to `ap
 `svc.createTw` and `process.createTw` declare the inputs, outputs and private variables, in that order (inputs in signature order).
 
 1. A value the caller passes in `local` wins (copied; every JavaScript array, nested ones too, becomes a list).
-2. Otherwise a variable's default applies: a JavaScript expression (verified), evaluated in the same way as a script (with `tw`), in declaration order. A default that yields an array gives a list.
-3. Otherwise an **input** is `null` (as an unmapped input of a nested call: verified), a **list** output or private variable is `undefined` (observed: BAW does not create it), any other variable is `null` (assumed).
+2. Otherwise a variable's default applies, evaluated in the same way as a script (with `tw`), in declaration order: one JavaScript expression (verified), or statements whose last value is the default. Process Designer writes the second form for a business object or a list set with the form (`var autoObject = new tw.object.Order();\nautoObject.name = "a";\n…\nautoObject`, list items as `autoObject[0] = …`, nested objects and list fields included; seen in sample exports, run on BAW 23.0.2 by the golden tests): every list field is created, even one left empty in the form (observed). tw-mock compiles a default as an expression and, when it is not one, as a script (its completion value). A default that yields an array gives a list.
+3. Otherwise, in a **service**, the variable is `undefined`: inputs (not passed), outputs and private variables, lists, business objects and simple types alike (observed on BAW 23.0.2, golden tests, a service flow run with Debug). In a **BPD** (not measured) an input is `null`, a list `undefined`, any other variable `null`. An unmapped input of a nested call is `null` (verified; the `call` step).
+
+**An undeclared name** (observed on BAW 23.0.2 by the golden tests): reading or writing a `tw.local` name the service does not declare stops the script with `UndeclaredVariableRuntimeException`, which the script's try/catch does not catch. tw-mock reads it as `undefined` and allows the write, without a warning: a known difference, not fixed yet. For-in over `tw.local` is fatal on BAW in the same way (Rhino looks up `__iterator__`, BAW counts it as an undeclared variable); tw-mock lists the variables that hold a value. Assigning a value of another type (observed: 2.7 to an Integer business object field) stops the script too (`TeamWorksException: Type mismatch`), with no rounding or truncation; tw-mock keeps the value as given.
 
 A name declared twice (an input and a private variable) is a warning; the defaults apply in declaration order, so the last one wins. A key of `local` that is not declared is a warning (it is still set).
 
@@ -138,10 +140,10 @@ Only what the test passes in `options.system`, deep-merged over a small default 
 
 | Form | Result |
 | --- | --- |
-| `new tw.object.<BO>()` | The fields of `TwxBusinessObject.fields` (the export's, then the toolkits'; the first of a name wins, a name in two different toolkits is a warning). A field with a default gets it, read as literal text by the field's type (assumed); every other field, list fields too, is `undefined` (unverified). |
+| `new tw.object.<BO>()` | The fields of `TwxBusinessObject.fields` (the export's, then the toolkits'; the first of a name wins, a name in two different toolkits is a warning). A field with a default gets it, read as literal text by the field's type (assumed); every other field, list fields too, is `null` (observed on BAW 23.0.2). `Object.prototype.toString` gives `[object Object]` (BAW: `[object TWObject]`; kept so that a test can compare a business object with a plain object). |
 | `new tw.object.listOf.<Type>()` | An empty list of a known type (a business object or a System Data type). The only list form in the sample exports. |
-| `new tw.object.Date(…)` | A JavaScript `Date`. |
-| `new tw.object.Map()` | `put`, `get` (`null` for a missing key), `containsKey`, `remove`, `size`, `keyArray`, `valueArray`. |
+| `new tw.object.Date(…)` | A JavaScript `Date` (BAW: a `TWDate`, `[object TWDate]`, not `instanceof Date`; a JavaScript `Date` assigned to a Date variable becomes one: an intentional mock difference). |
+| `new tw.object.Map()` | `put`, `get` (`null` for a missing key, observed), `containsKey`, `remove`, `size`, `keyArray`, `valueArray`; keys keep their type (`get('1')` does not find the key `1`, observed). `[object tw_object_Map]`, as on BAW. |
 | `new tw.object.NameValuePair()` | `{ name, value }`, unless the export or a toolkit defines it. |
 | Other System Data types (`String`, `Integer`, `Decimal`, `Boolean`, `Time`, `ANY`, `XMLElement`, `XMLDocument`, `XMLNodeList`, `Record`) | `TwMockNotMockedError`. |
 | Any other name | `tw.object.X is not defined in this export or its toolkits` with the closest names. |
@@ -150,7 +152,7 @@ System Data names win over business objects of the same name (the System Data to
 
 ### Lists (TWList)
 
-Index access (`list[i]`, writing past the end lengthens the list), `listLength` (read and write), `insertIntoList(index, value)` (0 to listLength), `removeIndex(index)` (0 to listLength − 1; a bad index throws), `listToNativeArray()` (a copy). `.length` answers like `listLength` and warns once per `tw` (unverified on BAW); `for … in` visits the indexes (unverified). BAW's selection methods (`listAddSelected`, …), Array methods (`push`, `forEach`, …) and any other `list…` member throw `TwMockNotMockedError`. `JSON.stringify` writes a plain array.
+Index access (`list[i]`, writing past the end lengthens the list), `listLength` (read and write), `insertIntoList(index, value)` (0 to listLength; outside it throws, as on BAW: `java.lang.IndexOutOfBoundsException`), `removeIndex(index)` (0 to listLength − 1; a bad index throws, as on BAW), `listToNativeArray()` (a copy, observed). `Object.prototype.toString` gives `[object TWObject]`, as on BAW. `String(list)` gives `a,b` (BAW: its XML, `<variable type="String[]">…`; not mocked). `.length` answers like `listLength` and warns once per `tw` (unverified on BAW); `for … in` visits the indexes (unverified). BAW's selection methods (`listAddSelected`, …), Array methods (`push`, `forEach`, …) and any other `list…` member throw `TwMockNotMockedError`. `JSON.stringify` writes a plain array.
 
 **`listLength` on a value that is not a list.** A script that makes `var a = []` (or `{}`) and reads `a.listLength` gets `undefined`, on BAW as in Node: a loop over it never runs, silently. Each run's context gets a `listLength` accessor on its own `Object.prototype`: reading it warns once per `tw` ("A script read listLength of a JavaScript array or object (not a TWList): …") and gives `undefined`; writing it sets an own property, as without the accessor. Lists, business objects and `tw.local` are made in Node's realm and never see it. The static form of the same mistake is the lint rule (see "Lint").
 
@@ -352,7 +354,13 @@ A skipped case runs nothing; a case that cannot run (a name not found) has no st
 
 ## Strict ES5
 
-BAW runs server scripts in Rhino. Which ES2015+ features its Rhino accepts depends on the BAW version, and newer versions may accept some; the export does not say. The check is therefore **strict ES5** (the safest default); allowing single features is not offered yet (a design note: an option per feature, or per BAW version, once the golden tests tell what each version accepts).
+BAW runs server scripts in Rhino. Which ES2015+ features its Rhino accepts depends on the BAW version; the export does not say. The check is therefore **strict ES5** (the safest default). The golden tests measured BAW 23.0.2 (`test/golden/rhinoSyntax.ts`; 8.6.6 not yet):
+
+| Accepted by the Rhino of BAW 23.0.2 | Rejected |
+| --- | --- |
+| arrow functions, template literals, tagged templates, array destructuring, shorthand methods, `const` (assigning to it is silently ignored), a trailing comma in a call, Rhino's `for each`, E4X; and ES5 (trailing commas in literals, getters, reserved words as property names) | `let`, classes, object destructuring, default parameters, rest parameters, spread, for-of, shorthand properties, computed property names, `?.`, `??`, logical assignment, `**`, generators, async functions, the regular expression flags `y` and `u`, `0b` / `0o` literals, BigInt, catch without a binding, `new.target`, expression closures |
+
+A finding for an accepted feature says so (`arrow functions are not ES5: accepted by the Rhino of BAW 23.0.2 (measured), but not portable to other BAW versions (strict ES5).`; `RHINO_ACCEPTS` in `es5.ts`); it is still a problem. **Later:** a `--baw <version>` profile for `check` that allows what that version's Rhino accepts, once more than one version is measured (8.6.6 next); not implemented.
 
 `checkEs5(text, { kind })` parses with acorn (MIT, no dependencies):
 
@@ -360,7 +368,7 @@ BAW runs server scripts in Rhino. Which ES2015+ features its Rhino accepts depen
 2. Else at the latest `ecmaVersion`, and every post-ES5 feature in the tree is a finding `{ line, column, feature, message }` (line and column from 1): `let-const`, `arrow-function`, `template-literal`, `tagged-template`, `class`, `destructuring`, `default-value`, `rest`, `spread`, `for-of`, `shorthand-property`, `shorthand-method`, `computed-property`, `optional-chaining`, `nullish-coalescing`, `logical-assignment`, `exponent`, `async-function`, `await`, `generator`, `regexp-flags`, `bigint`, `numeric-literal`, `new-target`, `dynamic-import`, `optional-catch-binding`, `import-meta`. Message: "arrow functions are not supported by BAW's Rhino engine (strict ES5)." When the tree shows none (e.g. a trailing comma in a call), one `es5-syntax` finding with the ES5 parser's message.
 3. Neither parses: one `syntax-error` finding, named more precisely when the line shows why: `e4x` (an XML literal: Rhino accepts it, tw-mock cannot run it), `for-each` (Rhino's `for each`), `xml-character-reference` (the text holds `&#13;` or another character reference as text: twx-kit decodes them, so one left was escaped twice in the export, or the text was not read from one). Lines and columns are counted as acorn and V8 count them: a line ends at LF, CR LF, a lone CR, U+2028 or U+2029 (BAW's `&#xD;` line ends are read as CR LF).
 
-Flow, activity, loop and completion conditions, the loop maximum and instance count, variable defaults and BPD assignment targets and values are parsed as **one expression** (trailing semicolons and comments allowed, nothing else); everything else as a program.
+Flow, activity, loop and completion conditions, the loop maximum and instance count, variable defaults and BPD assignment targets and values are parsed as **one expression** (trailing semicolons and comments allowed, nothing else); everything else as a program. A variable default that is not one expression is parsed as a program (statements whose last value is the default). BAW's generated `autoObject` default (`isGeneratedDefault`: the header, assignments of literals and new objects, `autoObject`) is not checked or linted at all, and not counted: it is not a person's script.
 
 `app.check({ es5: true })` checks every server script task, service pre/post script, BPD assignment (each target and value), activity condition, loop setting, message event script, flow condition and variable default of the export's services and BPDs. Client-side scripts (client-side human services, client-side script tasks) run in the browser and are left out unless `includeClientSide`; the packed toolkits unless `includeToolkits`. A result counts scripts (an assignment list once): `checked`, `withProblems`, `problems`. A problem names scope (`app` or the toolkit's acronym), object, holder (node, flow or variable), kind and part (`[2] value`); `sourceLineOf(problem)` gives the line for a terminal, and JSON holds no script text.
 
@@ -535,26 +543,28 @@ From every export under `local/fixtures/` (structure only): server scripts use `
 
 ## Open run-time questions (verify on a BAW server)
 
-Each is what tw-mock assumes today; the golden tests decide.
+Each was an assumption of tw-mock; the golden tests (`test/golden/`, synthetic probes run in a service flow with Debug) answer what one service script can measure. **Measured** gives the BAW version; **not measurable from a service script** needs flows, gateways, a running process or a toolkit; **second round** is planned (a probe that may stop the script, see `test/golden/README.md`).
 
-1. **BPD gateway, several conditions hold:** the first in document order is taken (with a warning). What order does BAW use?
-2. **BPD gateway, a non-default flow without a condition is reached:** an error, as observed for service flows.
-3. **A gateway with a single outgoing flow and no condition:** the flow is taken.
-4. **An empty condition:** counts as no condition.
-5. **A condition's value:** JavaScript truthiness. Does BAW require a Boolean?
-6. **A single (not list) variable without a default:** `null` (outputs and private variables; inputs not passed are `null` as unmapped inputs are). Could it be `undefined`, or an empty object for a business object type?
-7. **A list input the caller does not pass:** `null` (as an unmapped input), not `undefined` like a list private variable.
-8. **The order of default values:** inputs, outputs, private variables, each in declaration order. And a name declared twice: the last default wins.
-9. **Fields of `new tw.object.<BO>()`:** `undefined` without a default, list fields too (not an empty list). A field default (`propertyDefault`, never set in a sample) is read as literal text by type, like an EPV's.
-10. **Setting a property a business object does not declare:** allowed. Does BAW throw?
-11. **`list.length`:** answers like `listLength` (with a warning). Does a BAW list have it?
-12. **`for … in` over a list:** visits the indexes "0", "1", …
-13. **List bounds:** reading past the end is `undefined`, writing past the end lengthens the list, `insertIntoList` / `removeIndex` outside the bounds throw.
-14. **`tw.object.Date`:** a JavaScript `Date`; BAW's date methods (`format`, `parse`, …) are not mocked.
-15. **`tw.object.Map`:** `get` of a missing key is `null`; keys of any type.
-16. **EPV defaults by type:** String keeps spaces as written; Integer, Decimal and Boolean are parsed; empty text is `null`; other types (Date) stay text; an EPV variable without a default is `null`.
-17. **Environment types:** `2093.0` development, `2093.1` test, `2093.2` staging, `2093.3` production. Without an environment, and for one without a value of its own, the default value (empty text when none).
-18. **Toolkit paths:** `tw.env.toolkit.<x>.<name>` and `tw.epv.toolkit.<x>.<epv>.<variable>` with `<x>` the toolkit's acronym; a toolkit's EPV is not also reachable as `tw.epv.<epv>`.
-19. **`tw.system.process.instanceId`:** a string.
-20. **Service conditions without a `conditionOrder`** (no classic Switch item): tested after the ordered ones, in document order.
-21. **Which ES2015+ features does the Rhino engine of BAW 8.6.x / 23.x / 24.x / 25.x accept?** The check is strict ES5 until the golden tests tell.
+1. **BPD gateway, several conditions hold** (tw-mock: the first in document order, with a warning): not measurable from a service script (a running BPD).
+2. **BPD gateway, a non-default flow without a condition is reached** (tw-mock: an error): not measurable from a service script.
+3. **A gateway with a single outgoing flow and no condition** (tw-mock: taken): not measurable from a service script; second round (a service flow gateway).
+4. **An empty condition** (tw-mock: counts as none): not measurable from a service script; second round.
+5. **A condition's value** (tw-mock: JavaScript truthiness): not measurable from a service script; second round.
+6. **A single (not list) variable without a default:** measured, BAW 23.0.2: `undefined` (String, Integer, Decimal, Boolean, Date, Map, a business object; private variables and the output). tw-mock now gives `undefined` in a service (was `null`).
+7. **A list input the caller does not pass:** measured, BAW 23.0.2 (Debug, inputs not passed): `undefined`, as every input not passed and a list private variable. tw-mock now gives `undefined` in a service. An unmapped input of a nested call stays `null` (verified earlier; the `call` step).
+8. **The order of default values** (tw-mock: inputs, outputs, private variables, each in declaration order; a name declared twice: the last default wins): second round (on BAW 23.0.2 the probe's variable was declared without a default; the default must be entered as script). "A name declared twice": not measurable (Process Designer allows one variable per name).
+9. **Fields of `new tw.object.<BO>()`:** measured, BAW 23.0.2: `null`, list fields too (tw-mock: now `null`, was `undefined`). The default a Process Designer form writes creates every list field (an empty list), even one left empty. A field default (`propertyDefault`): not measured.
+10. **Setting a property a business object does not declare:** second round (may stop the script).
+11. **`list.length`:** second round (may stop the script). tw-mock answers like `listLength`, with a warning.
+12. **`for … in` over a list:** second round (for-in over `tw.local` stops the script on BAW 23.0.2).
+13. **List bounds:** measured, BAW 23.0.2: `insertIntoList` past the end or at −1 and `removeIndex` at `listLength`, past the end or at −1 throw (`java.lang.IndexOutOfBoundsException`; catchable), as in tw-mock; writing `list[0]`, `list[1]` on a new list works. Reading or writing past the end: second round.
+14. **`tw.object.Date`:** measured, BAW 23.0.2: a `TWDate` (`[object TWDate]`, not `instanceof Date`, `getTime()` a number); a JavaScript `Date` assigned to a Date variable becomes one. tw-mock keeps a JavaScript `Date` (an intentional mock difference). Which TWDate methods exist (`format`, …): second round.
+15. **`tw.object.Map`:** measured, BAW 23.0.2: `get` of a missing key is `null`; keys keep their type (`get('1')` does not find `1`); `put`, `containsKey`, `size` as in tw-mock. The other members: second round.
+16. **EPV defaults by type:** second round (an EPV the app does not define may stop the script).
+17. **Environment types:** second round.
+18. **Toolkit paths:** not measurable from a service script without a toolkit of one's own.
+19. **`tw.system.process.instanceId`:** second round (`tw.system.process` may not exist in a service flow).
+20. **Service conditions without a `conditionOrder`:** not measurable from a service script; second round (a service flow gateway).
+21. **Which ES2015+ features does the Rhino engine accept?** Measured, BAW 23.0.2: see "Strict ES5" (the table). 8.6.6 and later versions: not measured. The check stays strict ES5.
+
+Also measured on BAW 23.0.2 (the golden tests compare every probe; the differences that remain are in README "Rhino vs V8"): touching an undeclared `tw.local` name, for-in over `tw.local` and assigning a value of another type stop the script (see "tw.local"); a String default keeps its spaces; strings are JavaScript strings (`===` to a literal) with Rhino's `equals`; Integer and Decimal variables are JavaScript numbers; `parseInt('08')` is `NaN`; no `Symbol`, `Promise`, `Map`, `Set`; `"use strict"` is ignored.
