@@ -58,7 +58,7 @@ describe('parseScenarioYaml', () => {
     ]);
     expect(problems(lines('servce: S', 'cases: [{ name: a, script: s }]'))[0]).toEqual({ line: 1, column: 1, message: 'unknown key "servce" in top level — did you mean "service"?' });
     expect(problems(lines('service: S', 'cases: [{ name: a, script: s, expect: { lcal: {} } }]'))[0].message).toBe('unknown key "lcal" in expect — did you mean "local"?');
-    expect(problems(lines('service: S', 'cases: [{ name: a, script: s, zzzzzz: 1 }]'))[0].message).toMatch(/^unknown key "zzzzzz" in a case \(keys: name, local,/);
+    expect(problems(lines('service: S', 'cases: [{ name: a, script: s, zzzzzz: 1 }]'))[0].message).toMatch(/^unknown key "zzzzzz" in a case \(keys: name, skip, local,/);
   });
 
   it('reports wrong types and every problem of the file, in line order', () => {

@@ -195,6 +195,48 @@ describe('tw-mock test', () => {
     expect(existsSync(path.join(dir, '.tw-mock'))).toBe(false);
   });
 
+  it('skip: the case does not run, is shown and counted apart, and changes no exit code (also with --ci); JUnit <skipped>, results "skipped"', async () => {
+    write(
+      'tests/skip.tw.yaml',
+      'service: Price Order',
+      'cases:',
+      '  - name: normal order gets surcharge',
+      '    local: { amount: 100 }',
+      '    script: Compute Total',
+      '    expect: { local: { total: 120 } }',
+      '  - name: wrong on purpose',
+      '    skip: "uses tw.system.user, not mocked in v1"',
+      '    local: { amount: 100 }',
+      '    script: Compute Total',
+      '    expect: { local: { total: 1 } }',
+      '  - name: no snapshot',
+      '    skip: fill in local',
+      '    script: No Such Script',
+    );
+    for (const args of [[], ['--ci'], ['--update-snapshots']]) {
+      const { code, out } = await run(...args, '--junit', 'reports/junit.xml');
+      expect(code).toBe(0);
+      expect(out).toContain('  ✓ normal order gets surcharge\n  ○ wrong on purpose — skipped: uses tw.system.user, not mocked in v1\n  ○ no snapshot — skipped: fill in local\n');
+      expect(out).toContain('Cases: 1 passed, 2 skipped, 3 total\n');
+    }
+    expect(existsSync(path.join(dir, 'tests', '__snapshots__'))).toBe(false);
+    const text = read('reports/junit.xml');
+    expect(XMLValidator.validate(text)).toBe(true);
+    const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(text);
+    expect(xml.testsuites).toMatchObject({ tests: '3', failures: '0', errors: '0', skipped: '2' });
+    expect(xml.testsuites.testsuite).toMatchObject({ skipped: '2' });
+    expect(xml.testsuites.testsuite.testcase[1]).toMatchObject({ name: 'wrong on purpose', skipped: { message: 'uses tw.system.user, not mocked in v1' } });
+    const results = JSON.parse(read('.tw-mock/tw-mock-results.json'));
+    expect(results.summary).toMatchObject({ cases: 3, passed: 1, failed: 0, errors: 0, skipped: 2 });
+    expect(results.files[0].cases[1]).toMatchObject({ name: 'wrong on purpose', status: 'skipped', skipReason: 'uses tw.system.user, not mocked in v1' });
+    expect(results.files[0].cases[0]).toMatchObject({ status: 'passed', skipReason: null });
+
+    write('tests/skip.tw.yaml', 'service: Price Order', 'cases:', '  - name: a', '    skip: true', '    script: Compute Total');
+    const bad = await run();
+    expect(bad.code).toBe(2);
+    expect(bad.out).toContain('line 4:11: skip (the reason the case does not run) is text (write "true" in quotes).');
+  });
+
   it('exit 2 for a test file that cannot be used, with line, column and the closest key; the other files still run', async () => {
     write('tests/a.tw.yaml', ...PRICE);
     write('tests/b.tw.yaml', 'service: Price Order', 'cases:', '  - name: x', '    script: Compute Total', '    expct: { local: { total: 1 } }');

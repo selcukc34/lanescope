@@ -77,6 +77,8 @@ export interface ScenarioExpect {
 /** One test case. */
 export interface ScenarioCase extends ScenarioInputs, ScenarioStep {
   name: string;
+  /** The case does not run: the reason, shown in the output (it does not change the exit code). */
+  skip?: string;
   /** Steps in order, on the same tw (instead of a single script, preAssignment, postAssignment or gateway). */
   steps?: ScenarioStep[];
   /** One case per value (per combination, for several keys): tw.local.<key> set to it, the value added to the name. */
@@ -129,7 +131,7 @@ export interface ScriptFailure {
   sourceLine?: string;
 }
 
-export type CaseStatus = 'passed' | 'failed' | 'error';
+export type CaseStatus = 'passed' | 'failed' | 'error' | 'skipped';
 
 export type SnapshotStatus = 'matched' | 'changed' | 'missing' | 'written' | 'updated' | 'unchanged';
 
@@ -141,8 +143,10 @@ export interface CaseResult {
   index: number;
   /** The case has expect (else its result is compared with a snapshot). */
   expects: boolean;
-  /** passed; failed (an expectation not met, a script that failed); error (the case cannot run as written: a name not found, an expectation that cannot be used). */
+  /** passed; failed (an expectation not met, a script that failed); error (the case cannot run as written: a name not found, an expectation that cannot be used); skipped (the case has skip: it did not run). */
   status: CaseStatus;
+  /** The reason of a skipped case. */
+  skipReason?: string;
   /** Why it failed: one sentence each. */
   failures: string[];
   /** For a terminal: the conditions a gateway tested, the line of a script that failed. Never written to a report. */
@@ -174,6 +178,7 @@ export interface ScenarioResult {
   passed: number;
   failed: number;
   errors: number;
+  skipped: number;
   filteredOut: number;
 }
 
@@ -312,7 +317,7 @@ export function runScenario(app: TwMockApp, scenario: Scenario, options: RunScen
   const filter = options.filter?.toLowerCase();
   const all = expandCases(scenario);
   const cases = filter ? all.filter((c) => c.name.toLowerCase().includes(filter)) : all;
-  const result: ScenarioResult = { cases: [], passed: 0, failed: 0, errors: 0, filteredOut: all.length - cases.length };
+  const result: ScenarioResult = { cases: [], passed: 0, failed: 0, errors: 0, skipped: 0, filteredOut: all.length - cases.length };
   const problems = checkScenario(scenario);
   let object: TwMockService | TwMockProcess | undefined;
   let objectError: { message: string; at: Array<string | number> } | undefined;
@@ -325,6 +330,11 @@ export function runScenario(app: TwMockApp, scenario: Scenario, options: RunScen
     }
   }
   for (const c of cases) {
+    if (typeof c.skip === 'string' && c.skip !== '') {
+      result.cases.push({ ...emptyResult(c), status: 'skipped', skipReason: c.skip });
+      result.skipped++;
+      continue;
+    }
     const caseProblem = problems.find((p) => p.at[0] !== 'cases' || p.at[1] === c.index) ?? (objectError ? { at: objectError.at, message: objectError.message } : undefined);
     const r = caseProblem || !object ? errorCase(c, caseProblem ?? { at: [], message: 'the scenario names no service or process.' }) : runCase(object, c, options);
     result.cases.push(r);

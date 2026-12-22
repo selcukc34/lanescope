@@ -21,8 +21,9 @@
 // condition hold: solved from the condition, else searched among a few
 // values; a case no inputs were found for is written commented out, with the
 // condition to make hold. A script that fails on the placeholder inputs (and
-// on every value tried) gets `expect: { error: … }` with the message, so the
-// file runs and says what to look at. The output is deterministic: the same
+// on every value tried) gets `skip:` with the reason (what is not mocked, or
+// the first error), so the file runs and says what to look at; a skipped case
+// is never counted as passed. The output is deterministic: the same
 // export gives the same files (the header's date apart).
 
 import { parseExpressionAt, type Node } from 'acorn';
@@ -79,8 +80,10 @@ export interface ScaffoldFile {
   commented: number;
   /** "needs a value" paths in defaults.local. */
   needsValue: number;
-  /** Cases written with expect.error: their script fails on every input tried. */
-  failingScripts: number;
+  /** Cases written with skip: their script fails on every input tried. */
+  skipped: number;
+  /** The skipped cases with their reasons. */
+  skips: Array<{ name: string; reason: string }>;
   /** Gateway cases written commented out: no inputs found that reach the flow. */
   unreachedPaths: number;
   /** Gateway cases that decide the gateway alone (the steps before it never reach the flow). */
@@ -335,6 +338,8 @@ interface DraftCase {
   local?: Record<string, unknown>;
   localNote?: string;
   steps: Array<{ kind: StepKind; ref: TwMockRef }>;
+  /** The case does not run: the reason. */
+  skip?: string;
   expect?: ScenarioExpect;
   /** Written as comments (not run). */
   commented: boolean;
@@ -353,7 +358,7 @@ class FileBuilder {
   private readonly serviceComments = new Map<string, string>();
   private readonly cases: DraftCase[] = [];
   private readonly names = new Set<string>();
-  private counts = { failingScripts: 0, unreachedPaths: 0, gatewayAlone: 0 };
+  private counts = { skipped: 0, unreachedPaths: 0, gatewayAlone: 0 };
   /** The first problem a probe met (for an object without a case that runs). */
   private problem?: string;
   /** What every probe starts from. */
@@ -397,6 +402,7 @@ class FileBuilder {
       commented: this.cases.length - active.length,
       needsValue: this.summary.needsValue.length,
       ...this.counts,
+      skips: active.filter((c) => c.skip !== undefined).map((c) => ({ name: c.name, reason: c.skip as string })),
     };
     return { file, cases: active.length };
   }
@@ -527,16 +533,16 @@ class FileBuilder {
     } else {
       const message = failureMessage(found.result);
       this.problem ??= message;
-      draft.expect = { error: message };
-      const unmocked = s.analysis.unmocked.length > 0 || /is not mocked/.test(message);
+      const unmocked = notMocked(message) ?? s.analysis.unmocked[0]?.api;
+      draft.skip = skipReason(message, s.analysis.unmocked[0]?.api);
       draft.notes.push(
         `with the placeholder inputs (and the other values scaffold tried) the script fails: ${clip(message, 200)}`,
-        unmocked
-          ? 'the script uses what tw-mock does not mock: this case expects that error (it fails when the script changes)'
-          : 'adjust local (or the stubs) so that it runs, then remove expect to record a snapshot',
+        unmocked !== undefined
+          ? 'the script uses what tw-mock does not mock: the case is skipped (it does not count as passed)'
+          : 'adjust local (or the stubs) so that it runs, then remove skip to record a snapshot',
+        `if this error is what the script should give, replace skip with: expect: { error: ${clip(message, 200)} }`,
       );
-      if (this.probe(draft).status !== 'passed') draft.commented = true;
-      else this.counts.failingScripts++;
+      this.counts.skipped++;
     }
     this.cases.push(draft);
     for (const code of s.analysis.errorCodes) this.throwsSuggestion(s, kind, code, vars);
@@ -804,6 +810,7 @@ class FileBuilder {
   private caseLines(c: DraftCase): string[] {
     const lines = [`  - name: ${scalar(c.name)}`];
     for (const n of c.notes) lines.push(`    # ${comment(n)}`);
+    if (c.skip !== undefined) lines.push(`    skip: ${scalar(c.skip)}`);
     const gateway = c.steps.find((s) => s.kind === 'gateway');
     if (gateway && c.steps.length > 1) {
       const gw = this.summary.gateways.find((g) => g.name === (typeof gateway.ref === 'string' ? gateway.ref : gateway.ref.name) || g.id === (typeof gateway.ref === 'string' ? gateway.ref : gateway.ref.id));
@@ -849,6 +856,18 @@ function pathName(g: GatewaySummary, f: GatewayFlowSummary): string | undefined 
 function wentTo(r: CaseResult): string | undefined {
   const last = [...r.ran].reverse().find((x) => x.kind === 'gateway' && x.flow);
   return last?.flow ? last.flow.targetName || last.flow.name : undefined;
+}
+
+/** The skip reason of a script case that fails on every value tried: what is not mocked (from the message, else the analysis), else the first error. */
+export function skipReason(message: string, unmockedApi?: string): string {
+  const unmocked = notMocked(message) ?? unmockedApi;
+  return unmocked !== undefined ? `uses ${clip(unmocked, 120)}, not mocked in v1` : `fails with every value scaffold tried: ${clip(message, 200)}; fill in local`;
+}
+
+/** What a "… is not mocked" message names (tw.system.user, XML (E4X), TWList.listAddSelected), else undefined. */
+function notMocked(message: string): string | undefined {
+  const m = /(?:^|: )([^:]+?) is not mocked\b/.exec(message);
+  return m ? m[1] : undefined;
 }
 
 /** The message a failing case gives: the script's own message where there is one. */

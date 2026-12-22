@@ -174,6 +174,7 @@ service: Price Order               # or process; a name, an id, or { name, id }
 defaults: { environment, epv, env, system, clock, services, timeout, local }
 cases:
   - name: …                        # unique in the file (after each)
+    skip: <reason>                 # optional: the case does not run
     local / epv / env / system / environment / clock / services / timeout
     script | preAssignment | postAssignment | gateway: <node>   # or steps: [ { script: … }, { gateway: … } ]
     each: { <local name>: [values] }
@@ -188,7 +189,7 @@ cases:
 4. The steps run in order on that `tw`, each with what is left of the case's `timeout` (default 5000 ms: the limit is per case, not per step). The first error stops the case.
 5. The expectations are checked, every one, and each mismatch becomes a sentence. When the case stopped on an error it does not expect, that error is the only failure (what it expected after that point follows from it).
 
-A case is **passed**, **failed** (an expectation not met, a script that failed, a snapshot that differs) or **error** (it cannot run as written). Cases are isolated: a `tw` each, a stub call list each.
+A case is **passed**, **failed** (an expectation not met, a script that failed, a snapshot that differs), **error** (it cannot run as written) or **skipped** (it has `skip: <reason>`: nothing of it runs or is checked, not even its node names; its stored snapshot is kept). A skipped case is never counted as passed, and it changes no exit code, also with `--ci`: it is a decision written in the file, shown on every run. Cases are isolated: a `tw` each, a stub call list each.
 
 ### Decisions on the format
 
@@ -236,9 +237,9 @@ Cases are in the order of the test file, the keys of each case in the order abov
 
 - Files: the paths given (files, or folders searched for `*.tw.yaml` / `*.tw.yml`, skipping `node_modules`, `__snapshots__`, `.git`, `.tw-mock`), else the `tests` folder of `tw-mock.config.json` in the current folder (default `tests`).
 - Export: `twx:` relative to the test file; else the one `.twx` in the `exports` folder of `tw-mock.config.json` (default `exports`); none or several is an error of that file. Each export is opened once per run (by its full path).
-- Text output: per file, `✓` / `✗` per case and each failure as a sentence; details (the conditions a gateway tested, the line of a script that failed) indented below, on the terminal only. `--verbose` adds the logs and warnings of every case. No stack traces.
+- Text output: per file, `✓` / `✗` per case (`○ <name> — skipped: <reason>` for a skipped one) and each failure as a sentence; details (the conditions a gateway tested, the line of a script that failed) indented below, on the terminal only. `--verbose` adds the logs and warnings of every case. No stack traces.
 - Exit code: 0 every case passed, 1 a case failed, 2 a test file, the configuration or an export could not be used, or a case cannot run as written. A file that cannot be used does not stop the others.
-- `--junit`: one `testsuite` per file (`name` the file), one `testcase` per case (`classname` the file without `.tw.yaml`, `/` as `.`), `failure` for a failed case and `error` for one that cannot run (message: the first sentence; text: all), a `testcase` named `(test file)` with an `error` for a file that cannot be used. Characters XML 1.0 does not allow are dropped.
+- `--junit`: one `testsuite` per file (`name` the file), one `testcase` per case (`classname` the file without `.tw.yaml`, `/` as `.`), `failure` for a failed case, `error` for one that cannot run (message: the first sentence; text: all) and `<skipped message="<reason>"/>` for a skipped one (with `skipped` counts on `testsuite` and `testsuites`), a `testcase` named `(test file)` with an `error` for a file that cannot be used. Characters XML 1.0 does not allow are dropped.
 
 ### The results file
 
@@ -251,7 +252,7 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
   "startedAt": "2026-12-21T19:28:28.985Z",
   "durationMs": 33,
   "summary": {
-    "files": 2, "fileErrors": 0, "cases": 10, "passed": 7, "failed": 3, "errors": 0, "filteredOut": 0,
+    "files": 2, "fileErrors": 0, "cases": 10, "passed": 7, "failed": 3, "errors": 0, "skipped": 0, "filteredOut": 0,
     "snapshots": { "written": 0, "updated": 0, "matched": 1, "changed": 0, "missing": 0 }
   },
   "files": [{
@@ -261,7 +262,8 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
     "problems": [{ "line": 12, "column": 5, "message": "…" }],              // the file could not be used
     "cases": [{
       "name": "full quote",
-      "status": "passed",                    // passed | failed | error
+      "status": "passed",                    // passed | failed | error | skipped
+      "skipReason": null,                    // the reason of a skipped case
       "durationMs": 1.5,
       "failures": [],                        // sentences
       "warnings": [],
@@ -307,7 +309,7 @@ Flow, activity, loop and completion conditions, the loop maximum and instance co
 | `tw-mock extract <twx> [--out <dir>] [--force]` | Every script (client-side ones too, their kind in the name) to `<dir>/<service\|bpd>/<object>/<holder>.<kind>.js`, an assignment list as `target = value;` lines; `index.json` with each file's object, holder, ids, kind, language and client-side flag. Default `<dir>`: `.tw-mock/extract/<app>/` in the current folder. A folder that is not empty needs `--force` (files of the same name are overwritten, others stay). |
 | `tw-mock init [dir] [--track-exports]` | `.gitignore`: created, or the missing lines appended (`local/`, `.tw-mock/`, `reports/`, `tw-mock-results*.json`, and `*.twx` under the comment "Exports can contain business data. Remove this line only in a private repository if CI needs the exports."); `--track-exports` leaves `*.twx` out and prints the same warning. `exports/` and `tests/` with a `.gitkeep` when missing or empty, `tw-mock.config.json` (`{ "exports": "exports", "tests": "tests" }`) when missing. Nothing else that exists is changed; each step is one line of output. |
 | `tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>] [--results <file> \| --no-results] [--update-snapshots] [--ci] [--verbose]` | Runs the YAML test files (see "Scenarios" and "The results file"). |
-| `tw-mock scaffold <twx> [--out <dir>] [--service <name>...] [--process <name>...] [--include-toolkits] [--force] [--dry-run] [--no-header-date]` | A YAML test file per service and BPD that runs as written (see "Scaffolding"). Default `<dir>`: the `tests` folder of `tw-mock.config.json`. A file that exists is kept and listed; `--force` overwrites it; `--dry-run` writes nothing. The summary: files, cases, "needs a value" paths, what was skipped and why, then `Next: tw-mock test --update-snapshots`. |
+| `tw-mock scaffold <twx> [--out <dir>] [--service <name>...] [--process <name>...] [--include-toolkits] [--force] [--dry-run] [--no-header-date]` | A YAML test file per service and BPD that runs as written (see "Scaffolding"). Default `<dir>`: the `tests` folder of `tw-mock.config.json`. A file that exists is kept and listed; `--force` overwrites it; `--dry-run` writes nothing. The summary: files, cases, the cases written with `skip` and their reasons (`N cases skipped (reasons above)`), "needs a value" paths, the objects left out and why, then `Next: tw-mock test --update-snapshots`. |
 | `--help`, `--version` | |
 
 Exit codes (as twx-diff): **0** clean, **1** check found problems or a test case failed, **2** a usage or read error (one line on stderr, `tw-mock: …`, without the folders of the paths given).
@@ -367,11 +369,11 @@ The values found are minimised (each left out while the case still passes) and w
 
 **Decisions** on cases no input makes pass:
 
-- **A script that fails** on every input tried gets `expect: { error: "<its message>" }` and a comment. Not a snapshot of the error: a snapshot never records a script error (see "Snapshots"), so that `--update-snapshots` can never approve a crash; and a placeholder is not the problem when nothing tried works (seen in exports: coach selection methods, helpers from server-managed files). The expectation keeps the file running, names the failure where the user edits, and fails as soon as the script changes (then: remove `expect` and record a snapshot).
+- **A script that fails** on every input tried gets `skip:` with the reason and a comment: `uses <api>, not mocked in v1` when the error (or else the analysis) names what tw-mock does not mock, else `fails with every value scaffold tried: <the first error>; fill in local`. Not a snapshot of the error: a snapshot never records a script error (see "Snapshots"), so that `--update-snapshots` can never approve a crash. Not `expect: { error }` either: that would be a false green, a case counted as passed that tests nothing the user chose. A skip keeps the file running and the exit code 0, shows the reason on every run, and is counted apart. A comment gives the `expect: { error: … }` line for when that error is what the user means to test. The summary says `N cases skipped (reasons above)` and lists each with its reason.
 - **A gateway flow** no inputs reach is written **commented out**, with "Adjust local so that <condition> holds, then uncomment this case." (or "so that no condition holds"). An active case expecting a path it does not take would fail the first run; expecting the path it does take would be wrong. When the flow is reached by the gateway alone but not with the scripts before it (they always set the variable), the case decides the gateway alone, with a comment.
 - **An object with no case that runs** gets no file (a test file needs a case); the summary names it and says why.
 
-**On the local exports** (counts only): over 13 exports, 53 files with 137 cases; `--update-snapshots` passed every case, none failed or could not run. 13 cases expect the error of a script that fails on every input (coach selection methods, `tw.system.addCoachValidationError`), 6 gateway flows are commented out (3 of them on gateways whose conditions do not compile), 9 paths need a value. Scaffolding takes up to about 0.35 s an export, toolkits loaded.
+**On the local exports** (counts only): over 13 exports, 53 files with 137 cases; `--update-snapshots` passed every case that runs, none failed or could not run. 13 cases are skipped: their script fails on every input (9 use what tw-mock does not mock, such as coach selection methods and `tw.system.addCoachValidationError`; 4 other errors), 6 gateway flows are commented out (3 of them on gateways whose conditions do not compile), 9 paths need a value. Scaffolding takes up to about 0.35 s an export, toolkits loaded.
 
 ## Out of scope (explicit errors)
 

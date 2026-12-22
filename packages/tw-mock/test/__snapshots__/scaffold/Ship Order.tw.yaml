@@ -34,10 +34,10 @@ cases:
   - name: Fail
     # reads: tw.local.weight
     # with the placeholder inputs (and the other values scaffold tried) the script fails: missingHelper is not defined
-    # adjust local (or the stubs) so that it runs, then remove expect to record a snapshot
+    # adjust local (or the stubs) so that it runs, then remove skip to record a snapshot
+    # if this error is what the script should give, replace skip with: expect: { error: missingHelper is not defined }
+    skip: "fails with every value scaffold tried: missingHelper is not defined; fill in local"
     script: Fail
-    expect:
-      error: missingHelper is not defined
   - name: Modern Step
     # not analysed: the text is not strict ES5 or does not parse (The keyword 'const' is reserved); run tw-mock check --es5.
     script: Modern Step

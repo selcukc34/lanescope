@@ -6,7 +6,8 @@
 //                "exports" folder of tw-mock.config.json (else ./exports)
 //
 // Each export is opened once. Each case runs on a tw of its own; a case that
-// fails does not stop the others. Output: the cases by file (✓ / ✗) and why
+// fails does not stop the others. Output: the cases by file (✓ / ✗ / ○
+// skipped) and why
 // each failed, in sentences; the line of a script that failed is quoted on
 // the terminal only (never in --json, --junit or the results file).
 // Exit code: 0 every case passed, 1 a case failed, 2 a test file, the
@@ -273,12 +274,13 @@ interface Summary {
   passed: number;
   failed: number;
   errors: number;
+  skipped: number;
   filteredOut: number;
   snapshots: { written: number; updated: number; matched: number; changed: number; missing: number };
 }
 
 function summarize(runs: readonly FileRun[]): Summary {
-  const s: Summary = { files: runs.length, fileErrors: 0, cases: 0, passed: 0, failed: 0, errors: 0, filteredOut: 0, snapshots: { written: 0, updated: 0, matched: 0, changed: 0, missing: 0 } };
+  const s: Summary = { files: runs.length, fileErrors: 0, cases: 0, passed: 0, failed: 0, errors: 0, skipped: 0, filteredOut: 0, snapshots: { written: 0, updated: 0, matched: 0, changed: 0, missing: 0 } };
   for (const run of runs) {
     if (run.problems.length > 0) s.fileErrors++;
     if (!run.result) continue;
@@ -286,6 +288,7 @@ function summarize(runs: readonly FileRun[]): Summary {
     s.passed += run.result.passed;
     s.failed += run.result.failed;
     s.errors += run.result.errors;
+    s.skipped += run.result.skipped;
     s.filteredOut += run.result.filteredOut;
     for (const c of run.result.cases) if (c.snapshotStatus && c.snapshotStatus !== 'unchanged') s.snapshots[c.snapshotStatus]++;
   }
@@ -307,7 +310,7 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
     if (run.snapshotFile) lines.push(`  snapshots: ${plural(run.snapshotsWritten ?? 0, 'case')} written${run.snapshotsRemoved ? `, ${run.snapshotsRemoved} obsolete removed` : ''} to ${run.snapshotFile}`);
     lines.push('');
   }
-  const parts = [s.failed > 0 ? `${s.failed} failed` : '', s.errors > 0 ? `${plural(s.errors, 'error')}` : '', `${s.passed} passed`].filter(Boolean);
+  const parts = [s.failed > 0 ? `${s.failed} failed` : '', s.errors > 0 ? `${plural(s.errors, 'error')}` : '', `${s.passed} passed`, s.skipped > 0 ? `${s.skipped} skipped` : ''].filter(Boolean);
   lines.push(`Cases: ${parts.join(', ')}, ${s.cases} total${s.filteredOut > 0 ? ` (${s.filteredOut} filtered out)` : ''}`);
   if (s.fileErrors > 0) lines.push(`Files: ${s.fileErrors} of ${s.files} could not be used`);
   const snaps = [
@@ -323,6 +326,7 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
 }
 
 function renderCase(c: CaseResult, options: TestOptions): string[] {
+  if (c.status === 'skipped') return [`  ○ ${c.name} — skipped: ${c.skipReason ?? ''}`];
   const mark = c.status === 'passed' ? '✓' : '✗';
   const tag =
     c.snapshotStatus === 'written'
@@ -364,6 +368,7 @@ function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs
       cases: (run.result?.cases ?? []).map((c) => ({
         name: c.name,
         status: c.status,
+        skipReason: c.skipReason ?? null,
         durationMs: Math.round(c.durationMs * 10) / 10,
         failures: c.failures,
         warnings: c.warnings,
@@ -392,11 +397,13 @@ function renderJunit(runs: readonly FileRun[], durationMs: number): string {
     const cases = run.result?.cases ?? [];
     const failures = cases.filter((c) => c.status === 'failed').length;
     const errors = cases.filter((c) => c.status === 'error').length + (run.problems.length > 0 ? 1 : 0);
+    const skipped = cases.filter((c) => c.status === 'skipped').length;
     const time = cases.reduce((t, c) => t + c.durationMs, 0);
     const classname = run.file.replace(TEST_FILE, '').replace(/[/\\]/g, '.');
     const body = cases.map((c) => {
       const open = `    <testcase name="${xml(c.name)}" classname="${xml(classname)}" time="${seconds(c.durationMs)}"`;
       if (c.status === 'passed') return `${open}/>`;
+      if (c.status === 'skipped') return `${open}>\n      <skipped message="${xml(c.skipReason ?? '')}"/>\n    </testcase>`;
       const tag = c.status === 'failed' ? 'failure' : 'error';
       return `${open}>\n      <${tag} message="${xml(c.failures[0] ?? c.status)}" type="${c.status === 'failed' ? 'AssertionError' : 'ScenarioError'}">${xml(c.failures.join('\n'))}</${tag}>\n    </testcase>`;
     });
@@ -404,13 +411,14 @@ function renderJunit(runs: readonly FileRun[], durationMs: number): string {
       const text = run.problems.map((p) => `${p.line !== undefined ? `line ${p.line}:${p.column}: ` : ''}${p.message}`).join('\n');
       body.push(`    <testcase name="(test file)" classname="${xml(classname)}" time="0.000">\n      <error message="${xml(text.split('\n')[0])}" type="TestFileError">${xml(text)}</error>\n    </testcase>`);
     }
-    return `  <testsuite name="${xml(run.file)}" tests="${cases.length + (run.problems.length > 0 ? 1 : 0)}" failures="${failures}" errors="${errors}" skipped="0" time="${seconds(time)}">\n${body.join('\n')}\n  </testsuite>`;
+    return `  <testsuite name="${xml(run.file)}" tests="${cases.length + (run.problems.length > 0 ? 1 : 0)}" failures="${failures}" errors="${errors}" skipped="${skipped}" time="${seconds(time)}">\n${body.join('\n')}\n  </testsuite>`;
   });
   const all = runs.flatMap((r) => r.result?.cases ?? []);
   const tests = all.length + runs.filter((r) => r.problems.length > 0).length;
   const failures = all.filter((c) => c.status === 'failed').length;
   const errors = all.filter((c) => c.status === 'error').length + runs.filter((r) => r.problems.length > 0).length;
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="tw-mock" tests="${tests}" failures="${failures}" errors="${errors}" time="${seconds(durationMs)}">\n${suites.join('\n')}\n</testsuites>\n`;
+  const skipped = all.filter((c) => c.status === 'skipped').length;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="tw-mock" tests="${tests}" failures="${failures}" errors="${errors}" skipped="${skipped}" time="${seconds(durationMs)}">\n${suites.join('\n')}\n</testsuites>\n`;
 }
 
 /** Text for an XML attribute or element: escaped, characters XML 1.0 does not allow dropped. */

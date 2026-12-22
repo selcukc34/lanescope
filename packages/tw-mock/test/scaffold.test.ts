@@ -12,6 +12,7 @@ import JSZip from 'jszip';
 import { SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadTwx, parseScenarioYaml, planScaffold, runCli, safeSegment, type TwMockApp } from '../src/index';
+import { skipReason } from '../src/scaffold';
 
 let twxBytes: Uint8Array;
 let app: TwMockApp;
@@ -53,7 +54,7 @@ function filesUnder(root: string): string[] {
 describe('planScaffold on the synthetic export', () => {
   it('writes one file per object with something to run; the YAML as written', async () => {
     const plan = planScaffold(app, { source: 'OrderApp.twx', date: false });
-    expect(plan.files.map((f) => [f.file, f.cases, f.commented, f.needsValue, f.failingScripts, f.unreachedPaths, f.gatewayAlone])).toEqual([
+    expect(plan.files.map((f) => [f.file, f.cases, f.commented, f.needsValue, f.skipped, f.unreachedPaths, f.gatewayAlone])).toEqual([
       ['Synthetic Order.tw.yaml', 2, 0, 1, 0, 0, 0],
       ['Price Order.tw.yaml', 3, 0, 1, 0, 0, 0],
       ['Ship Order.tw.yaml', 14, 3, 1, 1, 1, 0],
@@ -108,6 +109,16 @@ describe('planScaffold on the synthetic export', () => {
   });
 });
 
+describe('skipReason', () => {
+  it('names what is not mocked, from the message or else the analysis; any other error is quoted', () => {
+    expect(skipReason('tw.system.user is not mocked. Pass system: { user: … } to createTw.')).toBe('uses tw.system.user, not mocked in v1');
+    expect(skipReason('XML (E4X) is not mocked in tw-mock v1.')).toBe('uses XML (E4X), not mocked in v1');
+    expect(skipReason('script/-/server:1: tw.object.XMLElement is not mocked in tw-mock v1.')).toBe('uses tw.object.XMLElement, not mocked in v1');
+    expect(skipReason('tw.system.addCoachValidationError is not a function', 'tw.system.addCoachValidationError')).toBe('uses tw.system.addCoachValidationError, not mocked in v1');
+    expect(skipReason('missingHelper is not defined')).toBe('fails with every value scaffold tried: missingHelper is not defined; fill in local');
+  });
+});
+
 describe('tw-mock scaffold', () => {
   it('writes into the tests folder, then keeps files that exist; --force overwrites them', async () => {
     await project();
@@ -119,12 +130,14 @@ describe('tw-mock scaffold', () => {
         'Scaffolding tests from OrderApp.twx into tests/',
         '  wrote tests/Synthetic Order.tw.yaml (2 cases, 1 needs a value)',
         '  wrote tests/Price Order.tw.yaml (3 cases, 1 needs a value)',
-        '  wrote tests/Ship Order.tw.yaml (14 cases, 3 commented out, 1 needs a value)',
+        '  wrote tests/Ship Order.tw.yaml (14 cases, 1 skipped, 3 commented out, 1 needs a value)',
+        '    ○ Fail — skip: fails with every value scaffold tried: missingHelper is not defined; fill in local',
         '  wrote tests/Dispatch Order.tw.yaml (6 cases, 1 commented out, 1 needs a value)',
         '  wrote tests/Quote Order.tw.yaml (5 cases, 1 commented out)',
         'Wrote 5 test files with 30 cases (and 5 commented out); 4 values marked "needs a value".',
+        '1 case skipped (reasons above).',
         'Skipped 3 objects: 3 with no server script, assignment or condition.',
-        'To look at: 1 script case expect the error the script fails with on the placeholder inputs; 2 gateway cases commented out (no inputs found that reach the flow); 1 gateway case decide the gateway alone (the scripts before it never reach the flow). The comments in the files say what to change.',
+        'To look at: 2 gateway cases commented out (no inputs found that reach the flow); 1 gateway case decide the gateway alone (the scripts before it never reach the flow). The comments in the files say what to change.',
         '',
         'Next: tw-mock test --update-snapshots',
         '',
@@ -235,16 +248,16 @@ describe('export → init → scaffold → test --update-snapshots → test', ()
     const update = await run('test', '--update-snapshots');
     expect(update.err).toBe('');
     expect(update.code).toBe(0);
-    expect(update.out).toContain('Cases: 30 passed, 30 total\nSnapshots: 13 written\n');
-    expect(update.out).toContain('  ✓ Fail\n');
+    expect(update.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 written\n');
+    expect(update.out).toContain('  ○ Fail — skipped: fails with every value scaffold tried: missingHelper is not defined; fill in local\n');
     expect(update.out).toContain('  ✓ Route? → Heavy\n');
     expect(filesUnder(path.join(dir, 'tests', '__snapshots__'))).toEqual(['Dispatch Order.snap.yaml', 'Price Order.snap.yaml', 'Quote Order.snap.yaml', 'Ship Order.snap.yaml']);
 
     const test = await run('test', '--ci');
     expect(test.code).toBe(0);
-    expect(test.out).toContain('Cases: 30 passed, 30 total\nSnapshots: 13 matched\n');
+    expect(test.out).toContain('Cases: 29 passed, 1 skipped, 30 total\nSnapshots: 13 matched\n');
     const results = JSON.parse(readFileSync(path.join(dir, '.tw-mock', 'tw-mock-results.json'), 'utf8'));
-    expect(results.summary).toMatchObject({ files: 5, fileErrors: 0, cases: 30, passed: 30, failed: 0, errors: 0 });
+    expect(results.summary).toMatchObject({ files: 5, fileErrors: 0, cases: 30, passed: 29, failed: 0, errors: 0, skipped: 1 });
   });
 
   it('a gateway case whose inputs no longer reach its flow says which condition to make hold', async () => {

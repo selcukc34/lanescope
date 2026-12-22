@@ -58,7 +58,7 @@ cases:
       path: Review                        # the one expectation scaffold can know
 ```
 
-Every case is run once while scaffolding, so the file runs as it is written: a gateway case gets inputs that make its flow's condition hold (solved from the condition or found by trying a few values); a gateway flow no inputs were found for is written commented out, with the condition to make hold; a script that fails on every input tried (it uses something tw-mock does not mock, or calls a helper the export does not hold) expects that error, so the file says what to look at. EPV and environment variable **values are never copied** into the files (they can hold server names and URLs; the test reads them from the export).
+Every case is run once while scaffolding, so the file runs as it is written: a gateway case gets inputs that make its flow's condition hold (solved from the condition or found by trying a few values); a gateway flow no inputs were found for is written commented out, with the condition to make hold; a script that fails on every input tried (it uses something tw-mock does not mock, or calls a helper the export does not hold) is written with `skip:` and the reason (`uses tw.system.user, not mocked in v1`, or `fails with every value scaffold tried: <error>; fill in local`), so the file runs, says what to look at, and never counts that case as passed. EPV and environment variable **values are never copied** into the files (they can hold server names and URLs; the test reads them from the export).
 
 ### Then make the tests yours
 
@@ -67,7 +67,8 @@ The scaffolded values are placeholders (`""`, `0`, `false`, the clock): the snap
 1. Give the inputs values that mean something (`local`), above all the ones marked **needs a value** (a script reads them before anything sets them).
 2. Write what you expect (`expect: { local: { total: 1200 } }`) where you know it; keep the snapshot where you do not.
 3. Uncomment the `throws` suggestions you want, and the gateway cases scaffold could not reach once their condition holds.
-4. Run `tw-mock test --update-snapshots` again and review the snapshot changes like code.
+4. For a skipped case, fill in `local` (or the stubs) so that its script runs and remove `skip`; when the error is what you mean to test, replace `skip` with the `expect: { error: … }` line its comment gives.
+5. Run `tw-mock test --update-snapshots` again and review the snapshot changes like code.
 
 `scaffold` never changes a file that exists (it lists it as kept): run it again after a new export to get files for new services; `--force` writes them all again.
 
@@ -139,6 +140,10 @@ cases:
     each: { amount: [1, 10, 1000] }      # one case per value: "each amount (amount: 10)"
     script: Compute Total
     expect: { local: { total: { $gt: 0 } } }
+
+  - name: needs the current user
+    skip: "uses tw.system.user, not mocked in v1"   # not run; shown and counted as skipped
+    script: Assign Owner
 ```
 
 | Key | What |
@@ -155,6 +160,7 @@ cases:
 | `steps` | Several steps in order: `- script: …`, `- gateway: …`. The case stops at the first error. |
 | `each` | `{ <local name>: [values] }`: one case per value; several keys give every combination. |
 | `expect` | What the case expects (below). Without it, the case is compared with its snapshot. |
+| `skip` | The reason the case does not run (text). It is shown as `○ <name> — skipped: <reason>`, counted apart (`Cases: 28 passed, 2 skipped, 30 total`), and changes no exit code, also with `--ci`. JUnit: `<skipped message="…"/>`; results file: status `skipped`. |
 
 YAML is read with the 1.2 core schema: no custom tags, no merge keys (`<<`), each key once; anchors and aliases (`&walk`, `*walk`) work. `2026-01-15` stays text, `"100"` is text, `100` a number. A mistake is reported with its line and column, and an unknown key with the closest one:
 

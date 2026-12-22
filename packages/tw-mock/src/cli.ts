@@ -251,18 +251,20 @@ export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; 
   const lines: string[] = [`${dryRun ? 'Would scaffold' : 'Scaffolding'} tests from ${source} into ${folder}/`];
   const byFile = new Map(plan.files.map((f) => [f.file, f]));
   const describe = (f: (typeof plan.files)[number]) =>
-    [plural(f.cases, 'case'), f.commented > 0 ? `${f.commented} commented out` : '', f.needsValue > 0 ? `${f.needsValue} ${f.needsValue === 1 ? 'needs' : 'need'} a value` : ''].filter(Boolean).join(', ');
+    [plural(f.cases, 'case'), f.skipped > 0 ? `${f.skipped} skipped` : '', f.commented > 0 ? `${f.commented} commented out` : '', f.needsValue > 0 ? `${f.needsValue} ${f.needsValue === 1 ? 'needs' : 'need'} a value` : ''].filter(Boolean).join(', ');
   for (const file of plan.files.map((f) => f.file)) {
     const f = byFile.get(file)!;
     const where = `${folder}/${file}`;
     if (result.kept.includes(file)) lines.push(`  kept ${where} (exists; --force overwrites it)`);
     else lines.push(`  ${dryRun ? 'would write' : result.overwritten.includes(file) ? 'overwrote' : 'wrote'} ${where} (${describe(f)})`);
+    if (!result.kept.includes(file)) for (const skip of f.skips) lines.push(`    ○ ${skip.name} — skip: ${skip.reason}`);
   }
   const written = plan.files.filter((f) => result.written.includes(f.file));
-  const sum = (key: 'cases' | 'commented' | 'needsValue' | 'failingScripts' | 'unreachedPaths' | 'gatewayAlone') => written.reduce((t, f) => t + f[key], 0);
+  const sum = (key: 'cases' | 'commented' | 'needsValue' | 'skipped' | 'unreachedPaths' | 'gatewayAlone') => written.reduce((t, f) => t + f[key], 0);
   lines.push(
     `${dryRun ? 'Would write' : 'Wrote'} ${plural(written.length, 'test file')} with ${plural(sum('cases'), 'case')}${sum('commented') > 0 ? ` (and ${sum('commented')} commented out)` : ''}; ${plural(sum('needsValue'), 'value')} marked "needs a value".`,
   );
+  if (sum('skipped') > 0) lines.push(`${plural(sum('skipped'), 'case')} skipped (reasons above).`);
   if (result.kept.length > 0) lines.push(`Kept ${plural(result.kept.length, 'file')} that exist (--force overwrites them).`);
   const reasons = new Map<string, number>();
   for (const s of plan.skipped) reasons.set(s.reason, (reasons.get(s.reason) ?? 0) + 1);
@@ -279,7 +281,6 @@ export function renderScaffold(plan: ScaffoldPlan, result: { written: string[]; 
     for (const s of plan.skipped.filter((x) => x.reason === 'no case runs')) lines.push(`  no file for ${s.kind} ${JSON.stringify(s.name)}${s.toolkit ? ` (toolkit ${s.toolkit})` : ''}: ${s.detail}`);
   }
   const notes = [
-    sum('failingScripts') > 0 ? `${plural(sum('failingScripts'), 'script case')} expect the error the script fails with on the placeholder inputs` : '',
     sum('unreachedPaths') > 0 ? `${plural(sum('unreachedPaths'), 'gateway case')} commented out (no inputs found that reach the flow)` : '',
     sum('gatewayAlone') > 0 ? `${plural(sum('gatewayAlone'), 'gateway case')} decide the gateway alone (the scripts before it never reach the flow)` : '',
   ].filter(Boolean);

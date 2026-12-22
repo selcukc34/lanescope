@@ -49,7 +49,7 @@ export interface ScenarioFile {
 
 const TOP = ['twx', 'service', 'process', 'defaults', 'cases'];
 const INPUTS = ['local', 'epv', 'env', 'system', 'environment', 'clock', 'services', 'timeout'];
-const CASE = ['name', ...INPUTS, ...STEP_KINDS, 'steps', 'each', 'expect'];
+const CASE = ['name', 'skip', ...INPUTS, ...STEP_KINDS, 'steps', 'each', 'expect'];
 const EXPECT = ['local', 'path', 'throws', 'error', 'logs', 'warnings', 'calls'];
 const STUB = ['returns', 'calls'];
 const STUB_CALL = ['when', 'returns'];
@@ -266,6 +266,8 @@ class Checker {
     const name = pairs.get('name');
     if (!name) this.add(node, 'the case has no name.');
     else this.string(name.value, 'name');
+    const skip = pairs.get('skip');
+    if (skip) this.string(skip.value, 'skip (the reason the case does not run)');
     this.inputs(pairs);
     for (const k of STEP_KINDS) {
       const p = pairs.get(k);

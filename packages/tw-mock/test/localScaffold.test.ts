@@ -8,7 +8,7 @@
 //   every other export: scaffold and test --update-snapshots only, in
 //   local/output/tw-mock/scaffold/other-<n>/
 //
-// Writes counts only (files, cases, errors, "needs a value"; no names, codes
+// Writes counts only (files, cases, errors, skipped cases, "needs a value"; no names, codes
 // or values) to local/output/tw-mock/scaffold-totals.json. The exports are
 // not copied: the files name them with twx: (relative, inside local/).
 
@@ -25,14 +25,14 @@ interface Totals {
   cases: number;
   commented: number;
   needsValue: number;
-  failingScripts: number;
+  skipped: number;
   unreachedPaths: number;
   gatewayAlone: number;
-  skipped: number;
+  skippedObjects: number;
   noCaseRuns: number;
   exit: { scaffold: number; update: number; test?: number };
-  update: { cases: number; passed: number; failed: number; errors: number; fileErrors: number; snapshotsWritten: number };
-  test?: { cases: number; passed: number; failed: number; errors: number };
+  update: { cases: number; passed: number; failed: number; errors: number; skipped: number; fileErrors: number; snapshotsWritten: number };
+  test?: { cases: number; passed: number; failed: number; errors: number; skipped: number };
   scaffoldMs: number;
 }
 
@@ -55,31 +55,31 @@ async function flow(file: string, dir: string, full: boolean): Promise<Totals> {
   const scaffold = await cli(dir, 'scaffold', twx, '--no-header-date');
   const scaffoldMs = Date.now() - started;
   const plan = planScaffold(await loadTwx(file), { date: false });
-  const sum = (k: 'cases' | 'commented' | 'needsValue' | 'failingScripts' | 'unreachedPaths' | 'gatewayAlone') => plan.files.reduce((t, f) => t + f[k], 0);
+  const sum = (k: 'cases' | 'commented' | 'needsValue' | 'skipped' | 'unreachedPaths' | 'gatewayAlone') => plan.files.reduce((t, f) => t + f[k], 0);
   const totals: Totals = {
     files: plan.files.length,
     cases: sum('cases'),
     commented: sum('commented'),
     needsValue: sum('needsValue'),
-    failingScripts: sum('failingScripts'),
+    skipped: sum('skipped'),
     unreachedPaths: sum('unreachedPaths'),
     gatewayAlone: sum('gatewayAlone'),
-    skipped: plan.skipped.length,
+    skippedObjects: plan.skipped.length,
     noCaseRuns: plan.skipped.filter((s) => s.reason === 'no case runs').length,
     exit: { scaffold: scaffold.code, update: -1 },
-    update: { cases: 0, passed: 0, failed: 0, errors: 0, fileErrors: 0, snapshotsWritten: 0 },
+    update: { cases: 0, passed: 0, failed: 0, errors: 0, skipped: 0, fileErrors: 0, snapshotsWritten: 0 },
     scaffoldMs,
   };
   if (plan.files.length === 0) return totals;
   const update = await cli(dir, 'test', '--update-snapshots');
   totals.exit.update = update.code;
   const u = results(dir);
-  totals.update = { cases: u.cases, passed: u.passed, failed: u.failed, errors: u.errors, fileErrors: u.fileErrors, snapshotsWritten: u.snapshots.written };
+  totals.update = { cases: u.cases, passed: u.passed, failed: u.failed, errors: u.errors, skipped: u.skipped, fileErrors: u.fileErrors, snapshotsWritten: u.snapshots.written };
   if (full) {
     const test = await cli(dir, 'test', '--ci');
     totals.exit.test = test.code;
     const t = results(dir);
-    totals.test = { cases: t.cases, passed: t.passed, failed: t.failed, errors: t.errors };
+    totals.test = { cases: t.cases, passed: t.passed, failed: t.failed, errors: t.errors, skipped: t.skipped };
   }
   return totals;
 }
@@ -112,8 +112,8 @@ describe.skipIf(all.length === 0 || !LOCAL_OUTPUT_DIR)('scaffold on local export
       if (totals.files > 0) expect(totals.update).toMatchObject({ errors: 0, fileErrors: 0 });
     }
     const sum = Object.values(report).reduce(
-      (t, r) => ({ files: t.files + r.files, cases: t.cases + r.cases, errors: t.errors + r.update.errors, failed: t.failed + r.update.failed, needsValue: t.needsValue + r.needsValue }),
-      { files: 0, cases: 0, errors: 0, failed: 0, needsValue: 0 },
+      (t, r) => ({ files: t.files + r.files, cases: t.cases + r.cases, errors: t.errors + r.update.errors, skipped: t.skipped + r.update.skipped, failed: t.failed + r.update.failed, needsValue: t.needsValue + r.needsValue }),
+      { files: 0, cases: 0, errors: 0, skipped: 0, failed: 0, needsValue: 0 },
     );
     mkdirSync(LOCAL_OUTPUT_DIR!, { recursive: true });
     writeFileSync(path.join(LOCAL_OUTPUT_DIR!, 'scaffold-totals.json'), `${JSON.stringify({ exports: Object.keys(report).length, total: sum, byExport: report }, null, 2)}\n`);
