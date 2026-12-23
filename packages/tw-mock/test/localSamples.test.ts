@@ -14,7 +14,7 @@ import * as path from 'node:path';
 import type { TwxNode, TwxProcess, TwxService } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
-import { extractScripts, loadTwx, runCli, type TwMockApp } from '../src/index';
+import { extractScripts, loadTwx, nativeListMessage, runCli, type TwMockApp } from '../src/index';
 import { LOCAL_FIXTURE_DIR, LOCAL_OUTPUT_DIR } from './localFixtures';
 
 const SAMPLES = ['tw-mock-sample.twx', 'tw-mock-sample-2.twx'];
@@ -80,6 +80,14 @@ for (const sample of SAMPLES) {
       const expected = (node as { preAssignments: Array<{ target: string }> }).preAssignments;
       expect(result.assignments.map((a) => a.target)).toEqual(expected.map((a) => a.target));
       for (const a of result.assignments) expect(a.result).not.toBeUndefined();
+    }, 120_000);
+
+    it('lint keeps twlist-on-native for an array on a field of a JavaScript object', async () => {
+      const app = await loadTwx(file!);
+      const result = await app.check({ lint: true });
+      const listFindings = result.problems.filter((p) => p.feature === 'twlist-on-native');
+      expect(listFindings.length).toBeGreaterThan(0);
+      for (const p of listFindings) expect(p.message).toBe(nativeListMessage('listLength', 'array'));
     }, 120_000);
 
     it('checks every script against strict ES5 and extracts them', async () => {

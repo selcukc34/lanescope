@@ -3,11 +3,12 @@
 // scaffold skips no script with a fatal error, and the fatal flow's scripts
 // run in tw-mock as they ran on BAW 23.0.2. Its defaults are written as
 // Process Designer writes them (new tw.object.listOf.toolkit.TWSYS.String()).
+// Lint gives no twlist-on-native finding: its arrays go to typed lists.
 
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadTwx, planScaffold } from '../src/index';
+import { loadTwx, planScaffold, sourceLineOf } from '../src/index';
 import { localTwxFiles } from './localFixtures';
 
 const golden = localTwxFiles()
@@ -33,5 +34,14 @@ describe.skipIf(golden === undefined)('the golden app export', () => {
     expect(tw.local.pListDef.listToNativeArray()).toEqual(['a', 'b']);
     expect(tw.local.pItemDef.tags.listLength).toBe(0);
     expect(app.warnings.join('\n')).not.toContain('assumed, lenient');
+  }, 120_000);
+
+  it('lint: an array given to the list field of a business object (b.tags = [...]) is no twlist-on-native finding', async () => {
+    const app = await loadTwx(readFileSync(golden!));
+    const result = await app.check({ lint: true });
+    const listFindings = result.problems.filter((p) => p.feature === 'twlist-on-native');
+    expect(listFindings.map((p) => sourceLineOf(p))).toEqual([]);
+    const scripts = (await app.scripts()).flatMap((e) => e.parts.map((p) => p.text));
+    expect(scripts.some((t) => t.includes("b.tags = ['a', 'b']; return { d: G.d(b.tags), listLength: b.tags.listLength }"))).toBe(true);
   }, 120_000);
 });
