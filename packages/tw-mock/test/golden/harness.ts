@@ -22,7 +22,8 @@ export const LOG_CHUNK = 4000;
 /** Logged before each probe (`TW_MOCK_GOLDEN_PROBE <id>`): the last one names the probe that stopped the script. */
 export const PROBE_MARKER = 'TW_MOCK_GOLDEN_PROBE';
 
-const HELPERS = String.raw`var G = {};
+/** The helpers every probe may use (G.d, G.attempt, G.json …); the fatal flow scripts (fatalHarness.ts) use them too. */
+export const HELPERS = String.raw`var G = {};
 G.global = (function () { return this; })();
 G.d = function (v) {
   var t = typeof v;

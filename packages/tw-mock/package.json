@@ -24,6 +24,8 @@
     "typecheck": "tsc -p . --noEmit",
     "test": "vitest run",
     "golden:harness": "node test/golden/write-harness.mjs",
+    "golden:fatal": "node test/golden/write-fatal.mjs",
+    "golden:gateways": "node test/golden/write-fatal.mjs --gateways",
     "golden:from-log": "node test/golden/from-log.mjs",
     "golden:normalize": "node test/golden/normalize.mjs"
   },

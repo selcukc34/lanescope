@@ -52,11 +52,12 @@ export const UNDECLARED_LOCAL_FATAL =
 /**
  * A probe that may stop the script on BAW in the same way (an EPV or
  * environment variable the app does not define, an unknown tw.object type,
- * enumerating or probing a member of a BAW object):
- * left out until it is measured on its own, in a small harness of its own.
+ * enumerating or probing a member of a BAW object): left out of the main
+ * harness and run by the fatal flow, where an error boundary event catches
+ * what try/catch cannot (round 2).
  */
 export const MAYBE_FATAL =
-  'Not run on BAW yet: may be fatal (as an undeclared tw.local name is); to be measured on its own in a separate round.';
+  'May stop the script on BAW: left out of the main harness and measured one probe per pass in the fatal flow (fatalHarness.ts, ROUND2.md; BAW 23.0.2 in round 2).';
 // MAYBE_FATAL also covers, on tw.local, tw.env, tw.epv, tw.system, tw.object
 // and on business objects, lists and maps: for-in, Object.keys,
 // Object.getOwnPropertyNames, hasOwnProperty, the in operator, JSON.stringify
@@ -689,11 +690,39 @@ return { text: text, zero: zero };`,
     notOnBaw: MAYBE_FATAL,
   },
   {
+    // tw.epv.GoldenEPV.<name> is a TWEpvVariable (q16-epv, BAW 23.0.2): what it gives as a value.
+    // eDate is left out of String(): the probes return no date value.
+    id: 'q16-epv-values',
+    question: 'Q16: the value of an EPV variable: String(), arithmetic, comparison, truthiness.',
+    code: String.raw`var e = tw.epv.GoldenEPV;
+var text = function (name) { return G.attempt(function () { return String(e[name]); }); };
+return {
+  eText: text('eText'),
+  eInt: text('eInt'),
+  eDec: text('eDec'),
+  eBool: text('eBool'),
+  eNone: text('eNone'),
+  intPlusOne: G.attempt(function () { return G.d(e.eInt + 1); }),
+  decTimesTwo: G.attempt(function () { return G.d(e.eDec * 2); }),
+  textEquals: G.attempt(function () { return { loose: e.eText == 'padded', strict: e.eText === 'padded' }; }),
+  boolTruthy: G.attempt(function () { return { truthy: e.eBool ? true : false, loose: e.eBool == true }; }),
+  noneIsNull: G.attempt(function () { return { loose: e.eNone == null, strict: e.eNone === null }; })
+};`,
+    notOnBaw: MAYBE_FATAL,
+  },
+  {
     id: 'q17-env',
     question: 'Q17: environment variable values (optional: needs GOLDEN_ENV, GOLDEN_ENV_DEFAULT_ONLY, GOLDEN_ENV_EMPTY).',
     code: String.raw`return G.attempt(function () {
-  return { env: G.d(tw.env.GOLDEN_ENV), defaultOnly: G.d(tw.env.GOLDEN_ENV_DEFAULT_ONLY), empty: G.d(tw.env.GOLDEN_ENV_EMPTY), missing: G.d(tw.env.NOT_AN_ENV_VARIABLE) };
+  return { env: G.d(tw.env.GOLDEN_ENV), defaultOnly: G.d(tw.env.GOLDEN_ENV_DEFAULT_ONLY), empty: G.d(tw.env.GOLDEN_ENV_EMPTY) };
 });`,
+    notOnBaw: MAYBE_FATAL,
+  },
+  {
+    // Apart from q17-env, so that a fatal error here does not hide the values of the variables the app defines.
+    id: 'q17-env-missing',
+    question: 'Q17: an environment variable the app does not define.',
+    code: String.raw`return G.attempt(function () { return G.d(tw.env.NOT_AN_ENV_VARIABLE); });`,
     notOnBaw: MAYBE_FATAL,
   },
 

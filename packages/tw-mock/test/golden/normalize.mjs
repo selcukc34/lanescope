@@ -1,6 +1,9 @@
-// Turns the raw harness output of a BAW server (local/golden/raw-<version>.json,
-// never committed) into the golden file test/golden/rhino-<version>.json:
-// probe id -> result, nothing of the server.
+// Turns the raw output of a BAW server (local/golden/raw-<version>.json, the
+// main harness, and when they exist raw-<version>-fatal.json and
+// raw-<version>-gateways.json, the loop flows of ROUND2.md; never committed)
+// into the golden file test/golden/rhino-<version>.json: probe id -> result,
+// gateway case id -> result, nothing of the server. An incomplete run of a
+// loop flow (fewer results than its "expected") is refused.
 //
 //   npm run golden:normalize -w tw-mock -- --baw <version>
 //
@@ -13,7 +16,7 @@
 //     is a second guard.
 // The file is checked afterwards: no URL, path, e-mail address, host name
 // pattern or date may be left (see check()).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -23,12 +26,23 @@ const ROOT = path.resolve(HERE, '..', '..', '..', '..');
 
 const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 const PATH_RE = /(?:[A-Za-z]:)?(?:[\\/][\w.@~-]+){2,}[\\/]?/g;
+// 'Runtime error in script ("Process: … ProcessItem: …" 48:0). ' names the flow and the line, not the error.
+const SCRIPT_PREFIX_RE = /^\s*Runtime error in script \("[^"]*" \d+:\d+\)\.\s*/;
 const IN_SERVICE_RE = /\s+(?:found\s+)?in\s+service\b.*$/i;
 const ISO_DATE_RE = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?$/;
 
 /** An error message without server details, at most 120 characters. */
 export function shortMessage(message) {
-  return String(message).replace(URL_RE, '<url>').replace(PATH_RE, '<path>').replace(IN_SERVICE_RE, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return String(message)
+    .replace(SCRIPT_PREFIX_RE, '').replace(URL_RE, '<url>').replace(PATH_RE, '<path>').replace(IN_SERVICE_RE, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/** A fatal error of the fatal flow ("<class>: <message>"): the class, and the message as shortMessage shortens it. */
+export function shortFatal(text) {
+  const at = String(text).indexOf(': ');
+  if (at < 0) return shortMessage(text);
+  const message = shortMessage(String(text).slice(at + 2));
+  return message === '' ? String(text).slice(0, at) : `${String(text).slice(0, at)}: ${message}`;
 }
 
 function clean(value, key) {
@@ -38,6 +52,8 @@ function clean(value, key) {
     for (const [k, v] of Object.entries(value)) {
       if ((k === 'threw' || k === 'error' || k === 'runError') && v !== null && typeof v === 'object') {
         out[k] = { name: String(v.name), ...(v.java !== undefined ? { java: String(v.java) } : {}), ...(v.message !== undefined ? { message: shortMessage(v.message) } : {}) };
+      } else if (k === 'fatal' && typeof v === 'string') {
+        out[k] = shortFatal(v);
       } else {
         out[k] = clean(v, k);
       }
@@ -50,12 +66,48 @@ function clean(value, key) {
   return value;
 }
 
-/** The golden file of one BAW version from its raw harness output. */
-export function normalizeRaw(raw, version) {
+/**
+ * Gateway cases renamed after a run (gatewayHarness.ts): the raw output of an older run keeps the
+ * old id. gw-none-no-default could not be drawn (Process Designer makes the only flow the default)
+ * and measures a default flow with a condition.
+ */
+export const RENAMED_CASES = { 'gw-none-no-default': 'gw-default-with-condition' };
+
+/** Throws unless raw is a complete run of the harness or of a loop flow ("expected": the number of probes it runs). */
+function complete(raw, what) {
   if (typeof raw?.harness !== 'number' || typeof raw?.results !== 'object' || raw.results === null) {
-    throw new Error('not the output of the golden harness (harness, results).');
+    throw new Error(`${what}: not the output of the golden harness (harness, results).`);
   }
-  return { baw: version, harness: raw.harness, results: clean(raw.results) };
+  const n = Object.keys(raw.results).length;
+  if (typeof raw.count === 'number' && raw.count !== n) throw new Error(`${what}: holds ${n} results, the run reported ${raw.count}.`);
+  if (raw.expected !== undefined && n !== raw.expected) {
+    throw new Error(`${what}: an incomplete run, ${n} of ${raw.expected} results (a loop variable of another type, or the run stopped); run the flow again.`);
+  }
+}
+
+/**
+ * The golden file of one BAW version: the main harness's results, the fatal flow's results merged
+ * into them (each probe runs in one of the two), and the gateway flow's results apart (gateways).
+ */
+export function normalizeRaw(raw, version, flows = {}) {
+  complete(raw, 'the main harness');
+  const results = clean(raw.results);
+  if (flows.fatal !== undefined) {
+    if (flows.fatal.flow !== 'fatal') throw new Error('the fatal flow file is not the output of the fatal flow ("flow": "fatal").');
+    complete(flows.fatal, 'the fatal flow');
+    for (const [id, value] of Object.entries(flows.fatal.results)) {
+      if (Object.hasOwn(results, id)) throw new Error(`the probe ${id} has a result in the main harness and in the fatal flow.`);
+      results[id] = clean(value);
+    }
+  }
+  const out = { baw: version, harness: raw.harness, results };
+  if (flows.gateways !== undefined) {
+    if (flows.gateways.flow !== 'gateways') throw new Error('the gateway flow file is not the output of the gateway flow ("flow": "gateways").');
+    complete(flows.gateways, 'the gateway flow');
+    out.gateways = {};
+    for (const [id, value] of Object.entries(flows.gateways.results)) out.gateways[RENAMED_CASES[id] ?? id] = clean(value);
+  }
+  return out;
 }
 
 /** What must not be in a golden file: returns the problems found (empty when clean). */
@@ -75,13 +127,16 @@ function main(argv) {
   const version = at >= 0 ? argv[at + 1] : undefined;
   try {
     if (!/^[0-9]+(\.[0-9]+)*$/.test(version ?? '')) throw new Error('usage: npm run golden:normalize -w tw-mock -- --baw <version> (e.g. 23.0.2)');
-    const raw = JSON.parse(readFileSync(path.join(ROOT, 'local', 'golden', `raw-${version}.json`), 'utf8'));
-    const text = JSON.stringify(normalizeRaw(raw, version), null, 2) + '\n';
+    const read = (suffix) => JSON.parse(readFileSync(path.join(ROOT, 'local', 'golden', `raw-${version}${suffix}.json`), 'utf8'));
+    const optional = (suffix) => (existsSync(path.join(ROOT, 'local', 'golden', `raw-${version}${suffix}.json`)) ? read(suffix) : undefined);
+    const golden = normalizeRaw(read(''), version, { fatal: optional('-fatal'), gateways: optional('-gateways') });
+    const text = JSON.stringify(golden, null, 2) + '\n';
     const problems = check(text);
     if (problems.length > 0) throw new Error(`the result still holds ${problems.join(', ')}; nothing written.`);
     const out = path.join(HERE, `rhino-${version}.json`);
     writeFileSync(out, text);
-    console.log(`golden normalize: ${Object.keys(JSON.parse(text).results).length} probe results -> ${path.relative(ROOT, out)}`);
+    const gateways = golden.gateways === undefined ? 'no gateway flow' : `${Object.keys(golden.gateways).length} gateway cases`;
+    console.log(`golden normalize: ${Object.keys(golden.results).length} probe results, ${gateways} -> ${path.relative(ROOT, out)}`);
     return 0;
   } catch (e) {
     console.error(`golden normalize: ${e.code === 'ENOENT' ? `local/golden/raw-${version}.json does not exist.` : e.message}`);
