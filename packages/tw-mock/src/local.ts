@@ -15,7 +15,7 @@
 //
 // A name the test passes in local counts as declared (it is warned about
 // when the object does not declare it). An object without a signature as
-// twx-kit reads it (no input and no output: an export without its BPMN2
+// twx-kit reads it (no input, output or private variable: an export without its BPMN2
 // model) gets a plain tw.local, unchecked.
 // tw-mock's own code (defaults, snapshots, expectations) reads and writes
 // tw.local freely.

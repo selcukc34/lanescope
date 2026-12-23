@@ -375,7 +375,7 @@ describe('export → init → scaffold → test → test', () => {
     expect(readFileSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', 'format-label.tw.yaml'), 'utf8')).toContain('# tw-mock tests for service "Format Label" of toolkit SYNKIT');
     const update = await run('test');
     expect(update.err).toBe('');
-    expect(update.out).toContain('tests/toolkits/SYNKIT/format-label.tw.yaml (service "Format Label")\n  note: signature not readable, undeclared-name check off (no input and no output read)\n  ✓ Format');
+    expect(update.out).toContain('tests/toolkits/SYNKIT/format-label.tw.yaml (service "Format Label")\n  note: signature not readable, undeclared-name check off (variables not readable)\n  ✓ Format');
     expect(update.code).toBe(0);
     expect((await run('test')).code).toBe(0);
     expect(existsSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', '__snapshots__'))).toBe(true);

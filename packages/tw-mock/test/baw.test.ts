@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTw, isEpvVariable, parseScenarioYaml, runScenario, runScript, TwMockApp, TwMockFatalError, TwMockScriptError, TwMockTypeMismatchError, twWarnings, type Scenario } from '../src/index';
 import { ASSUMED_LENIENT } from './golden/knownDifferences';
+import { hasSignature } from '../src/app';
 import { javaHashMapOrder } from '../src/objects';
 import { formatJava, parseJava } from '../src/twdate';
 import { goldenService } from './golden/twMockRun';
@@ -205,11 +206,26 @@ describe('what was not measured: lenient, with a warning (knownDifferences ASSUM
     expect(warningsOf("tw.local.pWorkInt = 'abc'; var b = new tw.object.GoldenItem(); var d = new tw.object.listOf.Date(); d[0] = '2026-01-15';").join('\n')).toContain('keeps it as it is (assumed, lenient)');
   });
 
-  it('says so for an object whose signature twx-kit does not read', () => {
-    const svc = goldenService([{ name: 'pText', type: 'String', kind: 'private' }], 'No Signature');
-    const tw = svc.createTw();
+  it('says so for an object whose signature twx-kit does not read: no variable of any kind', () => {
+    const tw = goldenService([], 'No Signature').createTw();
     runScript(tw, 'tw.local.notDeclared = 1;');
     expect(twWarnings(tw).join('\n')).toContain(ASSUMED_LENIENT.at(-1)!.warning);
+  });
+
+  it('checks an object with private variables only (a BPD without inputs or outputs): an undeclared name is fatal', () => {
+    const tw = goldenService([{ name: 'pText', type: 'String', kind: 'private' }], 'Private Only').createTw();
+    runScript(tw, 'tw.local.pText = "a";');
+    expect(() => runScript(tw, 'tw.local.notDeclared = 1;')).toThrow(/UndeclaredVariableRuntimeException/);
+    expect(twWarnings(tw).join('\n')).not.toContain('signature not readable');
+  });
+
+  it('a classic declaration its BPMN2 model lacks (twx-kit: model-mismatch) makes the signature not readable', () => {
+    const model = goldenService([{ name: 'pText', type: 'String', kind: 'private' }], 'Mismatch').model;
+    expect(hasSignature(model)).toBe(true);
+    expect(hasSignature(model, [{ code: 'model-mismatch', message: 'The classic parameter 2055.x has no BPMN2 counterpart.', objectId: model.id }])).toBe(false);
+    expect(hasSignature(model, [{ code: 'model-mismatch', message: 'The classic parameter 2055.x has no BPMN2 counterpart.', objectId: 'other' }])).toBe(true);
+    expect(hasSignature({ ...model, hasModel: false })).toBe(false);
+    expect(hasSignature({ ...model, hasModel: false, inputs: [{ ...model.variables[0], direction: 'input' }] })).toBe(true);
   });
 
   it('every entry is marked "assumed, lenient"', () => {

@@ -6,6 +6,7 @@ import { BPD_ID, DISPATCH_BPD_ID, HELPER_A_ID, HELPER_B_ID, PRICE_SERVICE_ID, SH
 import { beforeAll, describe, expect, it } from 'vitest';
 import { epvValues } from './epvValues';
 import { isTwList, loadTwx, runScript, TwMockBpmError, TwMockError, TwMockFatalError, TwMockLookupError, TwMockNotMockedError, TwMockScriptError, twWarnings, type TwMockApp } from '../src/index';
+import { SIGNATURE_NOT_READABLE } from '../src/app';
 
 let app: TwMockApp;
 
@@ -40,10 +41,10 @@ describe('Price Order (the spike)', () => {
     expect(unpriced).toMatchObject({ id: 'svc:flow:unpriced', targetName: 'Unpriced', isDefault: true });
   });
 
-  it('warns about a local the service does not declare (Price Order has no BPMN2 signature in the synthetic export)', () => {
+  it('warns about a local the service does not declare (in the synthetic export, the classic parameters of Price Order are not in its BPMN2 model)', () => {
     const tw = app.service('Price Order').createTw({ local: { amount: 100 } });
     expect(twWarnings(tw)).toEqual([
-      'service "Price Order": signature not readable, undeclared-name check off (twx-kit reads no input and no output for it: a script may use any tw.local name here, though BAW stops one that is not declared).',
+      `service "Price Order": ${SIGNATURE_NOT_READABLE}`,
       'service "Price Order": tw.local.amount is given but not declared as an input, output or private variable.',
     ]);
     expect('discount' in tw.local && tw.local.discount).toBeUndefined();

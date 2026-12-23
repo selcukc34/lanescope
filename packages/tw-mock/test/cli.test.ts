@@ -87,7 +87,7 @@ describe('app.check', () => {
 });
 
 // The synthetic export's process and the spike's service have no signature twx-kit reads: a note of check.
-const UNSIGNED = '  note: signature not readable, undeclared-name check off (no input and no output read) in 2 objects: process "Synthetic Order"; service "Price Order"\n';
+const UNSIGNED = '  note: signature not readable, undeclared-name check off (variables not readable) in 2 objects: process "Synthetic Order"; service "Price Order"\n';
 
 describe('tw-mock check', () => {
   it('exits 1 with the problems by object, script and line, and a summary', async () => {

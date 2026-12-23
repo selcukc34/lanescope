@@ -43,7 +43,7 @@ export interface CheckResult {
   problems: CheckProblem[];
   /** Server script tasks with no script: not checked, not a problem. */
   empty: EmptyScript[];
-  /** Objects with scripts whose signature twx-kit does not read (no input and no output): tw-mock test does not check their tw.local names. A note. */
+  /** Objects with scripts whose signature twx-kit does not read (no input, output or private variable): tw-mock test does not check their tw.local names. A note. */
   unsigned: Array<{ scope: string; objectKind: 'service' | 'bpd'; objectName: string; objectId: string }>;
 }
 

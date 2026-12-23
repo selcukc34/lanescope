@@ -108,7 +108,7 @@ describe('tw-mock test', () => {
     const { code, out, err } = await run();
     expect(err).toBe('');
     expect(code).toBe(0);
-    expect(out).toContain('tests/price-order.tw.yaml (service "Price Order")\n  note: signature not readable, undeclared-name check off (no input and no output read)\n  ✓ normal order gets surcharge\n  ✓ each amount (amount: 1)\n  ✓ each amount (amount: 10)\n');
+    expect(out).toContain('tests/price-order.tw.yaml (service "Price Order")\n  note: signature not readable, undeclared-name check off (variables not readable)\n  ✓ normal order gets surcharge\n  ✓ each amount (amount: 1)\n  ✓ each amount (amount: 10)\n');
     expect(out).toContain('tests/sub/quote.tw.yaml (service "Quote Order")\n  ✓ negative amount throws\n  ✓ full quote\n');
     expect(out).toContain('Cases: 5 passed, 5 total');
     // The results file, by default.
