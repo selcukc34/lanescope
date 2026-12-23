@@ -597,13 +597,13 @@ Measured on BAW 23.0.2 and mocked: a test that runs in tw-mock fails where the s
 | --- | --- |
 | Fatal errors | The script stops; its try/catch does not catch the error (an error boundary event with "Catch all errors" does). tw-mock ends the case even when the script catches it: "fatal on BAW: <BAW class>: <message>"; a test expects it with `expect: { fatal: true }`. |
 | An undeclared `tw.local` name, read, written or tested with `in` | Fatal (`UndeclaredVariableRuntimeException`). |
-| for-in over `tw.local` | Fatal (Rhino asks for `__iterator__`, an undeclared variable); in tw-mock `Object.keys` and `JSON.stringify` of `tw.local` too (assumed). |
+| for-in over `tw.local` | Fatal (Rhino asks for `__iterator__`, an undeclared variable). `Object.keys` and `JSON.stringify` of `tw.local` are not measured: tw-mock lists the variables, with a warning. |
 | A field a business object does not declare, read or written | Fatal (`TeamWorksException: Property … is not declared`). |
 | A value of another type in a business object field or a list element (`2.7` to Integer, `5` to a String list) | Fatal (`TeamWorksException: Type mismatch`), no rounding; `"12"` to Integer converts. |
-| Writing `listLength` of a list | Fatal (`TeamWorksRuntimeException: The object is created as an array`); `.length` too (assumed). Use `removeIndex`, or assign a new list. |
+| Writing `listLength` of a list | Fatal (`TeamWorksRuntimeException: The object is created as an array`). Use `removeIndex`, or assign a new list. Writing `.length` is not measured: tw-mock sets the length, with a warning. |
 | An unknown `tw.object.<Type>` | Fatal (`TeamWorksJavaScriptException: Unknown IBM Business …`). |
 | An empty gateway condition | Fatal (`NullJavaScriptException`); BAW does not fall back to the default flow. |
-| A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"1.5"` to Decimal, `"false"` to Boolean `false`); otherwise a catchable error (`JavaException` on BAW, `TwMockTypeMismatchError` in tw-mock: `7.9` to Integer, `0` to Boolean, `12` to String, text to Date). |
+| A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"1.5"` to Decimal, `"false"` to Boolean `false`); a measured mismatch is a catchable error (`JavaException` on BAW, `TwMockTypeMismatchError` in tw-mock: `7.9` to Integer, `0` to Boolean, `12` to String, text to Date). What was not measured (a boolean to String, `" 12 "` to Integer, `"TRUE"` to Boolean …) is converted or kept, with a warning. |
 | A JavaScript array assigned to a list variable or field | Becomes a list. |
 | EPV values (`tw.epv.<epv>.<name>`) | A `TWEpvVariable` object: `String()` gives the text, `eInt + 1` is `"71"`, `eDec * 2` is `2.5`, `=== 'text'` is false, `eBool == true` is false, `eNone == null` is false, always truthy. `tw-mock check` warns where a script computes with one (`epv-value`): wrap it with `Number(…)` or `String(…)`. |
 | Enumerating a business object or a list (for-in, `Object.keys`, `in`, `hasOwnProperty`) | Nothing (tw-mock's snapshots and expectations still see the fields). |
@@ -615,7 +615,7 @@ Measured on BAW 23.0.2 and mocked: a test that runs in tw-mock fails where the s
 | `tw.system.process` in a service flow | `undefined` (pass `system: { process: … }` to stand for a call from a process; scaffold writes it for a script that reads it). |
 | Service gateway conditions | Tested in the order of the gateway's condition table (`conditionOrder`, read from an export of the golden app); the first that holds wins, the others are not evaluated. |
 
-An object without a signature as twx-kit reads it (no input and no output) is not checked for undeclared names. Conversions are measured in a service flow; a BPD is assumed to convert alike.
+**The rule:** what was measured is done exactly; what was not is lenient (converted where the conversion is plain, else kept) with a warning that says "assumed, lenient", so that a test does not fail where BAW may not (`ASSUMED_LENIENT` in `test/golden/knownDifferences.ts` lists them). An object without a signature as twx-kit reads it (no input and no output) is not checked for undeclared names, and its cases and `tw-mock check` say so ("signature not readable, undeclared-name check off"). Conversions are measured in a service flow; a BPD is assumed to convert alike.
 
 ### What still differs
 

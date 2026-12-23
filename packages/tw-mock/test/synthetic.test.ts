@@ -42,7 +42,10 @@ describe('Price Order (the spike)', () => {
 
   it('warns about a local the service does not declare (Price Order has no BPMN2 signature in the synthetic export)', () => {
     const tw = app.service('Price Order').createTw({ local: { amount: 100 } });
-    expect(twWarnings(tw)).toEqual(['service "Price Order": tw.local.amount is given but not declared as an input, output or private variable.']);
+    expect(twWarnings(tw)).toEqual([
+      'service "Price Order": signature not readable, undeclared-name check off (twx-kit reads no input and no output for it: a script may use any tw.local name here, though BAW stops one that is not declared).',
+      'service "Price Order": tw.local.amount is given but not declared as an input, output or private variable.',
+    ]);
     expect('discount' in tw.local && tw.local.discount).toBeUndefined();
   });
 });

@@ -43,6 +43,8 @@ export interface CheckResult {
   problems: CheckProblem[];
   /** Server script tasks with no script: not checked, not a problem. */
   empty: EmptyScript[];
+  /** Objects with scripts whose signature twx-kit does not read (no input and no output): tw-mock test does not check their tw.local names. A note. */
+  unsigned: Array<{ scope: string; objectKind: 'service' | 'bpd'; objectName: string; objectId: string }>;
 }
 
 const SOURCE_LINE = Symbol('tw-mock.check.sourceLine');
@@ -89,5 +91,5 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
     }
     if (found) withProblems++;
   }
-  return { checked, withProblems, problems, empty: [...empty] };
+  return { checked, withProblems, problems, empty: [...empty], unsigned: [] };
 }

@@ -94,3 +94,30 @@ export const KNOWN_DIFFERENCES: KnownDifference[] = [
     note: 'On BAW tw.system has executeServiceByName, currentProcessInstanceID and user, but no throwError or step; tw-mock mocks only what a test passes (TwMockNotMockedError otherwise) and has throwError.',
   },
 ];
+
+/**
+ * What the golden tests did not measure and tw-mock does leniently, with a
+ * warning (rule: measured behaviour exactly; the rest lenient, so that a
+ * test does not fail where BAW may not). Each entry names the warning's
+ * text; test/baw.test.ts checks that tw-mock gives it. A golden round that
+ * measures one turns it into exact behaviour and removes it here.
+ */
+export interface AssumedBehaviour {
+  topic: string;
+  category: 'assumed, lenient';
+  /** What tw-mock does. */
+  does: string;
+  /** A part of the warning tw-mock gives. */
+  warning: string;
+}
+
+export const ASSUMED_LENIENT: AssumedBehaviour[] = [
+  { topic: 'Object.keys and JSON.stringify of tw.local', category: 'assumed, lenient', does: 'Lists the variables (for-in over tw.local is fatal: measured).', warning: 'A script listed the variables of tw.local' },
+  { topic: 'Writing list.length', category: 'assumed, lenient', does: 'Sets the length, filling with null (writing listLength is fatal: measured).', warning: 'A script wrote .length of a list' },
+  { topic: 'A boolean (or another primitive) to a String variable, field or list element', category: 'assumed, lenient', does: 'Converted with String() (a number to String is a mismatch: measured).', warning: 'to a value of type String: what BAW does with it is not measured' },
+  { topic: 'Text with a sign, spaces or an exponent to Integer or Decimal', category: 'assumed, lenient', does: 'Converted to the number ("12" and "1.5" convert: measured).', warning: 'to a value of type Integer: what BAW does with it is not measured' },
+  { topic: 'Text that is not a number to Integer or Decimal; a boolean to a number', category: 'assumed, lenient', does: 'Kept as it is.', warning: 'keeps it as it is (assumed, lenient)' },
+  { topic: '"TRUE" in another case to Boolean; a number other than 0 to Boolean', category: 'assumed, lenient', does: 'Converted ("TRUE") or kept (a number); 0 to a Boolean variable is a mismatch, "false" converts (measured).', warning: 'to a value of type Boolean: what BAW does with it is not measured' },
+  { topic: '0 to a Boolean field, text to a Date field or list element', category: 'assumed, lenient', does: 'Kept as it is (the same to a tw.local variable is a mismatch: measured).', warning: 'keeps it as it is (assumed, lenient)' },
+  { topic: 'An object without a signature as twx-kit reads it (no input and no output)', category: 'assumed, lenient', does: 'tw.local is not checked for undeclared names.', warning: 'signature not readable, undeclared-name check off' },
+];

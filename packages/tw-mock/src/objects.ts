@@ -30,7 +30,7 @@
 // expectations) sees every field, in declaration order.
 
 import { SYSTEM_DATA_TYPES, type TwxBusinessObject, type TwxRef } from 'twx-kit';
-import { convertTo } from './convert';
+import { convertTo, warnConversion } from './convert';
 import { BAW_ERRORS, TwMockError, TwMockFatalError, TwMockNotMockedError } from './errors';
 import { closestNames } from './identity';
 import { createList, type ListHost } from './list';
@@ -159,7 +159,8 @@ export function newBusinessObject(bo: TwxBusinessObject, host: ObjectHost): Reco
   const write = (name: string, value: unknown) => {
     const field = declared.get(name);
     if (field) {
-      const c = convertTo(value, typeNameOf(host.registry, field.type), field.isList, host);
+      const c = convertTo(value, typeNameOf(host.registry, field.type), field.isList, host, 'element');
+      warnConversion(c, host, `${bo.name}.${name}`);
       if (!c.ok) raiseFatal(new TwMockFatalError(BAW_ERRORS.teamWorks, c.message, `${bo.name}.${name}`));
       fields.set(name, c.value);
     } else if (inScript()) {

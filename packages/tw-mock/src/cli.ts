@@ -238,6 +238,10 @@ export function renderCheck(file: string, result: CheckResult): string {
     const shown = result.empty.slice(0, 10).map((e) => `${e.scope === 'app' ? '' : `[toolkit ${e.scope}] `}${e.objectKind === 'bpd' ? 'process' : 'service'} ${JSON.stringify(e.objectName)} > ${JSON.stringify(e.holder)}`);
     notes.push(`  note: ${plural(result.empty.length, 'empty script')}, nothing to check: ${shown.join('; ')}${result.empty.length > shown.length ? `; and ${result.empty.length - shown.length} more` : ''}`);
   }
+  if (result.unsigned.length > 0) {
+    const shown = result.unsigned.slice(0, 10).map((u) => `${u.scope === 'app' ? '' : `[toolkit ${u.scope}] `}${u.objectKind === 'bpd' ? 'process' : 'service'} ${JSON.stringify(u.objectName)}`);
+    notes.push(`  note: signature not readable, undeclared-name check off (no input and no output read) in ${plural(result.unsigned.length, 'object')}: ${shown.join('; ')}${result.unsigned.length > shown.length ? `; and ${result.unsigned.length - shown.length} more` : ''}`);
+  }
   if (result.problems.length === 0) return [`✓ ${file}: ${plural(result.checked, 'script')} checked, no problems.`, ...notes, ''].join('\n');
   const lines: string[] = [file];
   let object = '';

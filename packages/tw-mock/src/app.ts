@@ -170,7 +170,17 @@ export class TwMockApp {
   async check(options: CheckOptions): Promise<CheckResult> {
     if (!options.es5 && !options.lint) throw new TwMockError('Nothing to check: pass { es5: true }, { lint: true } or both.');
     const includeToolkits = options.includeToolkits ?? false;
-    return checkScripts(await this.scripts({ includeToolkits }), options, await this.emptyScripts({ includeToolkits }));
+    const scripts = await this.scripts({ includeToolkits });
+    const result = checkScripts(scripts, options, await this.emptyScripts({ includeToolkits }));
+    // The objects with scripts whose signature twx-kit does not read: a note (tw-mock test does not check their tw.local names).
+    const files = [{ scope: 'app', file: this.twx }, ...(includeToolkits ? await this.toolkitFiles() : [])];
+    const withScripts = new Set(scripts.filter((e) => !e.clientSide || options.includeClientSide).map((e) => `${e.scope}\u0000${e.objectId}`));
+    for (const { scope, file } of files) {
+      for (const m of flowObjectsOf(file)) {
+        if (withScripts.has(`${scope}\u0000${m.id}`) && !hasSignature(m)) result.unsigned.push({ scope, objectKind: m.kind === 'service' ? 'service' : 'bpd', objectName: m.name, objectId: m.id });
+      }
+    }
+    return result;
   }
 
   /** The server script tasks with no script, of the export's services and BPDs (and, with includeToolkits, of the packed toolkits'). */
@@ -304,6 +314,14 @@ export class TwMockApp {
   }
 }
 
+/** Said of a service or BPD whose signature twx-kit does not read (no input and no output). */
+export const SIGNATURE_NOT_READABLE = 'signature not readable, undeclared-name check off (twx-kit reads no input and no output for it: a script may use any tw.local name here, though BAW stops one that is not declared).';
+
+/** True when twx-kit reads an input or an output: tw.local is then checked for undeclared names. */
+export function hasSignature(model: TwxService | TwxProcess): boolean {
+  return model.inputs.length + model.outputs.length > 0;
+}
+
 /** A BPD with a model (not the diagram object of a sub-process). */
 function isProcess(file: TwxFile, id: string): boolean {
   const model = file.readObjectNow(id);
@@ -362,7 +380,7 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     const tw = assembleTw({
       state,
       // An object without a signature as twx-kit reads it (no input and no output, e.g. no BPMN2 model) is not checked: its tw.local takes any name.
-      local: this.model.inputs.length + this.model.outputs.length > 0 ? declaredLocal(local, declared, state, this.what) : local,
+      local: hasSignature(this.model) ? declaredLocal(local, declared, state, this.what) : local,
       epv: this.app.epvFor(options, this.scope),
       env: this.app.envFor(options, this.scope),
       // tw.system.process is undefined in a service flow run on its own (golden q19-system-process); pass system.process to stand for a call from a process.
@@ -372,6 +390,7 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       state.warn(m);
       this.app.warnings.push(m);
     };
+    if (!hasSignature(this.model)) warn(`${this.what}: ${SIGNATURE_NOT_READABLE}`);
     const roles = new Map<string, string[]>();
     for (const d of declarations) roles.set(d.variable.name, [...(roles.get(d.variable.name) ?? []), d.role]);
     for (const [name, list] of roles) {

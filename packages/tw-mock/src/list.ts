@@ -7,7 +7,9 @@
 //                              System Data type a value of another type is a
 //                              fatal Type mismatch ("12" into Integer converts)
 //   list.listLength            read; writing it is fatal on BAW ("The object
-//                              is created as an array"), .length too (assumed)
+//                              is created as an array")
+//   list.length                read like listLength; writing it is not
+//                              measured: it sets the length, with a warning
 //   list.insertIntoList(i, v)  inserts before index i (0..listLength)
 //   list.removeIndex(i)        removes index i (0..listLength-1)
 //   list.listToNativeArray()   a JavaScript array copy
@@ -18,7 +20,7 @@
 // methods, Array methods such as push: undefined on BAW) throw
 // TwMockNotMockedError. JSON.stringify writes a plain array.
 
-import { convertValue } from './convert';
+import { convertValue, warnConversion } from './convert';
 import { BAW_ERRORS, TwMockError, TwMockFatalError, TwMockNotMockedError } from './errors';
 import { checkFatal, inScript, raiseFatal } from './running';
 
@@ -75,19 +77,31 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
     }
     return index;
   };
-  // Writing listLength stops the script on BAW 23.0.2 (golden list-length-write); .length too (assumed).
-  const setLength = (prop: string) =>
+  // Writing listLength stops the script on BAW 23.0.2 (golden list-length-write).
+  const setListLength = () =>
     raiseFatal(
       new TwMockFatalError(
         BAW_ERRORS.teamWorksRuntime,
         'The object is created as an array. Only array functions are available.',
-        `writing ${prop} of a list; to empty a list assign new tw.object.listOf.<Type>(), to shorten it use removeIndex`,
+        'writing listLength of a list; to empty a list assign new tw.object.listOf.<Type>(), to shorten it use removeIndex',
       ),
     );
+  // Writing .length is not measured: lenient, with a warning.
+  const setLength = (value: unknown) => {
+    host?.warnOnce(
+      'list.length.write',
+      'A script wrote .length of a list: not measured on BAW (writing listLength stops the script there); tw-mock sets the length (assumed, lenient). Use removeIndex, or assign a new list.',
+    );
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 0) throw new TwMockError(`TWList.length = ${String(value)}: the length must be a whole number of 0 or more.`);
+    if (n < store.length) store.length = n;
+    for (let k = store.length; k < n; k++) store[k] = null;
+  };
   const setIndex = (index: number, value: unknown) => {
     let item = value;
     if (elementType !== undefined) {
-      const c = convertValue(value, elementType);
+      const c = convertValue(value, elementType, 'element');
+      if (host) warnConversion(c, host, `a list of ${elementType}`);
       if (!c.ok) raiseFatal(new TwMockFatalError(BAW_ERRORS.teamWorks, c.message, `writing index ${index} of a list of ${elementType}`));
       item = c.value;
     }
@@ -146,7 +160,11 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
         setIndex(Number(prop), value);
         return true;
       }
-      if (prop === 'listLength' || prop === 'length') setLength(prop);
+      if (prop === 'listLength') setListLength();
+      if (prop === 'length') {
+        setLength(value);
+        return true;
+      }
       throw new TwMockNotMockedError(`TWList: setting ${String(prop)} on a list is not mocked; only indexes and listLength can be set.`);
     },
     has(_t, prop) {

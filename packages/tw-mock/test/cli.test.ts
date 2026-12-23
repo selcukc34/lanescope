@@ -86,6 +86,9 @@ describe('app.check', () => {
   });
 });
 
+// The synthetic export's process and the spike's service have no signature twx-kit reads: a note of check.
+const UNSIGNED = '  note: signature not readable, undeclared-name check off (no input and no output read) in 2 objects: process "Synthetic Order"; service "Price Order"\n';
+
 describe('tw-mock check', () => {
   it('exits 1 with the problems by object, script and line, and a summary', async () => {
     const file = await writeExport('app.twx');
@@ -95,13 +98,13 @@ describe('tw-mock check', () => {
     expect(out).toContain('app.twx\n  service "Ship Order"\n    "Modern Step" (server)\n      1:1    const declarations are not ES5: accepted by the Rhino of BAW 23.0.2');
     expect(out).toContain('             | tw.local.cost = ((w) => w * rate)(tw.local.weight);');
     expect(out).toContain('    flow "Modern? -> Heavy" (flowCondition)');
-    expect(out).toMatch(/app\.twx: 4 problems in 2 of \d+ scripts\n$/);
+    expect(out).toMatch(/app\.twx: 4 problems in 2 of \d+ scripts\n {2}note: signature not readable, undeclared-name check off .*\n$/);
   });
 
   it('exits 0 for a clean export, and totals several exports', async () => {
     const clean = await writeExport('clean.twx', {});
-    expect(await run('check', clean, '--es5')).toMatchObject({ code: 0, out: '✓ clean.twx: 3 scripts checked, no problems.\n' });
-    expect(await run('check', clean, clean)).toMatchObject({ code: 0, out: '✓ clean.twx: 3 scripts checked, no problems.\n✓ clean.twx: 3 scripts checked, no problems.\n✓ Total: 6 scripts checked, no problems.\n' });
+    expect(await run('check', clean, '--es5')).toMatchObject({ code: 0, out: `✓ clean.twx: 3 scripts checked, no problems.\n${UNSIGNED}` });
+    expect(await run('check', clean, clean)).toMatchObject({ code: 0, out: `✓ clean.twx: 3 scripts checked, no problems.\n${UNSIGNED}✓ clean.twx: 3 scripts checked, no problems.\n${UNSIGNED}✓ Total: 6 scripts checked, no problems.\n` });
     const dirty = await writeExport('dirty.twx');
     const both = await run('check', clean, dirty, '--es5');
     expect(both.code).toBe(1);
@@ -121,13 +124,13 @@ describe('tw-mock check', () => {
         '             | for (var i = 0; i < users.listLength; i++) {',
         'digest.twx: 1 problem in 1 of 4 scripts',
         '  note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"',
-        '',
+        UNSIGNED,
       ].join('\n'),
     );
     expect(await run('check', file, '--lint')).toMatchObject({ code: 1 });
     expect(await run('check', file, '--es5')).toMatchObject({
       code: 0,
-      out: '✓ digest.twx: 4 scripts checked, no problems.\n  note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"\n',
+      out: `✓ digest.twx: 4 scripts checked, no problems.\n  note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"\n${UNSIGNED}`,
     });
     const json = JSON.parse((await run('check', file, '--json')).out);
     expect(json).toMatchObject({ checks: ['es5', 'lint'], problems: 1, empty: 1 });
@@ -142,11 +145,11 @@ describe('tw-mock check', () => {
     await run('init');
     expect(await run('check')).toMatchObject({ code: 2, err: 'tw-mock: No export given and none in exports/: put the .twx file there or pass one (tw-mock check <file.twx>).\n' });
     writeFileSync(path.join(dir, 'exports', 'b.twx'), await syntheticTwxBytes({}));
-    expect(await run('check')).toMatchObject({ code: 0, out: '✓ b.twx: 3 scripts checked, no problems.\n' });
+    expect(await run('check')).toMatchObject({ code: 0, out: `✓ b.twx: 3 scripts checked, no problems.\n${UNSIGNED}` });
     const extracted = await run('extract');
     expect(extracted.code).toBe(0);
     writeFileSync(path.join(dir, 'exports', 'a.twx'), await syntheticTwxBytes({}));
-    expect((await run('check')).out).toBe('✓ a.twx: 3 scripts checked, no problems.\n✓ b.twx: 3 scripts checked, no problems.\n✓ Total: 6 scripts checked, no problems.\n');
+    expect((await run('check')).out).toBe(`✓ a.twx: 3 scripts checked, no problems.\n${UNSIGNED}✓ b.twx: 3 scripts checked, no problems.\n${UNSIGNED}✓ Total: 6 scripts checked, no problems.\n`);
     for (const command of ['scaffold', 'extract']) {
       expect(await run(command)).toMatchObject({
         code: 2,

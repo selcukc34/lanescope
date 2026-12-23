@@ -4,7 +4,8 @@
 // service flow, and how a test file expects a fatal error.
 
 import { describe, expect, it } from 'vitest';
-import { createTw, isEpvVariable, parseScenarioYaml, runScenario, runScript, TwMockApp, TwMockFatalError, TwMockScriptError, TwMockTypeMismatchError, type Scenario } from '../src/index';
+import { createTw, isEpvVariable, parseScenarioYaml, runScenario, runScript, TwMockApp, TwMockFatalError, TwMockScriptError, TwMockTypeMismatchError, twWarnings, type Scenario } from '../src/index';
+import { ASSUMED_LENIENT } from './golden/knownDifferences';
 import { javaHashMapOrder } from '../src/objects';
 import { formatJava, parseJava } from '../src/twdate';
 import { goldenService } from './golden/twMockRun';
@@ -176,5 +177,42 @@ describe('a test file expects a fatal error', () => {
   it('refuses fatal with throws, and a fatal that is neither true nor text', () => {
     expect(() => parseScenarioYaml('service: S\ncases:\n  - name: a\n    script: x\n    expect: { fatal: 1 }\n', 'a.tw.yaml')).toThrow(/fatal is true or a part of the message/);
     expect(() => parseScenarioYaml('service: S\ncases:\n  - name: a\n    script: x\n    expect: { fatal: true, throws: { code: X } }\n', 'a.tw.yaml')).toThrow(/give throws \(a BPM error\) or fatal/);
+  });
+});
+
+describe('what was not measured: lenient, with a warning (knownDifferences ASSUMED_LENIENT)', () => {
+  const warningsOf = (script: string) => {
+    const tw = golden();
+    runScript(tw, script);
+    return twWarnings(tw);
+  };
+
+  it('lists tw.local for Object.keys and JSON.stringify, sets list.length, converts a boolean to String, and warns', () => {
+    const tw = golden();
+    runScript(tw, "tw.local.pText = 'x'; tw.local.pWorkText = Object.keys(tw.local).length + '|' + JSON.stringify(tw.local).length;");
+    expect(tw.local.pWorkText).toMatch(/^\d+\|\d+$/);
+    runScript(tw, 'var l = new tw.object.listOf.String(); l[0] = "a"; l.length = 3; tw.local.pInt = l.listLength; tw.local.pWorkText = true; tw.local.pWorkInt = " 12 "; tw.local.pWorkBool = "TRUE";');
+    expect(tw.local.pInt).toBe(3);
+    expect(tw.local.pWorkText).toBe('true');
+    expect(tw.local.pWorkInt).toBe(12);
+    expect(tw.local.pWorkBool).toBe(true);
+    const all = twWarnings(tw).join('\n');
+    for (const a of ASSUMED_LENIENT.slice(0, 4)) expect(all, a.topic).toContain(a.warning);
+    expect(all).toContain('to a value of type Boolean: what BAW does with it is not measured');
+  });
+
+  it('keeps what it cannot convert, and a mismatch measured only for tw.local is lenient in a field or a list', () => {
+    expect(warningsOf("tw.local.pWorkInt = 'abc'; var b = new tw.object.GoldenItem(); var d = new tw.object.listOf.Date(); d[0] = '2026-01-15';").join('\n')).toContain('keeps it as it is (assumed, lenient)');
+  });
+
+  it('says so for an object whose signature twx-kit does not read', () => {
+    const svc = goldenService([{ name: 'pText', type: 'String', kind: 'private' }], 'No Signature');
+    const tw = svc.createTw();
+    runScript(tw, 'tw.local.notDeclared = 1;');
+    expect(twWarnings(tw).join('\n')).toContain(ASSUMED_LENIENT.at(-1)!.warning);
+  });
+
+  it('every entry is marked "assumed, lenient"', () => {
+    for (const a of ASSUMED_LENIENT) expect(a.category).toBe('assumed, lenient');
   });
 });
