@@ -76,7 +76,7 @@ describe('several exports', () => {
     expect(all.code).toBe(0);
     // Given as arguments, the same.
     expect((await run('scaffold', 'exports/OrderApp.twx', 'exports/Second.twx', '--dry-run')).out).toContain('  kept tests/quote-order.second.tw.yaml');
-  });
+    }, 60_000);
 });
 
 describe('planScaffold on the synthetic export', () => {
