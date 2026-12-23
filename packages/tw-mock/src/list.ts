@@ -20,7 +20,7 @@
 // methods, Array methods such as push: undefined on BAW) throw
 // TwMockNotMockedError. JSON.stringify writes a plain array.
 
-import { convertValue, warnConversion } from './convert';
+import { ASSUMED_LENIENT, convertValue, warnConversion } from './convert';
 import { BAW_ERRORS, TwMockError, TwMockFatalError, TwMockNotMockedError } from './errors';
 import { checkFatal, inScript, raiseFatal } from './running';
 
@@ -90,7 +90,7 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
   const setLength = (value: unknown) => {
     host?.warnOnce(
       'list.length.write',
-      'A script wrote .length of a list: not measured on BAW (writing listLength stops the script there); tw-mock sets the length (assumed, lenient). Use removeIndex, or assign a new list.',
+      `A script wrote .length of a list: not measured on BAW (writing listLength stops the script there); tw-mock sets the length ${ASSUMED_LENIENT}. Use removeIndex, or assign a new list.`,
     );
     const n = Number(value);
     if (!Number.isInteger(n) || n < 0) throw new TwMockError(`TWList.length = ${String(value)}: the length must be a whole number of 0 or more.`);

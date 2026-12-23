@@ -36,6 +36,9 @@ import { isDate } from './values';
 const CHECKED = new Set(['String', 'Integer', 'Decimal', 'Boolean', 'Date']);
 
 /** Where the value goes: a tw.local variable, or a business object field or a list element. */
+/** Marks a warning about behaviour BAW 23.0.2 was not measured doing (tw-mock test shows these without --verbose). */
+export const ASSUMED_LENIENT = '(assumed, lenient)';
+
 export type Target = 'local' | 'element';
 
 /**
@@ -78,7 +81,7 @@ function lenient(type: string, original: unknown, value: unknown): Conversion {
       key: `convert:${type}:${found}:${converted ? 'converted' : 'kept'}`,
       message: `A script assigned ${found} ${JSON.stringify(shown(original))} to a value of type ${type}: what BAW does with it is not measured; tw-mock ${
         converted ? `converts it to ${JSON.stringify(value)}` : 'keeps it as it is'
-      } (assumed, lenient). BAW may throw "Type mismatch" here.`,
+      } ${ASSUMED_LENIENT}. BAW may throw "Type mismatch" here.`,
     },
   };
 }

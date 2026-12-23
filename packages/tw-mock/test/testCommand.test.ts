@@ -107,12 +107,32 @@ describe('tw-mock test', () => {
     const { code, out, err } = await run();
     expect(err).toBe('');
     expect(code).toBe(0);
-    expect(out).toContain('tests/price-order.tw.yaml (service "Price Order")\n  ✓ normal order gets surcharge\n  ✓ each amount (amount: 1)\n  ✓ each amount (amount: 10)\n');
+    expect(out).toContain('tests/price-order.tw.yaml (service "Price Order")\n  note: signature not readable, undeclared-name check off (no input and no output read)\n  ✓ normal order gets surcharge\n  ✓ each amount (amount: 1)\n  ✓ each amount (amount: 10)\n');
     expect(out).toContain('tests/sub/quote.tw.yaml (service "Quote Order")\n  ✓ negative amount throws\n  ✓ full quote\n');
     expect(out).toContain('Cases: 5 passed, 5 total');
     // The results file, by default.
     const results = JSON.parse(read('.tw-mock/tw-mock-results.json'));
     expect(results.schema).toBe(RESULTS_SCHEMA);
+  });
+
+  it('shows a warning about behaviour not measured on BAW without --verbose, and passes', async () => {
+    write(
+      'tests/lookup.tw.yaml',
+      'service: Quote Order',
+      'defaults:',
+      '  services:',
+      '    Get Customer: { returns: { customer: { name: true } } }',
+      'cases:',
+      '  - name: lookup',
+      '    local: { amount: 5, customerId: c1 }',
+      '    script: Look Up Customer',
+    );
+    const { code, out } = await run();
+    expect(code).toBe(0);
+    expect(out).toContain(
+      '  ✓ lookup (snapshot written)\n    warning: tw.local.customerName: A script assigned java.lang.Boolean "true" to a value of type String: what BAW does with it is not measured; tw-mock converts it to "true" (assumed, lenient).',
+    );
+    expect(out).not.toContain('signature not readable');
   });
 
   it('explains each failure in sentences, without a stack trace: exit 1', async () => {

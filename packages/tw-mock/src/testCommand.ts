@@ -19,7 +19,8 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { loadTwx, type TwMockApp } from './app';
+import { loadTwx, SIGNATURE_NOT_READABLE, type TwMockApp } from './app';
+import { ASSUMED_LENIENT } from './convert';
 import { coverageOf, totalCoverage } from './coverage';
 import { TwMockError } from './errors';
 import { expandCases, runScenario, type CaseResult, type RanStep, type ScenarioResult } from './scenario';
@@ -520,6 +521,8 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
       for (const l of p.excerpt ?? []) lines.push(`      ${l}`);
       if (options.verbose) for (const l of p.parser ?? []) lines.push(`    parser: ${l}`);
     }
+    // Shown without --verbose: the cases ran with the undeclared-name check off.
+    if (run.result?.cases.some((c) => c.warnings.some((w) => w.includes(SIGNATURE_NOT_READABLE)))) lines.push(`  note: ${SIGNATURE_NOT_READABLE.replace(/ \(.*$/, '')} (no input and no output read)`);
     for (const c of run.result?.cases ?? []) {
       lines.push(...renderCase(c, options));
       for (const sentence of impactSentences(run.impact?.get(c.name) ?? [])) lines.push(...sentence.split('\n').map((l, k) => (k === 0 ? `    impact: ${l}` : `    ${l}`)));
@@ -586,6 +589,9 @@ function renderCase(c: CaseResult, options: TestOptions): string[] {
   if (options.verbose) {
     for (const l of c.logs) lines.push(`    log ${l.level}: ${l.message}`);
     for (const w of c.warnings) lines.push(`    warning: ${w}`);
+  } else {
+    // Behaviour not measured on BAW is shown without --verbose: the case may pass here and fail there.
+    for (const w of c.warnings) if (w.includes(ASSUMED_LENIENT)) lines.push(`    warning: ${w}`);
   }
   return lines;
 }

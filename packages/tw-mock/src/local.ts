@@ -20,7 +20,7 @@
 // tw-mock's own code (defaults, snapshots, expectations) reads and writes
 // tw.local freely.
 
-import { convertTo, warnConversion } from './convert';
+import { ASSUMED_LENIENT, convertTo, warnConversion } from './convert';
 import { BAW_ERRORS, TwMockFatalError, TwMockTypeMismatchError } from './errors';
 import type { ListHost } from './list';
 import { checkFatal, inScript, raiseFatal } from './running';
@@ -55,7 +55,7 @@ export function declaredLocal(store: Record<string, unknown>, declared: Readonly
     listed = false;
     host.warnOnce(
       'local.keys',
-      `A script listed the variables of tw.local (Object.keys, JSON.stringify …) in ${where}: not measured on BAW (for-in over tw.local stops the script there); tw-mock lists them (assumed, lenient).`,
+      `A script listed the variables of tw.local (Object.keys, JSON.stringify …) in ${where}: not measured on BAW (for-in over tw.local stops the script there); tw-mock lists them ${ASSUMED_LENIENT}.`,
     );
   };
   return new Proxy(store, {

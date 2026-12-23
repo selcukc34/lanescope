@@ -615,7 +615,7 @@ Measured on BAW 23.0.2 and mocked: a test that runs in tw-mock fails where the s
 | `tw.system.process` in a service flow | `undefined` (pass `system: { process: … }` to stand for a call from a process; scaffold writes it for a script that reads it). |
 | Service gateway conditions | Tested in the order of the gateway's condition table (`conditionOrder`, read from an export of the golden app); the first that holds wins, the others are not evaluated. |
 
-**The rule:** what was measured is done exactly; what was not is lenient (converted where the conversion is plain, else kept) with a warning that says "assumed, lenient", so that a test does not fail where BAW may not (`ASSUMED_LENIENT` in `test/golden/knownDifferences.ts` lists them). An object without a signature as twx-kit reads it (no input and no output) is not checked for undeclared names, and its cases and `tw-mock check` say so ("signature not readable, undeclared-name check off"). Conversions are measured in a service flow; a BPD is assumed to convert alike.
+**The rule:** what was measured is done exactly; what was not is lenient (converted where the conversion is plain, else kept) with a warning that says "assumed, lenient", so that a test does not fail where BAW may not (`ASSUMED_LENIENT` in `test/golden/knownDifferences.ts` lists them). An object without a signature as twx-kit reads it (no input and no output) is not checked for undeclared names, and its cases and `tw-mock check` say so ("signature not readable, undeclared-name check off"). `tw-mock test` shows the "assumed, lenient" warnings and this note without `--verbose`. Conversions are measured in a service flow; a BPD is assumed to convert alike.
 
 ### What still differs
 
