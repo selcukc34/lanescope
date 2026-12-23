@@ -433,11 +433,12 @@ export function renderScaffold(
     const where = `${folder}/${result.legacy?.[f.file] ?? f.file}`;
     if (f.mode === 'add') {
       for (const st of f.stale ?? []) lines.push(`  ${where}: ${st}`);
+      if (f.twxAdded !== undefined) lines.push(`  ${dryRun ? 'would add' : 'added'} twx: ${f.twxAdded} to ${where} (the one export that holds its ${f.kind})`);
       if (f.cannotAdd !== undefined) lines.push(`  cannot add to ${where}: ${f.cannotAdd}; it lacks ${plural(f.added?.length ?? 0, 'case')}: ${(f.added ?? []).map((a) => JSON.stringify(a.name)).join(', ')}`);
       else if ((f.added?.length ?? 0) > 0) {
         lines.push(`  ${dryRun ? 'would add to' : 'added to'} ${where}: ${plural(f.added!.length, 'case')}`);
         for (const a of f.added!) lines.push(`    + ${JSON.stringify(a.name)} (${a.what}${a.commented ? ', commented out' : ''})`);
-      } else lines.push(`  up to date ${where}`);
+      } else if (f.twxAdded === undefined) lines.push(`  up to date ${where}`);
       continue;
     }
     if (result.kept.includes(f.file)) lines.push(`  kept ${where} (exists; --force overwrites it, --add-missing appends what it lacks)`);

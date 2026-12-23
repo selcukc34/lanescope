@@ -142,6 +142,8 @@ export interface ScaffoldFile {
   stale?: string[];
   /** add: the cases could not be appended (the file's shape); nothing is written. */
   cannotAdd?: string;
+  /** add: the twx: line put into a file that had none (the one export that holds its object). */
+  twxAdded?: string;
 }
 
 /** An object left out, and why. */
@@ -623,9 +625,21 @@ class FileBuilder {
       const body = this.caseLines(c);
       lines.push(...(c.commented ? body.map((l) => `  # ${l.slice(2)}`) : body));
     }
-    const appended = additions.length > 0 ? appendCases(ex.text, lines) : { text: ex.text };
+    // A file without twx: gets the line of the one export that holds its object (it was matched to this export so).
+    const twx = ex.parsed.twx === undefined ? this.options.twxFor?.(ex.file) : undefined;
+    const withTwx = twx !== undefined ? insertTwx(ex.text, twx, date) : ex.text;
+    let twxAdded: string | undefined;
+    if (twx !== undefined && withTwx !== ex.text) {
+      try {
+        if (parseScenarioYaml(withTwx, ex.file).twx === twx) twxAdded = twx;
+      } catch {
+        // Kept without the line: the file would not read back.
+      }
+    }
+    const base = twxAdded !== undefined ? withTwx : ex.text;
+    const appended = additions.length > 0 ? appendCases(base, lines) : { text: base };
     const what = (c: DraftCase): 'script' | 'gateway' | 'chain' | 'throws' => (c.chain ? 'chain' : c.key!.startsWith('gateway:') ? 'gateway' : c.key!.startsWith('throws:') ? 'throws' : 'script');
-    const content = appended.text ?? ex.text;
+    const content = appended.text ?? base;
     let error = appended.error;
     if (error === undefined && additions.length > 0) {
       try {
@@ -642,7 +656,7 @@ class FileBuilder {
       name: this.ref.name,
       id: this.ref.id,
       ...(this.candidate.toolkit !== undefined ? { toolkit: this.candidate.toolkit } : {}),
-      content: error === undefined ? content : ex.text,
+      content: error === undefined ? content : base,
       cases: activeAdded.length,
       commented: additions.filter((c) => c.commented && c.name !== '').length,
       needsValue: 0,
@@ -659,6 +673,7 @@ class FileBuilder {
       added: additions.map((c) => ({ name: c.name, commented: c.commented, what: what(c) })),
       stale,
       ...(error !== undefined ? { cannotAdd: error } : {}),
+      ...(twxAdded !== undefined ? { twxAdded } : {}),
     };
     return { file, cases: Math.max(1, activeAdded.length) };
   }
@@ -1516,6 +1531,19 @@ function missingLeaves(plan: Record<string, unknown>, existing: Record<string, u
  * last key of the file and a block list (or the empty "cases: []" scaffold
  * writes for none): nothing before it changes.
  */
+/**
+ * The text with a twx: line (and a comment) before its top-level service:
+ * or process: key; unchanged when the file has no such key or has twx:.
+ */
+export function insertTwx(text: string, twx: string, date = ''): string {
+  if (/^twx[ \t]*:/m.test(text)) return text;
+  const at = text.search(/^(service|process)[ \t]*:/m);
+  if (at < 0) return text;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = [`# twx: added by scaffold --add-missing${date}: the export this file runs on, so a second export in the folder does not leave it without one.`, `twx: ${scalar(twx)}`];
+  return `${text.slice(0, at)}${lines.join(eol)}${eol}${text.slice(at)}`;
+}
+
 export function appendCases(text: string, caseLines: readonly string[]): { text?: string; error?: string } {
   const lineCounter = new LineCounter();
   const doc = parseDocument(text, { lineCounter, keepSourceTokens: false });
@@ -1583,10 +1611,11 @@ export function writeScaffold(plan: ScaffoldPlan, dir: string, options: WriteSca
   const there = (file: string) => existsSync(path.resolve(dir, file)) || isLink(path.resolve(dir, file));
   for (const f of plan.files) {
     if (f.mode === 'add') {
-      if ((f.added?.length ?? 0) === 0 || f.cannotAdd !== undefined) continue;
+      const cases = (f.added?.length ?? 0) > 0 && f.cannotAdd === undefined;
+      if (!cases && f.twxAdded === undefined) continue;
       if (!options.dryRun) {
         writeInside(dir, f.file, f.content);
-        if (f.meta !== '') writeInside(dir, scaffoldMetaFileOf(f.file), f.meta);
+        if (cases && f.meta !== '') writeInside(dir, scaffoldMetaFileOf(f.file), f.meta);
       }
       out.appended.push(f.file);
       continue;

@@ -488,7 +488,7 @@ Run 'tw-mock scaffold --help' for the options.
 | `--service <name>`, `--process <name>` | Only these services or BPDs (a name or an id; each repeatable). An unknown name is an error with the closest names. |
 | `--include-toolkits` | Also the services and BPDs of the packed toolkits (`tw-mock test` finds a toolkit's object when the export has none of that name or id). |
 | `--force` | Overwrite the files that exist (without it they are kept and listed). |
-| `--add-missing` | Append to the files that exist the cases they lack, keep every line of them, and report cases whose step no longer exists; write files for new objects. Not with `--force`. |
+| `--add-missing` | Append to the files that exist the cases they lack, keep every line of them, and report cases whose step no longer exists; write files for new objects. A file without `twx:` gets the line (with a comment) when one export holds its object. Not with `--force`. |
 | `--max-chains <n>` | At most n chain cases per service or BPD (default 20); the summary says how many were not written. |
 | `--dry-run` | Write nothing; list what would be written. |
 | `--no-header-date` | No date in the first line of each file (the output is then the same for the same export). |

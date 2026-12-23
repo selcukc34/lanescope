@@ -14,7 +14,7 @@ import JSZip from 'jszip';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { kebabName, loadTwx, parseScenarioYaml, planScaffold, runCli, runScenario, type TwMockApp } from '../src/index';
-import { appendCases } from '../src/scaffold';
+import { appendCases, insertTwx } from '../src/scaffold';
 
 let base: Uint8Array;
 let changed: Uint8Array;
@@ -347,6 +347,35 @@ describe('scaffold --add-missing', () => {
     expect(out).toContain('  wrote tests/data-flow-order.tw.yaml (');
     expect(read(path.join(dir, 'tests', 'price-order.tw.yaml'))).toBe(price);
     expect((await run('scaffold', '--add-missing', '--force')).code).toBe(2);
+  });
+
+  it('adds twx: to a file without it (the one export that holds its object), keeping the rest; then up to date', async () => {
+    await project(base);
+    expect((await run('scaffold', '--service', 'Data Flow Order', '--no-header-date')).code).toBe(0);
+    const written = read(testFile());
+    expect(written).toContain('twx: ../exports/OrderApp.twx\n');
+    // As an earlier scaffold wrote it: no twx: line.
+    const old = written.replace('twx: ../exports/OrderApp.twx\n', '');
+    writeFileSync(testFile(), old);
+    const up = await run('scaffold', '--service', 'Data Flow Order', '--add-missing');
+    expect(up.code).toBe(0);
+    expect(up.out).toContain('  added twx: ../exports/OrderApp.twx to tests/data-flow-order.tw.yaml (the one export that holds its service)\n');
+    expect(up.out).not.toContain('up to date tests/data-flow-order.tw.yaml');
+    const after = read(testFile());
+    expect(after).toMatch(/\n# twx: added by scaffold --add-missing on \d{4}-\d{2}-\d{2}: [^\n]+\ntwx: \.\.\/exports\/OrderApp\.twx\nservice:\n/);
+    expect(after.replace(/# twx: added[^\n]*\ntwx: [^\n]*\n/, '')).toBe(old);
+    expect(parseScenarioYaml(after, 'x.tw.yaml').twx).toBe('../exports/OrderApp.twx');
+    expect((await run('test')).code).toBe(0);
+    const again = await run('scaffold', '--service', 'Data Flow Order', '--add-missing');
+    expect(again.out).toContain('  up to date tests/data-flow-order.tw.yaml\n');
+    expect(read(testFile())).toBe(after);
+  });
+
+  it('insertTwx puts the line before service: or process:, never twice', () => {
+    expect(insertTwx('# head\nservice:\n  name: X\ncases: []\n', 'a.twx')).toBe('# head\n# twx: added by scaffold --add-missing: the export this file runs on, so a second export in the folder does not leave it without one.\ntwx: a.twx\nservice:\n  name: X\ncases: []\n');
+    expect(insertTwx('twx: b.twx\nprocess: X\n', 'a.twx')).toBe('twx: b.twx\nprocess: X\n');
+    expect(insertTwx('cases: []\n', 'a.twx')).toBe('cases: []\n');
+    expect(insertTwx('process: X\r\ncases: []\r\n', 'a.twx').split('\r\n').slice(1)).toEqual(['twx: a.twx', 'process: X', 'cases: []', '']);
   });
 
   it('appendCases keeps the text and puts the cases at the end of the list', () => {
