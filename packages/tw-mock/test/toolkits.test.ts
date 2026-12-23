@@ -5,15 +5,16 @@
 import type { TwxFlow, TwxNode, TwxService } from 'twx-kit';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import { describe, expect, it } from 'vitest';
+import { epvValues } from './epvValues';
 import { createTw, loadTwx, runScript, TwMockGateway, TwMockScriptError } from '../src/index';
 
 describe('packed toolkits', () => {
   it('builds a toolkit business object and offers its EPVs and environment variables', async () => {
     const app = await loadTwx(await syntheticTwxBytes({ scripting: true, toolkits: true }));
-    const tw = app.service('Ship Order').createTw();
+    const tw = app.createTw();
     runScript(tw, 'tw.local.notice = new tw.object.Notice();');
     expect(tw.local.notice).toEqual({ text: 'hello' });
-    expect(tw.epv.toolkit).toEqual({ SYNKIT: { KitSettings: { retries: 2 } } });
+    expect(epvValues(tw.epv.toolkit)).toEqual({ SYNKIT: { KitSettings: { retries: 2 } } });
     expect(tw.env.KIT_URL).toBe('https://kit.example.test');
     expect(tw.env.toolkit).toEqual({ SYNKIT: { KIT_URL: 'https://kit.example.test' } });
     expect(tw.env.SHIP_URL).toBe('');
@@ -25,8 +26,8 @@ describe('packed toolkits', () => {
     expect(svc.scope).toBe('SYNKIT');
     expect(app.service({ name: 'Format Label', id: svc.id }).id).toBe(svc.id);
     const tw = svc.createTw();
-    expect(tw.epv.KitSettings).toEqual({ retries: 2 });
-    expect(tw.epv.toolkit).toEqual({ SYNKIT: { KitSettings: { retries: 2 } } });
+    expect(epvValues(tw.epv.KitSettings)).toEqual({ retries: 2 });
+    expect(epvValues(tw.epv.toolkit)).toEqual({ SYNKIT: { KitSettings: { retries: 2 } } });
     svc.script('Format').run(tw);
     expect(tw.local.label).toBe('kit');
     // The export's own objects are not given a toolkit's EPVs at the top.

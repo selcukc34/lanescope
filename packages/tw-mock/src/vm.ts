@@ -7,7 +7,8 @@
 // objects it is given. Run only exports you trust.
 
 import * as vm from 'node:vm';
-import { TwMockBpmError, TwMockNotMockedError, TwMockScriptError, type TwMockScriptSource } from './errors';
+import { TwMockBpmError, TwMockFatalError, TwMockNotMockedError, TwMockScriptError, type TwMockScriptSource } from './errors';
+import { runInScript } from './running';
 import { fixedDate, stateOf, type Tw } from './tw';
 
 /** One log call of a script. */
@@ -86,7 +87,8 @@ export function execute(
   try {
     const context = vm.createContext(sandbox);
     guardNativeListLength(context, state);
-    const value = script.runInContext(context, { timeout });
+    // A fatal error the script raised is thrown when it ends, even when the script caught it (running.ts).
+    const value = runInScript(() => script.runInContext(context, { timeout }));
     return { value, logs, warnings: state.warnings.slice(before) };
   } catch (err) {
     throw scriptError(err, text, source, filenameOf(source), timeout);
@@ -154,6 +156,7 @@ function scriptError(err: unknown, text: string, source: TwMockScriptSource, fil
   let message = typeof e.message === 'string' ? e.message : String(err);
   if (e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') message = `timed out after ${timeout} ms`;
   if (e.name === 'SyntaxError' && /(^|[=(,:]|return)\s*<[A-Za-z]/m.test(text)) message += ' (E4X XML literals are not supported)';
+  if (err instanceof TwMockFatalError) message = err.message;
   const stack = typeof e.stack === 'string' ? e.stack : '';
   const at = new RegExp(`${filename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+)`).exec(stack);
   return new TwMockScriptError(source, filename, at ? Number(at[1]) : undefined, message, err, source.condition);

@@ -14,6 +14,7 @@
 // change of type, a field gone, a null is.
 
 import { parseDocument, stringify } from 'yaml';
+import { isEpvVariable } from './epv';
 import { TwMockError } from './errors';
 import { isTwList } from './list';
 import { describe, keyPath } from './match';
@@ -47,6 +48,7 @@ export function toSnapshotValue(value: unknown, seen = new Set<object>()): unkno
   if (typeof value === 'number') return value;
   if (typeof value === 'bigint') return value.toString();
   if (isDate(value)) return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString();
+  if (isEpvVariable(value)) return value.text;
   if (typeof value !== 'object') return String(value);
   if (seen.has(value)) return '[circular]';
   seen.add(value);

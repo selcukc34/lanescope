@@ -17,6 +17,7 @@ import {
 } from 'twx-kit';
 import { decideGateway } from '../../src/gateway';
 import { runScript, TwMockApp, TwMockService } from '../../src/index';
+import { TwMockFatalError, TwMockScriptError } from '../../src/errors';
 import { createRegistry } from '../../src/objects';
 import { literalByType } from '../../src/values';
 import { buildHarness } from './harness';
@@ -109,15 +110,27 @@ export function runHarnessInTwMock(probes: readonly Probe[] = PROBES): HarnessOu
 }
 
 /**
- * The probes of the fatal flow in tw-mock: one harness over them, in a service of their own with
- * the fatal flow's variables. tw-mock has no fatal error: each gives { ok } or { threw }.
+ * The probes of the fatal flow in tw-mock, as the fatal flow runs them on BAW:
+ * one probe per pass, in a service with the fatal flow's variables. A probe
+ * that raises a fatal error (TwMockFatalError: its try/catch does not catch
+ * it) records { fatal: "<class>: <message>" }, as the error boundary event
+ * does on BAW; the others { ok } or { threw }.
  */
 export function runFatalProbesInTwMock(): HarnessOutput {
-  // Debug on BAW 23.0.2 ran in the Development environment (q17-env gave GOLDEN_ENV's Development value).
-  const tw = goldenService(FATAL_FLOW_VARIABLES, 'TW Mock Golden Fatal', true).createTw({ environment: 'development' });
-  const probes = fatalProbes().map((p): Probe => ({ id: p.id, question: p.question, code: p.code }));
-  runScript(tw, buildHarness(probes), { name: 'TW Mock Golden Fatal', timeout: 20000 });
-  return JSON.parse(tw.local.resultJson as string) as HarnessOutput;
+  const results: Record<string, unknown> = {};
+  for (const p of fatalProbes()) {
+    // Debug on BAW 23.0.2 ran in the Development environment (q17-env gave GOLDEN_ENV's Development value).
+    const tw = goldenService(FATAL_FLOW_VARIABLES, 'TW Mock Golden Fatal', true).createTw({ environment: 'development' });
+    try {
+      runScript(tw, buildHarness([{ id: p.id, question: p.question, code: p.code }]), { name: 'TW Mock Golden Fatal', timeout: 20000 });
+      results[p.id] = (JSON.parse(tw.local.resultJson as string) as HarnessOutput).results[p.id];
+    } catch (e) {
+      const fatal = e instanceof TwMockScriptError ? e.fatal : e instanceof TwMockFatalError ? e : undefined;
+      if (!fatal) throw e;
+      results[p.id] = { fatal: `${fatal.bawClass}: ${fatal.bawMessage}` };
+    }
+  }
+  return { harness: 1, count: Object.keys(results).length, results };
 }
 
 const MARK_TAKEN: Record<keyof typeof MARKS, string> = { 'Mark A': 'A', 'Mark B': 'B', 'Mark condition': 'condition', 'Mark default': 'default', 'Mark empty': 'empty' };

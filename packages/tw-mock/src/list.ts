@@ -1,18 +1,26 @@
 // A mock of BAW's list (TWList): what `new tw.object.listOf.<Type>()` and a
-// list variable hold.
+// list variable hold. Measured on BAW 23.0.2 (golden tests) unless said:
 //
-//   list[i], list[i] = v       index access (reading past the end gives undefined)
-//   list.listLength            read and write (writing shortens or lengthens)
+//   list[i], list[i] = v       index access; reading past the end or at a
+//                              negative index gives null; writing past the
+//                              end fills the gap with null; in a list of a
+//                              System Data type a value of another type is a
+//                              fatal Type mismatch ("12" into Integer converts)
+//   list.listLength            read; writing it is fatal on BAW ("The object
+//                              is created as an array"), .length too (assumed)
 //   list.insertIntoList(i, v)  inserts before index i (0..listLength)
 //   list.removeIndex(i)        removes index i (0..listLength-1)
 //   list.listToNativeArray()   a JavaScript array copy
 //
-// `length` works like listLength but warns once per tw: whether a BAW list
-// has it is unverified. for-in visits the indexes (unverified too). Other
-// list methods (BAW's selection methods, Array methods such as push) throw
+// `length` reads like listLength but warns once per tw (q11-length: it
+// works on BAW too). for-in in a script visits nothing, as on BAW (tw-mock's
+// own code still sees the indexes). Other list methods (BAW's selection
+// methods, Array methods such as push: undefined on BAW) throw
 // TwMockNotMockedError. JSON.stringify writes a plain array.
 
-import { TwMockError, TwMockNotMockedError } from './errors';
+import { convertValue } from './convert';
+import { BAW_ERRORS, TwMockError, TwMockFatalError, TwMockNotMockedError } from './errors';
+import { checkFatal, inScript, raiseFatal } from './running';
 
 /** Where a list reports its warnings (the tw it belongs to). */
 export interface ListHost {
@@ -34,6 +42,7 @@ export interface TwList {
 const ITEMS = Symbol('tw-mock.list.items');
 const INSPECT = Symbol.for('nodejs.util.inspect.custom');
 const INDEX = /^(0|[1-9]\d*)$/;
+const NEGATIVE = /^-(0|[1-9]\d*)$/;
 
 /** BAW list methods tw-mock does not offer (yet). */
 const BAW_LIST_METHODS = new Set([
@@ -66,10 +75,24 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
     }
     return index;
   };
-  const setLength = (value: unknown) => {
-    const n = Number(value);
-    if (!Number.isInteger(n) || n < 0) throw new TwMockError(`TWList.listLength = ${String(value)}: the length must be a whole number of 0 or more.`);
-    store.length = n;
+  // Writing listLength stops the script on BAW 23.0.2 (golden list-length-write); .length too (assumed).
+  const setLength = (prop: string) =>
+    raiseFatal(
+      new TwMockFatalError(
+        BAW_ERRORS.teamWorksRuntime,
+        'The object is created as an array. Only array functions are available.',
+        `writing ${prop} of a list; to empty a list assign new tw.object.listOf.<Type>(), to shorten it use removeIndex`,
+      ),
+    );
+  const setIndex = (index: number, value: unknown) => {
+    let item = value;
+    if (elementType !== undefined) {
+      const c = convertValue(value, elementType);
+      if (!c.ok) raiseFatal(new TwMockFatalError(BAW_ERRORS.teamWorks, c.message, `writing index ${index} of a list of ${elementType}`));
+      item = c.value;
+    }
+    for (let k = store.length; k < index; k++) store[k] = null;
+    store[index] = item;
   };
   const warnLength = () =>
     host?.warnOnce(
@@ -91,6 +114,7 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
   const target = {};
   const proxy: TwList = new Proxy(target, {
     get(_t, prop) {
+      checkFatal();
       if (typeof prop === 'symbol') {
         if (prop === ITEMS) return store;
         if (prop === Symbol.iterator) return () => store[Symbol.iterator]();
@@ -99,7 +123,8 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
         if (prop === INSPECT) return () => [...store];
         return undefined;
       }
-      if (INDEX.test(prop)) return store[Number(prop)];
+      if (INDEX.test(prop)) return Number(prop) < store.length ? store[Number(prop)] : null;
+      if (NEGATIVE.test(prop)) return null;
       if (prop === 'listLength') return store.length;
       if (prop === 'length') {
         warnLength();
@@ -116,19 +141,12 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
       return undefined;
     },
     set(_t, prop, value) {
+      checkFatal();
       if (typeof prop === 'string' && INDEX.test(prop)) {
-        store[Number(prop)] = value;
+        setIndex(Number(prop), value);
         return true;
       }
-      if (prop === 'listLength') {
-        setLength(value);
-        return true;
-      }
-      if (prop === 'length') {
-        warnLength();
-        setLength(value);
-        return true;
-      }
+      if (prop === 'listLength' || prop === 'length') setLength(prop);
       throw new TwMockNotMockedError(`TWList: setting ${String(prop)} on a list is not mocked; only indexes and listLength can be set.`);
     },
     has(_t, prop) {
@@ -136,9 +154,11 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
       return prop === 'listLength' || (typeof prop === 'string' && Object.hasOwn(methods, prop));
     },
     ownKeys() {
-      return store.map((_, i) => String(i));
+      // for-in over a list visits nothing on BAW (golden q12-for-in); tw-mock's own code sees the indexes.
+      return inScript() ? [] : store.map((_, i) => String(i));
     },
     getOwnPropertyDescriptor(_t, prop) {
+      if (inScript()) return undefined;
       if (typeof prop === 'string' && INDEX.test(prop) && Number(prop) < store.length) {
         return { value: store[Number(prop)], writable: true, enumerable: true, configurable: true };
       }
@@ -146,7 +166,7 @@ export function createList(items: readonly unknown[] = [], host?: ListHost, elem
     },
     defineProperty(_t, prop, descriptor) {
       if (typeof prop === 'string' && INDEX.test(prop) && 'value' in descriptor) {
-        store[Number(prop)] = descriptor.value;
+        setIndex(Number(prop), descriptor.value);
         return true;
       }
       return false;

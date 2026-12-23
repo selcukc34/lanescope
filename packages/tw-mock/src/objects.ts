@@ -8,18 +8,34 @@
 //                                   too (observed on BAW 23.0.2)
 //   new tw.object.listOf.<Type>()   an empty list (the only list form seen in
 //                                   sample exports)
-//   new tw.object.Date()            a JavaScript Date
+//   new tw.object.Date()            a JavaScript Date with TWDate's format,
+//                                   formatDate and parse (twdate.ts)
 //   new tw.object.Map()             put, get, containsKey, remove, size,
-//                                   keyArray, valueArray
+//                                   keyArray, valueArray, isEmpty
 //   new tw.object.NameValuePair()   { name, value } (the export's or a
 //                                   toolkit's own definition wins)
 //   other System Data types         TwMockNotMockedError (XML, String, ...)
-//   any other name                  TwMockError with the closest names
+//   any other name                  fatal on BAW (TeamWorksJavaScriptException:
+//                                   Unknown IBM Business …), with the closest names
+//
+// A business object as a script sees it (measured on BAW 23.0.2, golden
+// tests): no enumerable fields (for-in and Object.keys visit nothing, the in
+// operator and hasOwnProperty are false); reading or writing a field it does
+// not declare is fatal; a value of another type in a field is fatal ("12"
+// into Integer converts, 2.7 does not: convert.ts); a JavaScript array in a
+// list field becomes a list; JSON.stringify leaves out the fields that are
+// null and writes the others in the order of a Java HashMap of the field
+// names (qty, name, tags for GoldenItem: measured; the capacity, by the
+// number of declared fields, is assumed). tw-mock's own code (snapshots,
+// expectations) sees every field, in declaration order.
 
 import { SYSTEM_DATA_TYPES, type TwxBusinessObject, type TwxRef } from 'twx-kit';
-import { TwMockError, TwMockNotMockedError } from './errors';
+import { convertTo } from './convert';
+import { BAW_ERRORS, TwMockError, TwMockFatalError, TwMockNotMockedError } from './errors';
 import { closestNames } from './identity';
 import { createList, type ListHost } from './list';
+import { checkFatal, inScript, raiseFatal } from './running';
+import { asTwDate } from './twdate';
 import { literalByType } from './values';
 
 /** The business objects a tw knows, by name and by id. */
@@ -79,21 +95,124 @@ export function typeOfObject(value: unknown): string | undefined {
   return typeof value === 'object' && value !== null ? (value as { [TYPE]?: string })[TYPE] : undefined;
 }
 
+/** Java's String.hashCode. */
+function javaHashCode(text: string): number {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+  return h;
+}
+
+/**
+ * Names in the order a java.util.HashMap holding them (in this order)
+ * iterates: by bucket (hash ^ hash >>> 16, masked by the capacity), then in
+ * the order they were put. The capacity is the smallest power of two from
+ * 16 that keeps the load at 0.75 or less.
+ */
+export function javaHashMapOrder(names: readonly string[]): string[] {
+  let capacity = 16;
+  while (names.length > capacity * 0.75) capacity *= 2;
+  const bucket = (name: string) => {
+    const h = javaHashCode(name);
+    return (h ^ (h >>> 16)) & (capacity - 1);
+  };
+  return names.map((name, i) => ({ name, i, b: bucket(name) })).sort((a, b) => a.b - b.b || a.i - b.i).map((x) => x.name);
+}
+
+const BO_FIELDS = Symbol('tw-mock.bo.fields');
+const INSPECT = Symbol.for('nodejs.util.inspect.custom');
+/** Members of a business object read by tools and JSON, never a field. */
+const BO_PROBES = new Set(['then', 'asymmetricMatch', '$$typeof', 'nodeType', 'tagName', '@@__IMMUTABLE_ITERABLE__@@', '@@__IMMUTABLE_RECORD__@@']);
+
+/** The fields of a business object made by tw.object (declaration order), or undefined. */
+export function fieldsOf(value: unknown): Map<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? (value as { [BO_FIELDS]?: Map<string, unknown> })[BO_FIELDS] : undefined;
+}
+
 /** A new instance of a business object. */
 export function newBusinessObject(bo: TwxBusinessObject, host: ObjectHost): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  Object.defineProperty(out, TYPE, { value: bo.name });
+  const fields = new Map<string, unknown>();
+  const declared = new Map(bo.fields.map((f) => [f.name, f]));
   // BAW gives "[object TWObject]" for Object.prototype.toString; tw-mock keeps
   // "[object Object]" so that a test can compare a business object with a
   // plain object (golden tests: a known difference).
   for (const field of bo.fields) {
     // Without a default a field is null, a list field too (observed on BAW 23.0.2, golden tests).
-    out[field.name] =
+    fields.set(
+      field.name,
       field.defaultValue === undefined
         ? null
-        : literalByType(field.defaultValue, typeNameOf(host.registry, field.type), `Default of ${bo.name}.${field.name}`, (m) => host.warn(m));
+        : literalByType(field.defaultValue, typeNameOf(host.registry, field.type), `Default of ${bo.name}.${field.name}`, (m) => host.warn(m)),
+    );
   }
-  return out;
+  const jsonOrder = javaHashMapOrder(bo.fields.map((f) => f.name));
+  const undeclared = (name: string): never =>
+    raiseFatal(new TwMockFatalError(BAW_ERRORS.teamWorks, `Property ${name} in class ${bo.name} is not declared. It must be declared to be used.`));
+  const toJSON = () => {
+    const out: Record<string, unknown> = {};
+    if (inScript()) {
+      for (const name of jsonOrder) if (fields.get(name) !== null && fields.get(name) !== undefined) out[name] = fields.get(name);
+    } else {
+      for (const [name, value] of fields) out[name] = value;
+    }
+    return out;
+  };
+  const write = (name: string, value: unknown) => {
+    const field = declared.get(name);
+    if (field) {
+      const c = convertTo(value, typeNameOf(host.registry, field.type), field.isList, host);
+      if (!c.ok) raiseFatal(new TwMockFatalError(BAW_ERRORS.teamWorks, c.message, `${bo.name}.${name}`));
+      fields.set(name, c.value);
+    } else if (inScript()) {
+      undeclared(name);
+    } else {
+      fields.set(name, value);
+    }
+  };
+  return new Proxy({} as Record<string, unknown>, {
+    get(target, prop) {
+      checkFatal();
+      if (typeof prop === 'symbol') {
+        if (prop === TYPE) return bo.name;
+        if (prop === BO_FIELDS) return fields;
+        if (prop === INSPECT) return () => Object.fromEntries(fields);
+        return Reflect.get(target, prop);
+      }
+      if (fields.has(prop)) return fields.get(prop);
+      if (prop === 'toJSON') return toJSON;
+      if (BO_PROBES.has(prop)) return undefined;
+      if (prop in Object.prototype) return Reflect.get(Object.prototype, prop);
+      return inScript() ? undeclared(prop) : undefined;
+    },
+    set(_t, prop, value) {
+      checkFatal();
+      if (typeof prop === 'symbol') return false;
+      write(prop, value);
+      return true;
+    },
+    has(_t, prop) {
+      checkFatal();
+      if (inScript()) return false;
+      return typeof prop === 'string' && fields.has(prop);
+    },
+    ownKeys() {
+      checkFatal();
+      return inScript() ? [] : [...fields.keys()];
+    },
+    getOwnPropertyDescriptor(_t, prop) {
+      checkFatal();
+      if (inScript() || typeof prop !== 'string' || !fields.has(prop)) return undefined;
+      return { value: fields.get(prop), writable: true, enumerable: true, configurable: true };
+    },
+    defineProperty(_t, prop, descriptor) {
+      if (typeof prop !== 'string' || !('value' in descriptor)) return false;
+      write(prop, descriptor.value);
+      return true;
+    },
+    deleteProperty(_t, prop) {
+      if (typeof prop === 'string' && fields.has(prop)) fields.set(prop, null);
+      return true;
+    },
+  });
 }
 
 /** BAW's Map (tw.object.Map), as far as v1 mocks it. */
@@ -125,24 +244,31 @@ export class TwMap {
   valueArray(): unknown[] {
     return [...this.entries.values()];
   }
+  isEmpty(): boolean {
+    return this.entries.size === 0;
+  }
+  /** In a script "{}", as on BAW (golden map-json); tw-mock's own code gets the entries. */
   toJSON(): Record<string, unknown> {
-    return Object.fromEntries([...this.entries].map(([k, v]) => [String(k), v]));
+    return inScript() ? {} : Object.fromEntries([...this.entries].map(([k, v]) => [String(k), v]));
   }
 }
 
 /** tw.object for one tw. */
 export function objectNamespace(host: ObjectHost): Record<string, unknown> {
   const known = (name: string) => SYSTEM_TYPES.has(name) || host.registry.byName.has(name);
-  const unknownType = (path: string, name: string) => {
+  // An unknown type stops the script on BAW 23.0.2 (golden bo-type-unknown); outside a script a TwMockError.
+  const unknownType = (path: string, name: string): never => {
     const names = [...SYSTEM_TYPE_NAMES, ...host.registry.byName.keys()].map((n) => ({ name: n }));
     const close = closestNames(name, names);
     const hint = close.length > 0 ? ` Closest names: ${close.map((c) => c.name).join(', ')}.` : '';
-    return new TwMockError(`${path}.${name} is not defined in this export or its toolkits.${hint}`);
+    const text = `${path}.${name} is not defined in this export or its toolkits.${hint}`;
+    if (inScript()) raiseFatal(new TwMockFatalError(BAW_ERRORS.javaScript, `Unknown IBM Business Object type ${name}`, text));
+    throw new TwMockError(text);
   };
   const constructorOf = (name: string): unknown => {
     const bo = host.registry.byName.get(name);
     if (name === 'Date') return function TwDate(...args: unknown[]) {
-      return new (Date as unknown as new (...a: unknown[]) => Date)(...(args.length === 0 && host.clock !== undefined ? [host.clock] : args));
+      return asTwDate(new (Date as unknown as new (...a: unknown[]) => Date)(...(args.length === 0 && host.clock !== undefined ? [host.clock] : args)));
     };
     if (name === 'Map') return function TwMockMap() {
       return new TwMap();
@@ -156,14 +282,15 @@ export function objectNamespace(host: ObjectHost): Record<string, unknown> {
     if (SYSTEM_TYPES.has(name)) return function TwNotMocked() {
       throw new TwMockNotMockedError(`tw.object.${name} is not mocked in tw-mock v1.`);
     };
-    throw unknownType('tw.object', name);
+    return unknownType('tw.object', name);
   };
   const listOf = new Proxy(
     {},
     {
       get(_t, prop) {
+        checkFatal();
         if (typeof prop === 'symbol' || PROBES.has(prop)) return undefined;
-        if (!known(prop)) throw unknownType('tw.object.listOf', prop);
+        if (!known(prop)) unknownType('tw.object.listOf', prop);
         return function TwListOf() {
           return createList([], host, prop);
         };
@@ -174,6 +301,7 @@ export function objectNamespace(host: ObjectHost): Record<string, unknown> {
     {},
     {
       get(_t, prop) {
+        checkFatal();
         if (typeof prop === 'symbol' || PROBES.has(prop)) return undefined;
         if (prop === 'listOf') return listOf;
         return constructorOf(prop);

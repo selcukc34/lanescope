@@ -5,7 +5,7 @@ import type { TwxBusinessObject } from 'twx-kit';
 import { describe, expect, it } from 'vitest';
 import type { TwxFile, TwxService } from 'twx-kit';
 import { checkScripts } from '../src/check';
-import { createList, createTw, evaluate, isGeneratedDefault, isTwList, runScript, TwMap, TwMockApp, TwMockBpmError, TwMockError, TwMockNotMockedError, TwMockScriptError, TwMockService, twWarnings, typeOfObject } from '../src/index';
+import { createList, createTw, evaluate, isGeneratedDefault, isTwList, runScript, TwMap, TwMockApp, TwMockBpmError, TwMockError, TwMockFatalError, TwMockNotMockedError, TwMockScriptError, TwMockService, twWarnings, typeOfObject } from '../src/index';
 import { createRegistry } from '../src/objects';
 import type { ScriptEntry } from '../src/scripts';
 
@@ -41,7 +41,9 @@ describe('createTw without an export', () => {
     expect(tw.local.order.lines[0]).toEqual({ sku: 'a' });
     tw.local.order.note = 'y';
     expect(order.note).toBe('x');
-    expect(tw.epv.Limits.max).toBe(3);
+    // An EPV value is a TwEpvVariable, as on BAW: its text, + concatenates.
+    expect(String(tw.epv.Limits.max)).toBe('3');
+    expect(tw.epv.Limits.max.value).toBe(3);
     expect(tw.env.URL).toBe('u');
     expect(tw.system.process.instanceId).toBe('1');
   });
@@ -74,7 +76,7 @@ describe('createTw without an export', () => {
 });
 
 describe('TWList', () => {
-  it('offers index access, listLength (read and write), insertIntoList, removeIndex and listToNativeArray', () => {
+  it('offers index access, listLength (read), insertIntoList, removeIndex and listToNativeArray', () => {
     const tw = createTw({ local: { list: ['a', 'c'] } });
     runScript(
       tw,
@@ -86,7 +88,7 @@ describe('TWList', () => {
         'tw.local.n = l.listLength;',
         'tw.local.first = l[0];',
         'tw.local.native = l.listToNativeArray();',
-        'l.listLength = 2;',
+        'l.removeIndex(2);',
       ].join('\n'),
     );
     expect(tw.local.n).toBe(3);
@@ -104,10 +106,10 @@ describe('TWList', () => {
     expect(runScript(tw, 'tw.local.list.length;').warnings).toEqual([]);
   });
 
-  it('visits the indexes with for-in (unverified on BAW)', () => {
+  it('visits nothing with for-in in a script, as on BAW (golden q12-for-in)', () => {
     const tw = createTw({ local: { list: ['x', 'y'] } });
     runScript(tw, 'var keys = []; for (var k in tw.local.list) keys.push(k); tw.local.keys = keys.join(",");');
-    expect(tw.local.keys).toBe('0,1');
+    expect(tw.local.keys).toBe('');
   });
 
   it('throws TwMockNotMockedError for other list methods, and range errors for bad indexes', () => {
@@ -116,9 +118,10 @@ describe('TWList', () => {
     expect(() => (list as unknown as { listAddSelected(): void }).listAddSelected()).toThrow('TWList.listAddSelected is not mocked.');
     expect(() => list.removeIndex(3)).toThrow('TWList.removeIndex(3): the index must be a whole number from 0 to 0.');
     expect(() => list.insertIntoList(-1, 0)).toThrow(TwMockError);
-    expect(() => {
+    // Writing listLength is fatal on BAW (golden list-length-write).
+    expect(thrown(() => {
       list.listLength = -1;
-    }).toThrow('the length must be a whole number of 0 or more');
+    })).toBeInstanceOf(TwMockFatalError);
     expect(() => createList([]).removeIndex(0)).toThrow('the list is empty');
     expect((list as unknown as { foo?: unknown }).foo).toBeUndefined();
   });

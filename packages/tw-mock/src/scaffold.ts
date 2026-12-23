@@ -687,7 +687,12 @@ class FileBuilder {
     for (const p of s.system) {
       const keys = p.split('.').slice(2);
       setPath(this.system, keys, '');
-      this.systemNotes.set(keys.join('.'), `read by a script; tw-mock has no value for ${p} unless it is given here`);
+      this.systemNotes.set(
+        keys.join('.'),
+        keys[0] === 'process' && this.kind === 'service'
+          ? `read by a script; tw.system.process is undefined in a service flow run on its own (as on BAW): given here as if a process called it`
+          : `read by a script; tw-mock has no value for ${p} unless it is given here`,
+      );
     }
     for (const svc of s.services) {
       const returns: Record<string, unknown> = {};

@@ -283,7 +283,8 @@ Coverage: 5/6 scripts, 2/4 gateway flows (run with --report for details; 1 file 
 | `local` | `tw.local` has these values (partial, with matchers). |
 | `path` | The last gateway went to this target node or flow (both names are accepted); a list: every gateway, in order. |
 | `throws` | A script threw this BPM error (`tw.system.throwError`): `code` and a part of `message`. |
-| `error` | A script failed with an error whose message contains this text. |
+| `error` | A script failed with an error whose message contains this text (a fatal error's too). |
+| `fatal` | The case stopped with an error that stops the script on BAW, where try/catch does not catch it: `true`, or a part of its message (`fatal: "Type mismatch"`). |
 | `logs` | Each item matches at least one `log.*` call: `{ level: info, $contains: "text" }` or `{ level, message }`. |
 | `warnings` | `none`: no warning at all (a rename, an undeclared local, …); a list: each item matches a warning. |
 | `calls` | `{ Get Customer: { count: 1, inputs: { id: c1 } } }`: how many calls, and inputs at least one call had. |
@@ -471,7 +472,7 @@ Run 'tw-mock scaffold --help' for the options.
 
 When the export is not the one `.twx` in the `exports` folder, each file names it with `twx:` (relative to the file). Client-side human services and services or BPDs with nothing to run are skipped and counted; an object for which no case runs as written (a gateway whose conditions do not compile, say) gets no file, and the summary says why.
 
-`check` runs two checks, both by default (`--es5` or `--lint` picks one): **strict ES5** (what BAW's Rhino engine may not take) and **lint**, mistakes that run without an error but do not work. One lint rule so far: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a JavaScript array or object literal, found within one script when the variable or property path (`a`, `x.users`, `tw.local.users`) was last given `[]` or `{}`:
+`check` runs two checks, both by default (`--es5` or `--lint` picks one): **strict ES5** (what BAW's Rhino engine may not take) and **lint**, mistakes that run without an error but do not work. Two lint rules. `twlist-on-native`: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a JavaScript array or object literal, found within one script when the variable or property path (`a`, `x.users`, `tw.local.users`) was last given `[]` or `{}`:
 
 ```text
 OrderApp.twx
@@ -482,6 +483,8 @@ OrderApp.twx
 OrderApp.twx: 1 problem in 1 of 33 scripts
   note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"
 ```
+
+`epv-value`: an EPV value (`tw.epv.<epv>.<name>`) used in arithmetic, a comparison or as a condition without `Number()` or `String()`. On BAW it is an object (see "Rhino vs V8"), so `tw.epv.Limits.max + 1` concatenates and `if (tw.epv.Flags.enabled)` is always true: "EPV values are objects on BAW; wrap with Number()/String(): tw.epv.Limits.max is text: + concatenates ("7" + 1 is "71") [epv-value]".
 
 A clean export is one line: `✓ OrderApp.twx: 33 scripts checked, no problems.` The line of each problem is quoted on the terminal only (`--json` holds no script text). Empty script tasks are a note, not a problem. Exit code: 0 clean, 1 problems found (ES5 or lint), 2 usage or read error. `tw-mock test` warns at run time too, once per case, when a script reads `listLength` of a value that is not a list (it is `undefined` there, as on BAW). `extract` refuses a folder that is not empty unless `--force` is given. `init` changes no existing file except by appending missing lines to `.gitignore`; with `--track-exports` it does not ignore `*.twx` (exports can contain business data: only in a private repository, if CI needs them).
 
@@ -584,21 +587,41 @@ Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.
 
 ## Rhino vs V8
 
-BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tests (`test/golden/`) ran the same synthetic probes on BAW 23.0.2 and in tw-mock; what still differs (8.6.6 and other versions are not measured):
+BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tests (`test/golden/`) ran the same synthetic probes on BAW 23.0.2 and in tw-mock (8.6.6 and other versions are not measured).
+
+### What tw-mock does as BAW does
+
+Measured on BAW 23.0.2 and mocked: a test that runs in tw-mock fails where the script would fail on BAW.
+
+| Topic | On BAW 23.0.2, and in tw-mock |
+| --- | --- |
+| Fatal errors | The script stops; its try/catch does not catch the error (an error boundary event with "Catch all errors" does). tw-mock ends the case even when the script catches it: "fatal on BAW: <BAW class>: <message>"; a test expects it with `expect: { fatal: true }`. |
+| An undeclared `tw.local` name, read, written or tested with `in` | Fatal (`UndeclaredVariableRuntimeException`). |
+| for-in over `tw.local` | Fatal (Rhino asks for `__iterator__`, an undeclared variable); in tw-mock `Object.keys` and `JSON.stringify` of `tw.local` too (assumed). |
+| A field a business object does not declare, read or written | Fatal (`TeamWorksException: Property … is not declared`). |
+| A value of another type in a business object field or a list element (`2.7` to Integer, `5` to a String list) | Fatal (`TeamWorksException: Type mismatch`), no rounding; `"12"` to Integer converts. |
+| Writing `listLength` of a list | Fatal (`TeamWorksRuntimeException: The object is created as an array`); `.length` too (assumed). Use `removeIndex`, or assign a new list. |
+| An unknown `tw.object.<Type>` | Fatal (`TeamWorksJavaScriptException: Unknown IBM Business …`). |
+| An empty gateway condition | Fatal (`NullJavaScriptException`); BAW does not fall back to the default flow. |
+| A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"1.5"` to Decimal, `"false"` to Boolean `false`); otherwise a catchable error (`JavaException` on BAW, `TwMockTypeMismatchError` in tw-mock: `7.9` to Integer, `0` to Boolean, `12` to String, text to Date). |
+| A JavaScript array assigned to a list variable or field | Becomes a list. |
+| EPV values (`tw.epv.<epv>.<name>`) | A `TWEpvVariable` object: `String()` gives the text, `eInt + 1` is `"71"`, `eDec * 2` is `2.5`, `=== 'text'` is false, `eBool == true` is false, `eNone == null` is false, always truthy. `tw-mock check` warns where a script computes with one (`epv-value`): wrap it with `Number(…)` or `String(…)`. |
+| Enumerating a business object or a list (for-in, `Object.keys`, `in`, `hasOwnProperty`) | Nothing (tw-mock's snapshots and expectations still see the fields). |
+| `JSON.stringify` of a business object, of a Map | Null fields left out, the others in BAW's order (a Java `HashMap`'s); a Map gives `{}`. |
+| A list past its end | Reading gives `null` (at −1 too); writing fills the gap with `null`. |
+| `'x' in tw.local` for a declared variable without a value | `false`. |
+| `tw.object.Date` | Has `format`, `parse` and `formatDate` (Java `SimpleDateFormat` letters; beyond `format('yyyy')` assumed). |
+| `tw.object.Map` | Has `isEmpty`. |
+| `tw.system.process` in a service flow | `undefined` (pass `system: { process: … }` to stand for a call from a process; scaffold writes it for a script that reads it). |
+| Service gateway conditions | Tested in the order of the gateway's condition table (`conditionOrder`, read from an export of the golden app); the first that holds wins, the others are not evaluated. |
+
+An object without a signature as twx-kit reads it (no input and no output) is not checked for undeclared names. Conversions are measured in a service flow; a BPD is assumed to convert alike.
+
+### What still differs
 
 | Topic | On BAW 23.0.2 | In tw-mock | What to do |
 | --- | --- | --- | --- |
-| An undeclared `tw.local` name, read or written | The script stops (`UndeclaredVariableRuntimeException`); try/catch does not catch it | `undefined`, the write is kept, no warning | Declare every variable. tw-mock will warn (not yet). |
-| for-in over `tw.local` | The script stops (Rhino asks for `__iterator__`, an undeclared variable) | Lists the variables that hold a value | Do not enumerate `tw.local`. |
-| A value of another type (`2.7` to an Integer field, `5` to a String list) | The script stops (`TeamWorksException: Type mismatch`); no rounding | The value is kept as given | Convert first (`Math.round`, `String(…)`). |
-| A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"false"` to Boolean `false`); otherwise a catchable `JavaException` (`Type mismatch`) | The value is kept as given | Convert first. |
-| A field a business object does not declare, writing `list.length`, an unknown `tw.object` type | The script stops | `undefined` / the write is kept / a catchable `TwMockError` | Use declared fields and `listLength`. |
-| A fatal script error (the three rows above) and an error boundary event | try/catch does not catch it; an error boundary event with "Catch all errors" on the script task does, and `tw.system.error` is a `TWDElement` with the error's XML | Scripts run one at a time; no error boundary yet | Do not rely on try/catch for these errors; handle them with an error boundary event. |
-| EPV values (`tw.epv.<epv>.<name>`) | A `TWEpvVariable` object: `String()` gives the text, `eInt + 1` is `"71"`, `=== 'text'` is false, `eBool == true` is false | The typed value (`7`, `true`, `null`) | Convert explicitly: `Number(…)`, `String(…) === 'true'`. |
-| Enumerating a business object or a list (for-in, `Object.keys`, `in`) | Nothing; `JSON.stringify` leaves null fields out, a Map gives `{}` | The fields, the indexes, the entries | Do not enumerate BAW objects. |
-| Reading past the end of a list | `null` (writing past the end fills with `null`) | `undefined` | Check `listLength`. |
-| An empty gateway condition | The gateway stops (`NullJavaScriptException`) | A `TwMockError` | Give every non-default flow a condition. |
-| `tw.system.process` in a service flow | `undefined` | An object (`instanceId` `"1"`) | Do not use it in a service flow. |
+| A fatal error and an error boundary event | An error boundary event with "Catch all errors" on the task catches it, and `tw.system.error` is a `TWDElement` with the error's XML | Scripts run one at a time; the case ends (no flow runs yet) | Handle these errors with an error boundary event, not try/catch. |
 | `const` reassigned | Compiles; the assignment is silently ignored | Compiles; the assignment throws a `TypeError` | Use `var` (strict ES5). |
 | Syntax beyond ES5 | Accepts arrow functions, template literals, tagged templates, array destructuring, shorthand methods, `const`, a trailing comma in a call, `for each`, E4X; rejects `let`, classes, object destructuring, default and rest parameters, spread, for-of, `?.`, `??`, `**`, generators, async and the rest | Runs all of ES2022; `for each` and E4X do not compile | Write ES5: `tw-mock check` reports every feature beyond it and says which ones BAW 23.0.2 accepts. |
 | `"use strict"` | Ignored | Strict mode | Do not rely on it. |
@@ -608,11 +631,13 @@ BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tes
 | `java.*`, `Packages`, `JavaImporter`, `uneval` | Available | Out of scope (`TwMockNotMockedError`, or undefined) | Keep Java out of scripts you test. |
 | `typeof tw.object.Order` | `"object"` | `"function"` | Do not test it. |
 | `String(list)` | BAW's XML (`<variable type="String[]">…`) | `"a,b"` | Do not rely on it; use `listToNativeArray()`. |
+| A list's Array methods (`push`, `map`, `join`) | `undefined` | `TwMockNotMockedError` when read, to say so in a test | Use `insertIntoList`, `listToNativeArray()`. |
+| `tw.system` members | `executeServiceByName`, `currentProcessInstanceID`, `user`; no `throwError` | Only what a test passes; `throwError` exists | Pass what a script reads (`system:`). |
 | `Object.prototype.toString` of a business object | `[object TWObject]` | `[object Object]`: **intentional mock difference** (a test compares a business object with a plain object) | Do not test it. |
-| `tw.object.Date`, a JavaScript `Date` assigned to a Date variable | A `TWDate` (`[object TWDate]`, not `instanceof Date`) | A JavaScript `Date`: **intentional mock difference** | Use the methods both have (`getTime`, …). |
+| `tw.object.Date`, a JavaScript `Date` assigned to a Date variable | A `TWDate` (`[object TWDate]`, not `instanceof Date`, no `toISOString`) | A JavaScript `Date` with TWDate's methods: **intentional mock difference** (JSON and snapshots need `toISOString`) | Use the methods both have (`getTime`, `format`, …). |
 | Errors | `JavaException` (`java.lang.IndexOutOfBoundsException`), Rhino messages | `TwMockError`, V8 messages | Test that a script throws, not the message. |
 
-Measured the same on both: variables without a default (`undefined`, inputs too), defaults (spaces kept, lists, business objects), new business object fields (`null`), list bounds (`insertIntoList` / `removeIndex` outside throw), `list.length` read, `listToNativeArray` (a copy), `tw.object.Map` (`get` of a missing key is `null`, keys keep their type), environment variables, numbers, `==` / `===` on variables, `JSON` and the ES5 built-ins, and every gateway case measured (condition order, truthiness, a default flow with a condition). The probes that may stop the script ran one per pass in a flow with an error boundary event (`test/golden/ROUND2.md`). The full list, and what is still to be mocked, is in [docs/design.md](docs/design.md#open-run-time-questions-verify-on-a-baw-server).
+Measured the same on both: variables without a default (`undefined`, inputs too), defaults (spaces kept, lists, business objects), new business object fields (`null`), list bounds (`insertIntoList` / `removeIndex` outside throw), `list.length` read, `listToNativeArray` (a copy), `tw.object.Map` (`get` of a missing key is `null`, keys keep their type), environment variables, numbers, `==` / `===` on variables, `JSON` and the ES5 built-ins, and every gateway case measured (condition order, truthiness, a default flow with a condition). The probes that may stop the script ran one per pass in a flow with an error boundary event (`test/golden/ROUND2.md`). The full list is in [docs/design.md](docs/design.md#open-run-time-questions-verify-on-a-baw-server).
 
 ## Not a security sandbox
 

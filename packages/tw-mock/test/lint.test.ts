@@ -66,3 +66,32 @@ describe('lintScript: a default of statements', () => {
     expect(lintScript('two words', { kind: 'default' })).toEqual([]);
   });
 });
+
+describe('epv-value', () => {
+  const findings = (text: string) => lintScript(text).map((f) => [f.line, f.column, f.message]);
+
+  it('flags an EPV value in arithmetic, a comparison or a condition, and says what it does on BAW', () => {
+    expect(
+      findings(
+        [
+          'tw.local.n = tw.epv.Limits.max + 1;',
+          'if (tw.epv.Limits.enabled) { tw.local.a = 1; }',
+          "tw.local.b = tw.epv['Limits'].max === 7;",
+          'tw.local.c = tw.epv.toolkit.KIT.Settings.retries * 2;',
+          "tw.local.d = tw.epv.Limits.name || 'x';",
+        ].join('\n'),
+      ),
+    ).toEqual([
+      [1, 14, 'EPV values are objects on BAW; wrap with Number()/String(): tw.epv.Limits.max is text: + concatenates ("7" + 1 is "71")'],
+      [2, 5, 'EPV values are objects on BAW; wrap with Number()/String(): tw.epv.Limits.enabled is an object: as a condition it is always true, even for false'],
+      [3, 14, 'EPV values are objects on BAW; wrap with Number()/String(): tw.epv.Limits.max is never === a value (always false)'],
+      [4, 14, 'EPV values are objects on BAW; wrap with Number()/String(): tw.epv.toolkit.KIT.Settings.retries is converted from its text here; wrap it to say so'],
+      [5, 14, 'EPV values are objects on BAW; wrap with Number()/String(): tw.epv.Limits.name is an object: as a condition it is always true, even for false or no value'],
+    ]);
+    expect(lintScript('tw.local.n = tw.epv.Limits.max + 1;')[0]?.feature).toBe('epv-value');
+  });
+
+  it('leaves alone a value wrapped with Number() or String(), a plain read and a whole EPV', () => {
+    expect(findings('tw.local.n = Number(tw.epv.Limits.max) + 1;\ntw.local.s = String(tw.epv.Limits.name) + "!";\ntw.local.v = tw.epv.Limits.max;\nvar e = tw.epv.Limits;\nif (tw.epv.Limits) {}')).toEqual([]);
+  });
+});

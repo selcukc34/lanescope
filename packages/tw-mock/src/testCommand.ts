@@ -624,6 +624,7 @@ function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs
         calls: countCalls(c),
         ...(run.placeholders?.has(c.name) ? { placeholders: true as const } : {}),
         ...(run.impact?.has(c.name) ? { impact: run.impact.get(c.name) } : {}),
+        ...(c.fatal ? { fatal: c.fatal } : {}),
       })),
     })),
   };

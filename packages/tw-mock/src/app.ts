@@ -20,6 +20,10 @@ import { findByIdentity, quote, type TwMockRef } from './identity';
 import { createRegistry, typeNameOf, type TypeRegistry } from './objects';
 import { assembleTw, DEFAULT_TIMEOUT_MS, newState, stateOf, type Tw, type TwOptions } from './tw';
 import { clonePlain, deepMerge, fromCaller, fromScript, literalByType } from './values';
+import { convertTo } from './convert';
+import { wrapEpvs } from './epv';
+import { declaredLocal, type LocalVariable } from './local';
+import { asTwDate } from './twdate';
 import { emptyScriptsOf, flowObjectsOf, scriptsOf, type EmptyScript, type ScriptEntry } from './scripts';
 import { compile, execute, type LogEntry, type RunOptions, type RunResult } from './vm';
 import { callMappingsOf, type CallInput, type CallNode, type CallOutput } from './callMappings';
@@ -241,14 +245,15 @@ export class TwMockApp {
   }
 
   /**
-   * @internal tw.epv for createTw: every EPV, then options.epv merged in. For
+   * @internal tw.epv for createTw: every EPV, then options.epv merged in, each value a TwEpvVariable. For
    * an object of a toolkit (scope), its toolkit's EPVs are also at tw.epv.<epv>,
    * as the toolkit's own scripts name them.
    */
   epvFor(options: AppTwOptions, scope?: string): Record<string, unknown> {
     const epv = clonePlain(this.epvTemplate) as Record<string, unknown>;
     const own = scope !== undefined ? (epv.toolkit as Record<string, unknown> | undefined)?.[scope] : undefined;
-    return deepMerge(own && typeof own === 'object' ? { ...epv, ...(clonePlain(own) as Record<string, unknown>) } : epv, options.epv);
+    // Each value a TwEpvVariable, as on BAW (golden q16-epv-values; epv.ts).
+    return wrapEpvs(deepMerge(own && typeof own === 'object' ? { ...epv, ...(clonePlain(own) as Record<string, unknown>) } : epv, options.epv));
   }
 
   /** @internal tw.env for createTw: every environment variable (the app's, then the toolkits' under their name too), then options.env merged in. */
@@ -346,18 +351,23 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     const given = options.local ?? {};
     const local: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(given)) local[key] = fromCaller(value, state);
-    const tw = assembleTw({
-      state,
-      local,
-      epv: this.app.epvFor(options, this.scope),
-      env: this.app.envFor(options, this.scope),
-      system: deepMerge({ process: { name: this.model.name } }, options.system),
-    });
     const declarations: Declaration[] = [
       ...this.model.inputs.map((variable) => ({ variable, role: 'input' as const })),
       ...this.model.outputs.map((variable) => ({ variable, role: 'output' as const })),
       ...this.model.variables.map((variable) => ({ variable, role: 'private' as const })),
     ];
+    const declared = new Map<string, LocalVariable>();
+    for (const key of Object.keys(given)) declared.set(key, { type: undefined, isList: false });
+    for (const { variable } of declarations) declared.set(variable.name, { type: typeNameOf(this.app.registry, variable.type), isList: variable.isList });
+    const tw = assembleTw({
+      state,
+      // An object without a signature as twx-kit reads it (no input and no output, e.g. no BPMN2 model) is not checked: its tw.local takes any name.
+      local: this.model.inputs.length + this.model.outputs.length > 0 ? declaredLocal(local, declared, state, this.what) : local,
+      epv: this.app.epvFor(options, this.scope),
+      env: this.app.envFor(options, this.scope),
+      // tw.system.process is undefined in a service flow run on its own (golden q19-system-process); pass system.process to stand for a call from a process.
+      system: deepMerge(this.model.kind === 'service' ? { process: undefined } : { process: { name: this.model.name } }, options.system),
+    });
     const warn = (m: string) => {
       state.warn(m);
       this.app.warnings.push(m);
@@ -378,7 +388,10 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       }
       if (variable.hasDefault && variable.defaultValue !== undefined && variable.defaultValue.trim() !== '') {
         const source = { object: this.model.name, node: variable.name, kind: 'default' };
-        local[variable.name] = fromScript(execute(tw, variable.defaultValue, source, 'default').value, state);
+        const value = fromScript(execute(tw, variable.defaultValue, source, 'default').value, state);
+        // Converted as an assignment would be (a JavaScript Date becomes a TWDate); a value BAW would refuse is kept as it is.
+        const c = convertTo(value, typeNameOf(this.app.registry, variable.type), variable.isList, state);
+        local[variable.name] = c.ok ? c.value : value;
       } else if (!Object.hasOwn(local, variable.name)) {
         // A service flow (observed on BAW 23.0.2, golden tests): every variable without a default is undefined, inputs too.
         // A BPD (not measured yet): an input is null, a list undefined, any other variable null.
@@ -454,7 +467,10 @@ function withDates(value: unknown, type: TwxRef | undefined, isList: boolean, re
     for (let i = 0; i < value.listLength; i++) value[i] = withDates(value[i], type, false, registry, depth + 1);
     return value;
   }
-  if (typeNameOf(registry, type) === 'Date') return typeof value === 'string' && ISO_DATE.test(value.trim()) && !Number.isNaN(Date.parse(value)) ? new Date(value) : value;
+  if (typeNameOf(registry, type) === 'Date') {
+    if (value instanceof Date) return asTwDate(value);
+    return typeof value === 'string' && ISO_DATE.test(value.trim()) && !Number.isNaN(Date.parse(value)) ? asTwDate(new Date(value)) : value;
+  }
   const bo = registry.byId.get(type.id);
   if (bo && typeof value === 'object' && !isTwList(value)) {
     const record = value as Record<string, unknown>;

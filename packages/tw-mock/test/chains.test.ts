@@ -187,22 +187,16 @@ describe('export → scaffold → test → changed writer → test', () => {
     expect(third.out).not.toContain('impact:');
   });
 
-  it('a new type (a number becomes text): the chains break too, in words', async () => {
+  it('text written into a Decimal variable: converted as on BAW ("120" becomes 120), so no chain breaks', async () => {
     await project(base);
     await run('scaffold', '--service', 'Data Flow Order');
     expect((await run('test')).code).toBe(0);
+    // Compute Total now writes String(amount * 1.2) into tw.local.total, a Decimal: BAW converts the text (golden num-decimal-assign-text).
     writeFileSync(path.join(dir, 'exports', 'OrderApp.twx'), await syntheticTwxBytes({ scripting: true, dataFlow: 'text' }));
     const { code, out } = await run('test');
-    expect(code).toBe(1);
-    expect(marks(out, 'tests/data-flow-order.tw.yaml').filter((m) => m.startsWith('✗'))).toEqual([
-      '✗ Compute Total',
-      '✗ chain: Compute Total → Apply Discount',
-      '✗ chain: Compute Total → Full Price',
-      '✗ chain: Apply Discount → Book Round (inputs)',
-    ]);
-    expect(out).toContain('    tw.local.total changed: 120 → "120"\n');
-    expect(out).toContain(['  ✗ chain: Compute Total → Full Price', '    tw.local.finalTotal is now text (was a number).', '    tw.local.total is now text (was a number).'].join('\n'));
-    expect(out).toContain(["    impact: tw.local.finalTotal (written by Full Price) is passed to:", "      - Book Round (input 'amount', no case)", '      The call gets another value; check its case, or add a chain case.'].join('\n'));
+    expect(code).toBe(0);
+    expect(marks(out, 'tests/data-flow-order.tw.yaml').filter((m) => m.startsWith('✗'))).toEqual([]);
+    expect(out).not.toContain('is now text');
   });
 
   it('a chain with snapshot: values compares the values, the call in words; a snapshot of the other kind asks for an update', async () => {

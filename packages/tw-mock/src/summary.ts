@@ -89,14 +89,14 @@ export interface ObjectSummary {
   dynamicServices: boolean;
   errorCodes: Array<{ code: string; by: string[] }>;
   dynamicErrorCodes: boolean;
-  /** tw.system paths read (not called), beyond process.instanceId and process.name. */
+  /** tw.system paths read (not called), beyond process.instanceId and process.name in a BPD. */
   system: string[];
   unmocked: Array<{ api: string; by: string[] }>;
   gateways: GatewaySummary[];
   scripts: AnalysedScript[];
 }
 
-/** tw.system paths every tw has (DEFAULT_SYSTEM and the runner's process.name). */
+/** tw.system paths every tw of a BPD has (DEFAULT_SYSTEM and the runner's process.name); a service flow has none (tw.system.process is undefined there, as on BAW). */
 const SYSTEM_GIVEN = new Set(['tw.system.process', 'tw.system.process.instanceId', 'tw.system.process.name']);
 
 type PrePostNode = TwxNode & {
@@ -299,7 +299,7 @@ export function summarizeObject(model: TwxService | TwxProcess, registry?: TypeR
     dynamicServices ||= a.dynamicServices;
     dynamicErrorCodes ||= a.dynamicErrorCodes;
     for (const code of a.errorCodes) push(errorCodes.get(code) ?? (errorCodes.set(code, []).get(code) as string[]), by);
-    for (const p of a.system) if (!SYSTEM_GIVEN.has(p)) system.add(p);
+    for (const p of a.system) if (model.kind === 'service' || !SYSTEM_GIVEN.has(p)) system.add(p);
     for (const u of a.unmocked) push(unmocked.get(u.api) ?? (unmocked.set(u.api, []).get(u.api) as string[]), by);
   }
   // A deeper path covers a shorter one of the same variable (tw.local.order.total covers tw.local.order).

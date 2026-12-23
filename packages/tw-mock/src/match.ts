@@ -19,6 +19,7 @@
 // Every mismatch is one sentence that names the path: "tw.local.total is
 // 100, expected 120."
 
+import { isEpvVariable } from './epv';
 import { TwMockError } from './errors';
 import { closestNames } from './identity';
 import { isTwList } from './list';
@@ -134,6 +135,7 @@ export function match(actual: unknown, expected: unknown, path = 'value'): Misma
 /** A list as an array and a map as an object (what a test writes for them); anything else as it is. */
 export function plainValue(value: unknown): unknown {
   if (isTwList(value)) return value.listToNativeArray();
+  if (isEpvVariable(value)) return value.text;
   if (value instanceof TwMap) return Object.fromEntries(value.keyArray().map((k, i) => [String(k), value.valueArray()[i]]));
   return value;
 }

@@ -54,7 +54,7 @@ export interface ScenarioFile {
 const TOP = ['twx', 'service', 'process', 'defaults', 'cases'];
 const INPUTS = ['local', 'epv', 'env', 'system', 'environment', 'clock', 'services', 'timeout'];
 const CASE = ['name', 'skip', ...INPUTS, ...STEP_KINDS, 'steps', 'returns', 'each', 'expect', 'snapshot'];
-const EXPECT = ['local', 'path', 'throws', 'error', 'logs', 'warnings', 'calls'];
+const EXPECT = ['local', 'path', 'throws', 'error', 'fatal', 'logs', 'warnings', 'calls'];
 const STUB = ['returns', 'calls'];
 const STUB_CALL = ['when', 'returns'];
 const THROWS = ['code', 'message'];
@@ -398,7 +398,7 @@ class Checker {
   }
 
   private expect(node: YamlNode | null): void {
-    if (!isMap(node)) return this.add(node, 'expect is a map (local, path, throws, error, logs, warnings, calls).');
+    if (!isMap(node)) return this.add(node, 'expect is a map (local, path, throws, error, fatal, logs, warnings, calls).');
     const pairs = this.keys(node, EXPECT, 'expect');
     const local = pairs.get('local');
     if (local) {
@@ -425,6 +425,12 @@ class Checker {
     if (pairs.has('throws') && pairs.has('error')) this.add(pairs.get('error'), 'give throws (a BPM error) or error (a script error), not both.');
     const error = pairs.get('error');
     if (error) this.string(error.value, 'error');
+    const fatal = pairs.get('fatal');
+    if (fatal) {
+      const v = fatal.value;
+      if (!(isScalar(v) && (v.value === true || typeof v.value === 'string'))) this.add(v ?? fatal, 'fatal is true or a part of the message of the fatal error (an error that stops the script on BAW).');
+      if (pairs.has('throws')) this.add(fatal.value ?? fatal, 'give throws (a BPM error) or fatal (an error that stops the script on BAW), not both.');
+    }
     const logs = pairs.get('logs');
     if (logs) {
       if (!isSeq(logs.value)) this.add(logs.value ?? logs, 'logs is a list: - { level: info, $contains: "text" }.');

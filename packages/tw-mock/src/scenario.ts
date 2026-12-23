@@ -16,7 +16,8 @@
 // without `expect` is compared with its snapshot, when one is given.
 
 import { type TwMockApp, type TwMockAssignments, type TwMockCall, type TwMockGateway, type TwMockProcess, type TwMockScript, type TwMockService } from './app';
-import { TwMockBpmError, TwMockError, TwMockLookupError, TwMockScriptError } from './errors';
+import { TwMockBpmError, TwMockError, TwMockFatalError, TwMockLookupError, TwMockScriptError } from './errors';
+import { outsideScript } from './running';
 import type { GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
 import { checkExpectation, describe, match, matches, type Mismatch } from './match';
@@ -65,8 +66,10 @@ export interface ScenarioExpect {
   path?: string | string[];
   /** A BPM error (tw.system.throwError): its code and a part of its message. */
   throws?: { code?: unknown; message?: string };
-  /** A part of the message of a script error (a script that failed, not a BPM error). */
+  /** A part of the message of a script error (a script that failed, not a BPM error); a fatal error's message too. */
   error?: string;
+  /** An error that stops the script on BAW (TwMockFatalError: try/catch does not catch it): true, or a part of its message. */
+  fatal?: true | string;
   /** Each item matches at least one log call: level and message (or $contains: a part of it). */
   logs?: Array<{ level?: string; message?: unknown; $contains?: string }>;
   /** "none": the case fails on any warning; a list: each item matches at least one warning. */
@@ -174,6 +177,8 @@ export interface CaseResult {
   thrown?: { code: string; message?: string; object?: string; node?: string; kind?: string };
   /** A script that failed. */
   scriptError?: ScriptFailure;
+  /** The error that stopped the case and would stop the script on BAW (try/catch does not catch it there): BAW's class and message. */
+  fatal?: { bawClass: string; message: string };
   /** The case's result as snapshot data (also for cases with expect). */
   snapshot: CaseSnapshot;
   snapshotStatus?: SnapshotStatus;
@@ -435,7 +440,9 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
   /** The shape of each call's inputs, taken from the values as passed (dates stay dates), for a shape snapshot. */
   const callShapes: Array<{ service: string; shape: Shape }> = [];
   const holder: { tw?: Tw } = {};
-  const executeServiceByName = (name: unknown, inputs: unknown) => {
+  // Host code: a business object passed as inputs shows its fields to the snapshot and the stub's when (running.ts).
+  const executeServiceByName = (name: unknown, inputs: unknown) => outsideScript(() => stubCall(name, inputs));
+  const stubCall = (name: unknown, inputs: unknown) => {
     const service = String(name);
     const plainInputs = toSnapshotValue(inputs) ?? null;
     calls.push({ service, inputs: plainInputs });
@@ -507,6 +514,8 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
 
   // What happened.
   let unexpected: string | undefined;
+  const fatal = stopped instanceof TwMockFatalError ? stopped : stopped instanceof TwMockScriptError ? stopped.fatal : undefined;
+  if (fatal) r.fatal = { bawClass: fatal.bawClass, message: fatal.bawMessage };
   if (stopped instanceof TwMockBpmError) {
     r.thrown = { code: stopped.code, ...(stopped.errorMessage !== undefined ? { message: stopped.errorMessage } : {}), object: stopped.object, node: stopped.node, kind: stopped.kind };
   } else if (stopped instanceof TwMockScriptError && stopped.cause instanceof TwMockStubError) {
@@ -669,9 +678,19 @@ function checkExpect(r: CaseResult, e: ScenarioExpect, unexpected: string | unde
     } else {
       fail(`Expected the BPM error ${e.throws.code !== undefined ? describe(e.throws.code) : ''} (tw.system.throwError), but ${unexpected !== undefined ? `instead: ${unexpected}` : 'no error was thrown'}.`.replace('  ', ' '), ['throws']);
     }
-  } else if (e.error !== undefined) {
-    if (unexpected === undefined) fail(`Expected a script error containing ${quote(e.error)}, but ${r.thrown ? `the BPM error ${quote(r.thrown.code)} was thrown` : 'no error was thrown'}.`, ['error']);
-    else if (!unexpected.includes(e.error)) fail(`${unexpected}\n(expected an error containing ${quote(e.error)})`, ['error']);
+  } else if (e.error !== undefined || e.fatal !== undefined) {
+    if (e.error !== undefined) {
+      if (unexpected === undefined) fail(`Expected a script error containing ${quote(e.error)}, but ${r.thrown ? `the BPM error ${quote(r.thrown.code)} was thrown` : 'no error was thrown'}.`, ['error']);
+      else if (!unexpected.includes(e.error)) fail(`${unexpected}\n(expected an error containing ${quote(e.error)})`, ['error']);
+    }
+    if (e.fatal !== undefined) {
+      const part = typeof e.fatal === 'string' ? e.fatal : undefined;
+      if (!r.fatal) {
+        fail(`Expected an error that stops the script on BAW${part !== undefined ? ` containing ${quote(part)}` : ''}, but ${unexpected !== undefined ? `instead: ${unexpected}` : r.thrown ? `the BPM error ${quote(r.thrown.code)} was thrown` : 'no error was thrown'}.`, ['fatal']);
+      } else if (part !== undefined && !`${r.fatal.bawClass}: ${r.fatal.message}`.includes(part) && !(unexpected ?? '').includes(part)) {
+        fail(`${unexpected ?? ''}\n(expected a fatal error containing ${quote(part)})`, ['fatal']);
+      }
+    }
   } else if (unexpected !== undefined) {
     // The case stopped: what it expects after that point follows from the error.
     return void fail(unexpected);
