@@ -300,7 +300,7 @@ Written on every run to `.tw-mock/tw-mock-results.json` (or `--results <file>`; 
 ```jsonc
 {
   "schema": "tw-mock-results/2",
-  "version": "0.0.0",                        // tw-mock
+  "version": "0.1.0",                        // tw-mock
   "startedAt": "2026-12-21T19:28:28.985Z",
   "durationMs": 33,
   "summary": {
@@ -417,7 +417,7 @@ The data flow is simple on purpose, so that a finding is almost never wrong: wit
 
 ## Command line
 
-`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 18+, with twx-kit, acorn, yaml, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI).
+`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 20+, with twx-kit, acorn, yaml, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI), and `dist/THIRD_PARTY_NOTICES.txt` beside it (the bundled npm packages and their licence texts, made from esbuild's metafile by `scripts/notices.mjs`). Released as a GitHub Release asset and a Docker image, never to npm: [RELEASING.md](RELEASING.md).
 
 | Command | What |
 | --- | --- |
@@ -528,7 +528,7 @@ Not followed: a path a later step on the way writes again before the reader (the
 
 `snapshot: shape | values` on a case says what its snapshot compares; the default is `shape` for a case whose name starts with `chain:` and `values` for any other. A chain runs the writer with the case's fixed input: a new value in the writer (`* 1.25` instead of `* 1.2`) is what the writer's own case is there to catch, and comparing the chain's values would only fail every chain on the way for the same change. What a chain is there for is what the readers cannot cope with: a value of another type, a field gone, a null.
 
-A shape snapshot (`kind: shape` in the snapshot file) holds, instead of `tw.local`'s values, each path's type: `text`, `number`, `boolean`, `date`, `null`, `undefined`; an object as its fields; a list as the distinct shapes of its items, sorted (not its length; an empty list `[]` matches any items); the inputs of each call as the distinct shapes of its calls' inputs (not how many calls); a BPM error by its code; no gateway path. Shapes are taken from the values as they are (a date is a `date`, not its ISO text). Differences in words: `tw.local.total is now text (was a number).`, `tw.local.customer.name is now null (was text).`, `tw.local.customer.phone is missing (it was text).`, `Book Round received amount as text (was a number).`, `New Round Amount no longer receives input2 (it was a number).`, `Book Round is no longer called (it was).`
+A shape snapshot (`kind: shape` in the snapshot file) holds, instead of `tw.local`'s values, each path's type: `text`, `number`, `boolean`, `date`, `null`, `undefined`; an object as its fields; a list as the distinct shapes of its items, sorted (not its length; an empty list `[]` matches any items); the inputs of each call as the distinct shapes of its calls' inputs (not how many calls); a BPM error by its code; the gateway path as it is (another way through the gateways runs other steps: a change of structure, `path changed: ["Priced"] → ["Unpriced"]`; a shape snapshot from before v0.1.0 has no path and needs `--update-snapshots`). Shapes are taken from the values as they are (a date is a `date`, not its ISO text). Differences in words: `tw.local.total is now text (was a number).`, `tw.local.customer.name is now null (was text).`, `tw.local.customer.phone is missing (it was text).`, `Book Round received amount as text (was a number).`, `New Round Amount no longer receives input2 (it was a number).`, `Book Round is no longer called (it was).`
 
 A stored snapshot of the other kind (a chain given `snapshot: values`, or a values snapshot from before this rule) fails the case with `snapshot kind changed (the stored one compares values, the case shape); run tw-mock test --update-snapshots --filter "<case>"`; `--update-snapshots` rewrites it.
 

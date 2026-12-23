@@ -2,6 +2,8 @@
 
 Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` export in Node with a mock `tw`: script tasks, the pre- and post-assignments of steps and activities, and the conditions of exclusive gateways. Tests are YAML files: no TypeScript needed, only the export from Process Designer. Built on [twx-kit](../twx-kit)'s raw model.
 
+**Catch the side effects of a change: a change in step 3 that breaks what step 5 receives.** Scaffold writes a case per script and gateway flow, and chain cases that run a writer together with the steps that read what it writes; after a new export, `tw-mock test` says which result changed and which other steps read it.
+
 > **Two kinds of files.** Commit both.
 >
 > | File | What it is | Who writes it |
@@ -11,7 +13,7 @@ Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` ex
 >
 > `tests/__snapshots__/*.scaffold.yaml` is scaffold's note of the values it chose for each case (to count the cases that still run on them); commit it with the test file, or delete it to stop the count.
 >
-> **Values or shape.** A snapshot compares the **values** a case gave (`tw.local.total changed: 120 → 125`), or only their **shape**: the type of each path, the fields that are there, nulls, the shape of list items and of what a call is passed, a BPM error's code (`tw.local.total is now text (was a number).`). One-step cases compare values; chain cases (`chain: …`) compare the shape, so a new value in the writer breaks only the writer's case, and a new type breaks the chains too. `snapshot: values` or `snapshot: shape` on a case chooses.
+> **Values or shape.** A snapshot compares the **values** a case gave (`tw.local.total changed: 120 → 125`), or only their **shape**: the type of each path, the fields that are there, nulls, the shape of list items and of what a call is passed, a BPM error's code, the gateway path taken (`tw.local.total is now text (was a number).`). One-step cases compare values; chain cases (`chain: …`) compare the shape, so a new value in the writer breaks only the writer's case, and a new type breaks the chains too. `snapshot: values` or `snapshot: shape` on a case chooses.
 
 When a test breaks:
 
@@ -20,15 +22,19 @@ When a test breaks:
 | **Intended** (you changed the script in BAW and exported again) | Accept it: `tw-mock test --update-snapshots --filter "<case>"`, or write the new value as an `expect` in the case. Then check the steps the impact warning names. |
 | **Not intended** | Fix the script in Process Designer and export again; do not update the snapshot. |
 
-## Your BAW project under test in 3 commands
+## A 5-minute start
 
-Export the process app from Process Designer (a `.twx` file), then:
+Get `tw-mock.cjs` (Node.js 20 or later) from a [release](#installation), export the process app from Process Designer (a `.twx` file), then:
 
 ```sh
-tw-mock init        # exports/, tests/, tw-mock.config.json, .gitignore lines
+tw-mock init                         # exports/, tests/, tw-mock.config.json, .gitignore lines
 #   put the export in exports/
-tw-mock scaffold    # a test file per service and BPD that runs as written (the one .twx in exports/)
-tw-mock test        # records what each case without expect gives as its snapshot: every case passes
+tw-mock scaffold                     # 1. a test file per service and BPD that runs as written
+tw-mock test                         # 2. records what each case without expect gives: every case passes
+#   export again after a change in Process Designer
+tw-mock test                         # 3. names each changed result, and the steps that read it
+tw-mock check                        # 4. strict ES5 (BAW's Rhino) and lint: mistakes that run but do not work
+tw-mock test --report reports/r.html # 5. an HTML report: results, coverage, changes (no code unless asked)
 ```
 
 ```text
@@ -167,19 +173,36 @@ A reader that only has its own case reads `(no case)` or its line; a call reads 
 
 ## Status
 
-**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine) and for mistakes that run but do not work (lint), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). A call node's input mappings are evaluated (`call:`), but the callee does not run. Not yet: running nested calls and a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+**Work in progress.** Version `0.1.0`, released as a single file and a Docker image (not on npm); the format and the API are **not stable** before 1.0. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine) and for mistakes that run but do not work (lint), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). A call node's input mappings are evaluated (`call:`), but the callee does not run. Not yet: running nested calls and a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
 
 ## Installation
 
-There is no binary or npm package yet: **build it from source**.
+tw-mock is **one file**, `tw-mock.cjs`, for Node.js 20 or later (twx-kit and every dependency are inside). It is not published to npm.
+
+**From a GitHub release** (tag `tw-mock-vX.Y.Z`): download `tw-mock.cjs` and `tw-mock.cjs.sha256`, then
+
+```sh
+sha256sum -c tw-mock.cjs.sha256     # macOS: shasum -a 256 -c tw-mock.cjs.sha256
+node tw-mock.cjs --version
+```
+
+`THIRD_PARTY_NOTICES.txt` on the release lists the bundled packages and their licences.
+
+**Docker** (`node:20-alpine`, runs as the non-root user `node`; `/work` is the project folder):
+
+```sh
+docker run --rm -v "$PWD:/work" ghcr.io/selcukc34/tw-mock:0.1.0 test
+```
+
+**From source:**
 
 ```sh
 npm ci
-npm run build -w tw-mock        # dist/tw-mock.cjs: one file, Node 18 or later
+npm run build -w tw-mock        # dist/tw-mock.cjs and dist/THIRD_PARTY_NOTICES.txt
 node packages/tw-mock/dist/tw-mock.cjs --help
 ```
 
-The examples below write `tw-mock` for `node <path>/dist/tw-mock.cjs`.
+The examples below write `tw-mock` for `node <path>/tw-mock.cjs`. How a release is made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## The project
 
@@ -250,7 +273,7 @@ cases:
 | `services` | Stubs of `tw.system.executeServiceByName` (below). |
 | `timeout` | The case's time limit in milliseconds, all steps together (default 5000). |
 | `script`, `preAssignment`, `postAssignment`, `gateway`, `call` | One step, by node name (else id) or `{ name, id }`. `call` is a call node (a nested service, a BPD activity that calls a service or a BPD): its input mappings are evaluated in the case's `tw` as BAW does (an expression; a literal as text; an unmapped input as `null`) and recorded as a call of the node (`expect.calls`, the snapshot); the callee does not run. |
-| `snapshot` | What the snapshot compares: `values` (the default; a chain case's default is `shape`) or `shape` (types, missing fields, nulls, list item and call input shapes, a BPM error's code; not values). A stored snapshot of the other kind fails the case: `snapshot kind changed …; run tw-mock test --update-snapshots --filter "<case>"`. |
+| `snapshot` | What the snapshot compares: `values` (the default; a chain case's default is `shape`) or `shape` (types, missing fields, nulls, list item and call input shapes, a BPM error's code, the gateway path; not values). A stored snapshot of the other kind fails the case: `snapshot kind changed …; run tw-mock test --update-snapshots --filter "<case>"`. |
 | `returns` | For a `call` step: the callee's outputs by name (`returns: { roundId: R-1 }`); each is written to the target of its output mapping. Without it the targets are not changed. |
 | `steps` | Several steps in order: `- script: …`, `- gateway: …`, `- call: …`. The case stops at the first error. |
 | `each` | `{ <local name>: [values] }`: one case per value; several keys give every combination. |
@@ -585,6 +608,19 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.
 
+## Measured against BAW 23.0.2
+
+tw-mock's behaviour is measured, not guessed: the golden tests ran **140 synthetic probes and 10 gateway cases** on a BAW 23.0.2 server and in tw-mock, and compare them on every test run. Every result is the same, or a known difference with its reason: what still differs and why is in the table [Rhino vs V8](#rhino-vs-v8). What was not measured is lenient and says so ("assumed, lenient").
+
+**Other BAW versions are not measured.** If you run another version, run the golden app on it and share the results: [test/golden/README.md](test/golden/README.md) says how (the probes are synthetic: no data of yours is in them).
+
+## Limits
+
+- **No coach UI**: coaches, client-side scripts and the user interface are not run; only server-side scripts, assignments and gateway conditions.
+- **External systems are mocks**: a service a script calls returns what the test's stub says; no database, no REST or SOAP call, no BAW server is reached.
+- **Not a whole flow yet**: steps run one at a time or as a list of steps; a call node's input mappings are evaluated, the callee does not run.
+- **The sandbox is not a security boundary**: scripts run in `node:vm` ([Not a security sandbox](#not-a-security-sandbox)).
+
 ## Rhino vs V8
 
 BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tests (`test/golden/`) ran the same synthetic probes on BAW 23.0.2 and in tw-mock (8.6.6 and other versions are not measured).
@@ -645,4 +681,4 @@ Scripts run in `node:vm`, which is **not a security boundary**: a script can rea
 
 ## License
 
-Apache-2.0. The `tw-mock` bundle includes `yaml` (ISC), acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT).
+Apache-2.0. The `tw-mock` bundle includes `yaml` (ISC), acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT), with their dependencies: `THIRD_PARTY_NOTICES.txt` (written next to the bundle by the build, and on each release) lists them all with their licence texts.

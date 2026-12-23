@@ -1,0 +1,119 @@
+name: Docker image of tw-mock
+
+# Builds the image ghcr.io/selcukc34/tw-mock (node:20-alpine, runs as the
+# non-root user "node") from the tw-mock.cjs of a GitHub Release made by
+# release-tw-mock.yml: its SHA-256 is checked against the release's
+# tw-mock.cjs.sha256 first, so the image carries the released bytes. See
+# packages/tw-mock/docs/RELEASING.md.
+#
+# Run by hand only (Actions > Docker image of tw-mock):
+#   dry-run  download, check, build the image and try it (version, non-root,
+#            a check of an empty project); nothing pushed. Always runs first.
+#   publish  the same, then (environment tw-mock-docker, manual approval)
+#            push ghcr.io/selcukc34/tw-mock:X.Y.Z and :latest.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of a tw-mock release (X.Y.Z; the release tw-mock-vX.Y.Z must exist)
+        required: true
+        type: string
+      mode:
+        description: dry-run (build and try, nothing pushed) or publish (push after approval)
+        required: true
+        type: choice
+        default: dry-run
+        options: [dry-run, publish]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-tw-mock
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/selcukc34/tw-mock
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  dry-run:
+    name: Build and try the image (nothing pushed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the version
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "::error::\"$VERSION\" is not a version (X.Y.Z)."; exit 1
+          fi
+
+      - name: Download the release files and check the SHA-256
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p image
+          gh release download "tw-mock-v$VERSION" --repo "$GITHUB_REPOSITORY" --dir image \
+            --pattern tw-mock.cjs --pattern tw-mock.cjs.sha256 --pattern THIRD_PARTY_NOTICES.txt
+          (cd image && sha256sum -c tw-mock.cjs.sha256)
+          cp LICENSE image/
+
+      - name: Build
+        run: docker build --file packages/tw-mock/docker/Dockerfile --build-arg "VERSION=$VERSION" --tag "$IMAGE:$VERSION" image
+
+      - name: Try the image
+        run: |
+          got=$(docker run --rm "$IMAGE:$VERSION" --version)
+          if [ "$got" != "$VERSION" ]; then echo "::error::The image says $got, not $VERSION."; exit 1; fi
+          uid=$(docker run --rm --entrypoint id "$IMAGE:$VERSION" -u)
+          if [ "$uid" = "0" ]; then echo "::error::The image runs as root."; exit 1; fi
+          mkdir -p try && chmod 0777 try
+          docker run --rm -v "$PWD/try:/work" "$IMAGE:$VERSION" init
+          test -f try/tw-mock.config.json
+          docker image inspect "$IMAGE:$VERSION" --format '{{.Size}} bytes, user {{.Config.User}}'
+
+  publish:
+    name: Push the image
+    needs: dry-run
+    if: inputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Manual approval: the environment's required reviewers.
+    environment: tw-mock-docker
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the release files and check the SHA-256
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p image
+          gh release download "tw-mock-v$VERSION" --repo "$GITHUB_REPOSITORY" --dir image \
+            --pattern tw-mock.cjs --pattern tw-mock.cjs.sha256 --pattern THIRD_PARTY_NOTICES.txt
+          (cd image && sha256sum -c tw-mock.cjs.sha256)
+          cp LICENSE image/
+
+      - name: Build
+        run: docker build --file packages/tw-mock/docker/Dockerfile --build-arg "VERSION=$VERSION" --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" image
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          docker logout ghcr.io

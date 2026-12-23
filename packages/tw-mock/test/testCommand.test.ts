@@ -9,6 +9,7 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RESULTS_SCHEMA, runCli } from '../src/index';
+import { VERSION } from '../src/version';
 
 let twxBytes: Uint8Array;
 let dir: string;
@@ -179,7 +180,7 @@ describe('tw-mock test', () => {
     const { code, out } = await run('--json');
     expect(code).toBe(0);
     const doc = JSON.parse(out);
-    expect(doc).toMatchObject({ schema: RESULTS_SCHEMA, version: '0.0.0', summary: { files: 2, fileErrors: 0, cases: 5, passed: 5, failed: 0, errors: 0 } });
+    expect(doc).toMatchObject({ schema: RESULTS_SCHEMA, version: VERSION, summary: { files: 2, fileErrors: 0, cases: 5, passed: 5, failed: 0, errors: 0 } });
     expect(doc.files.map((f: { file: string; twx: string }) => [f.file, f.twx])).toEqual([
       ['tests/price-order.tw.yaml', 'exports/OrderApp.twx'],
       ['tests/quote.tw.yaml', 'exports/OrderApp.twx'],

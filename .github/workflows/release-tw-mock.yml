@@ -1,0 +1,170 @@
+name: Release tw-mock
+
+# A tw-mock release (see packages/tw-mock/docs/RELEASING.md): a GitHub Release
+# tagged tw-mock-vX.Y.Z with one file, tw-mock.cjs (Node.js 20 or later; twx-kit
+# and every dependency inside), its SHA-256 and THIRD_PARTY_NOTICES.txt; the
+# notes are the version's section of packages/tw-mock/CHANGELOG.md. Not
+# published to npm. The Docker image is docker-tw-mock.yml, run by hand after.
+#
+# Runs when a tag tw-mock-vX.Y.Z is pushed, or by hand (Actions > Release
+# tw-mock): mode dry-run builds, checks and keeps the files as a workflow
+# artifact (nothing released); mode release releases a tag that is pushed.
+# The tags do not match release.yml's "v*" (Lanescope), which matches from the
+# start of the tag name.
+
+on:
+  push:
+    tags: ['tw-mock-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (X.Y.Z, the version in packages/tw-mock/package.json)
+        required: true
+        type: string
+      mode:
+        description: dry-run (build and check, nothing released) or release (the tag tw-mock-vX.Y.Z must be pushed)
+        required: true
+        type: choice
+        default: dry-run
+        options: [dry-run, release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tw-mock
+  cancel-in-progress: false
+
+jobs:
+  check-version:
+    name: Check the version against packages/tw-mock
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Check version, tag and CHANGELOG
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            version="${REF_NAME#tw-mock-v}"
+            release=true
+          else
+            version="$INPUT_VERSION"
+            release=$([ "$INPUT_MODE" = "release" ] && echo true || echo false)
+          fi
+          if [ "$release" = "true" ]; then
+            node packages/tw-mock/scripts/release.mjs check "$version" --release
+          else
+            node packages/tw-mock/scripts/release.mjs check "$version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: check-version
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build tw-mock.cjs
+    needs: [check-version, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 20 (the oldest the file supports)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build -w tw-mock
+
+      - name: Check the file
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          mkdir -p release-files
+          cp packages/tw-mock/dist/tw-mock.cjs packages/tw-mock/dist/THIRD_PARTY_NOTICES.txt release-files/
+          cd release-files
+          got=$(node tw-mock.cjs --version)
+          if [ "$got" != "$VERSION" ]; then echo "::error::tw-mock.cjs says $got, not $VERSION."; exit 1; fi
+          # Runs on its own: no node_modules next to it.
+          node tw-mock.cjs --help > /dev/null
+          sha256sum tw-mock.cjs > tw-mock.cjs.sha256
+          sha256sum -c tw-mock.cjs.sha256
+          cat tw-mock.cjs.sha256
+
+      - name: Release notes
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          node packages/tw-mock/scripts/release.mjs notes "$VERSION" release-notes.md
+          cat release-notes.md
+
+      - name: Keep the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tw-mock-release
+          path: |
+            release-files/
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Create the GitHub Release
+    needs: [check-version, build]
+    if: needs.check-version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tw-mock-release
+          path: .
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          # --latest=false: the repository's latest release stays Lanescope's.
+          gh release create "tw-mock-v$VERSION" \
+            release-files/tw-mock.cjs release-files/tw-mock.cjs.sha256 release-files/THIRD_PARTY_NOTICES.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "tw-mock $VERSION" \
+            --notes-file release-notes.md \
+            --latest=false \
+            --verify-tag

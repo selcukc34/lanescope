@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 - (unreleased)
+
+The first release: a single `tw-mock.cjs` file (Node 20 or later) with its SHA-256 on the GitHub release, and a Docker image `ghcr.io/selcukc34/tw-mock`. Not published to npm.
 
 ### Changed: tw-mock does what BAW 23.0.2 does (measured by the golden tests)
 
-A script that would fail on BAW now fails in tw-mock. Every `todo` known difference is mocked; the golden tests compare 177 probe and gateway results and every one is the same or a known difference with its reason (`rhino` or `mock`). **This changes results:** run `tw-mock test` and read the failures before updating snapshots.
+A script that would fail on BAW now fails in tw-mock. Every `todo` known difference is mocked; the golden tests compare the 150 results measured on BAW 23.0.2 (140 probes, 10 gateway cases) and every one is the same or a known difference with its reason (`rhino` or `mock`). **This changes results:** run `tw-mock test` and read the failures before updating snapshots.
 
 - **Fatal errors** (`TwMockFatalError`): errors a script's try/catch does not catch on BAW end the case even when the script catches them, and the case says "fatal on BAW: <BAW class>: <message>". They come from an undeclared `tw.local` name (read, write, `in`), for-in over `tw.local`, a field a business object does not declare, a value of another type in a business object field or in a list element of a System Data type, writing `listLength` of a list, an unknown `tw.object.<Type>`, and an empty gateway condition (`NullJavaScriptException`, was a `TwMockError`). An object without a signature as twx-kit reads it (no input and no output) is not checked for undeclared names; its cases warn "signature not readable, undeclared-name check off" and `tw-mock check` lists it in a note.
 - **Conversions on assignment** to a typed `tw.local` variable: `"12"` to Integer `12`, `"1.5"` to Decimal, `"false"` to Boolean; a measured mismatch is a catchable `TwMockTypeMismatchError` (`7.9` to Integer, `12` to String, `0` to Boolean, text to Date). A JavaScript array assigned to a list variable or a list field becomes a list.
@@ -14,10 +16,13 @@ A script that would fail on BAW now fails in tw-mock. Every `todo` known differe
 - **Lists**: for-in visits nothing in a script; reading past the end (or at −1) gives `null`; writing past the end fills the gap with `null`.
 - **`tw.object.Map`** has `isEmpty`; `JSON.stringify` of a Map in a script is `{}`. **`tw.object.Date`** (and a Date variable) has TWDate's `format`, `parse` and `formatDate` (Java `SimpleDateFormat` letters).
 - **`tw.system.process` is `undefined` in a service flow** (a BPD keeps it): pass `system: { process: … }` to stand for a call from a process; scaffold writes it, with a note, for a service whose script reads it.
+- **Chain cases' shape snapshots record the gateway path** they took: another way through the gateways is a change of structure (`path changed: ["Priced"] → ["Unpriced"]`). **Existing shape snapshots need `tw-mock test --update-snapshots`** (they fail with `path added: …` until then).
 - Existing tests that relied on the old behaviour: writing `listLength`, for-in over a list, `tw.epv` values compared as numbers, scripts that wrote names the service does not declare, a chain case whose text value now converts to the Decimal it is written to (it no longer breaks, as on BAW).
 
 ### Added
 
+- **Distribution**: `tw-mock.cjs` (Node.js 20 or later, `engines` says so) with `tw-mock.cjs.sha256` and `THIRD_PARTY_NOTICES.txt` on a GitHub Release tagged `tw-mock-vX.Y.Z` (`.github/workflows/release-tw-mock.yml`; notes from this file), and the Docker image `ghcr.io/selcukc34/tw-mock` (`node:20-alpine`, non-root; `.github/workflows/docker-tw-mock.yml`, by hand, dry run first, approval before the push). `npm run build` writes `dist/THIRD_PARTY_NOTICES.txt` from esbuild's metafile. See `docs/RELEASING.md`.
+- README: what tw-mock is for (a change in one step that breaks what a later step receives), a 5-minute start, "Measured against BAW 23.0.2", and its limits.
 - `expect: { fatal: true }` (or a part of the message) in a test file: the case stops with an error that stops the script on BAW; `expect.error` matches a fatal error's text too. The results file holds `fatal: { bawClass, message }` for such a case.
 - Lint rule `epv-value` (`tw-mock check`): an EPV value used in arithmetic, a comparison or as a condition without `Number()` or `String()` ("EPV values are objects on BAW; wrap with Number()/String()").
 - Library: `TwMockFatalError`, `TwMockTypeMismatchError`, `BAW_ERRORS`, `TwEpvVariable`, `isEpvVariable`, `asTwDate`, `isTwDate`; `TwMockScriptError.fatal`.
