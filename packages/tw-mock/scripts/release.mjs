@@ -69,7 +69,7 @@ export function releaseNotes(section, version) {
     '',
     '---',
     '',
-    `**Files:** \`tw-mock.cjs\` (one file, Node.js 20 or later; twx-kit and every dependency inside), \`tw-mock.cjs.sha256\`, \`THIRD_PARTY_NOTICES.txt\`.`,
+    `**Files:** \`tw-mock.cjs\` (one file, Node.js 22 or later, Node 20 still works but is end-of-life; twx-kit and every dependency inside), \`tw-mock.cjs.sha256\`, \`THIRD_PARTY_NOTICES.txt\`.`,
     '',
     '```sh',
     'sha256sum -c tw-mock.cjs.sha256',
