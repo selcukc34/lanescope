@@ -36,7 +36,7 @@ Packages import each other by package name only (for example `'twx-kit'`), never
 
 ## Build and test
 
-Requires Node.js 20 or later (CI uses Node.js 22). Run everything from the repository root:
+Requires Node.js 22 or later (CI uses Node.js 22). Run everything from the repository root:
 
 ```sh
 npm ci                # install the exact locked dependencies of every package

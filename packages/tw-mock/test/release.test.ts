@@ -98,9 +98,9 @@ describe('the release workflows', () => {
     expect(tryIt).toContain('v24.*');
   });
 
-  it('CI runs the tw-mock tests on Node.js 20, 22 and 24', () => {
+  it('CI runs the tw-mock tests on Node.js 22 and 24', () => {
     const job = workflow('ci.yml').jobs['tw-mock-node'];
-    expect(job.strategy.matrix.node).toEqual([20, 22, 24]);
+    expect(job.strategy.matrix.node).toEqual([22, 24]);
     expect(job.strategy['fail-fast']).toBe(false);
     expect(JSON.stringify(job.steps)).toContain('npm test -w tw-mock');
   });

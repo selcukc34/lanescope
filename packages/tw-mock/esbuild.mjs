@@ -1,4 +1,4 @@
-// Builds the command line tool: dist/tw-mock.cjs (Node 20 or later,
+// Builds the command line tool: dist/tw-mock.cjs (Node 22 or later,
 // CommonJS, one file with twx-kit, acorn, yaml and their dependencies
 // bundled), the "tw-mock" bin, and dist/THIRD_PARTY_NOTICES.txt (the
 // licences of the bundled npm packages, from the build's metafile; see
@@ -19,7 +19,7 @@ const result = await esbuild.build({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  target: 'node20',
+  target: 'node22',
   banner: { js: '#!/usr/bin/env node' },
   legalComments: 'eof',
   sourcesContent: false,

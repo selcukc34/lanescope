@@ -480,7 +480,7 @@ Lanescope lives in `packages/lanescope/` of the [lanescope repository](https://g
 
 ### Build
 
-Requires Node.js 20 or later. Run these from the repository root:
+Requires Node.js 22 or later. Run these from the repository root:
 
 ```sh
 npm ci                        # install every workspace package

@@ -108,7 +108,7 @@ A `.twx` stored with Git LFS is a pointer in git. When `git lfs` is installed (G
 - A pull request lists at most 3,000 changed files through the API; changes past that are not seen.
 - A comment holds at most 65,536 characters: object sections are dropped from the end and a line says how many ("12 more objects, see the full report").
 - Exports are read with size limits (file, entries, total), so a crafted archive stops early.
-- Node.js 20 or later on the runner (GitHub-hosted runners have it); otherwise the action sets up Node.js 24.
+- Node.js 22 or later on the runner (GitHub-hosted runners have it); otherwise the action sets up Node.js 24.
 
 ## License
 

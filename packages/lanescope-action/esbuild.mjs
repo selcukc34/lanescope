@@ -34,7 +34,7 @@ export async function buildAction({ distDir = path.join(PACKAGE, 'dist'), uiDir 
     bundle: true,
     platform: 'node',
     format: 'cjs',
-    target: 'node20',
+    target: 'node22',
     define: { __TWX_DIFF_REPORT_UI__: JSON.stringify({ script: ui.script, style: ui.style }) },
     // Licence comments of the bundled packages stay, at the end of the file
     // (they have none today; THIRD_PARTY_NOTICES.txt holds their licences).

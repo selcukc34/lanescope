@@ -116,8 +116,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # tw-mock.cjs runs on the user's Node.js: its tests on each line from the
-  # oldest still in use (20, end-of-life) to the newest LTS (24).
+  # tw-mock.cjs runs on the user's Node.js: its tests on each line it
+  # supports (engines ">=22"), from the oldest to the newest LTS (24).
   tw-mock-node:
     name: tw-mock tests on Node.js ${{ matrix.node }}
     runs-on: ubuntu-latest
@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24]
+        node: [22, 24]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

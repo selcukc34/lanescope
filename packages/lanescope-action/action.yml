@@ -69,14 +69,14 @@ outputs:
 runs:
   using: composite
   steps:
-    # The bundle needs Node.js 20 or later. GitHub-hosted runners have it on
-    # PATH; elsewhere Node.js 24 is set up.
+    # The bundle needs Node.js 22 or later. GitHub-hosted runners have it on
+    # PATH; elsewhere (or with an older Node.js) Node.js 24 is set up.
     - name: Check Node.js
       id: node
       shell: bash
       run: |
         major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-        if [ "$major" -ge 20 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+        if [ "$major" -ge 22 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
 
     - name: Set up Node.js
       if: steps.node.outputs.ok != 'true'

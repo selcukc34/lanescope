@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Needs Node.js 22 or later on the runner (was 20; Node.js 20 reached end-of-life in April 2026): with an older Node.js on `PATH`, the action sets up Node.js 24. The bundle is built for `node22`.
+
 ## 1.0.0 - 2026-12-19
 
 First release.
