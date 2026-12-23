@@ -27,7 +27,7 @@ export type SnapshotKind = 'values' | 'shape';
 
 /** The snapshot of one case. Keys appear in this order in the file. */
 export interface CaseSnapshot {
-  /** "shape": local and the call inputs hold shapes (shape.ts), no path, a BPM error by code; left out for values. */
+  /** "shape": local and the call inputs hold shapes (shape.ts), the path as it is, a BPM error by code; left out for values. */
   kind?: 'shape';
   local: Record<string, unknown>;
   /** The target of each gateway decided, in order. */
@@ -96,6 +96,8 @@ export function snapshotChanges(before: unknown, after: unknown): SnapshotChange
   const a = isPlainObject(after) ? after : {};
   if (snapshotKind(b) === 'shape' || snapshotKind(a) === 'shape') {
     diffShape(b.local ?? {}, a.local ?? {}, 'tw.local', LOCAL_PHRASES, out);
+    // The way through the gateways is structure: another way runs other steps.
+    diffPart(b.path, a.path, 'path', out);
     diffPart(b.throws, a.throws, 'BPM error', out);
     diffShapeCalls(b.calls, a.calls, out);
     return out;

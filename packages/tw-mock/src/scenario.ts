@@ -532,7 +532,7 @@ function runCase(object: TwMockService | TwMockProcess, c: ExpandedCase, options
   }
   if (r.scriptError?.sourceLine !== undefined) detail(r, `${r.scriptError.line} | ${r.scriptError.sourceLine.trim()}`, true);
 
-  r.snapshot = kind === 'shape' ? shapeSnapshotOf(tw, r.thrown, callShapes) : snapshotOf(tw, decisions, r.thrown, calls);
+  r.snapshot = kind === 'shape' ? shapeSnapshotOf(tw, decisions, r.thrown, callShapes) : snapshotOf(tw, decisions, r.thrown, calls);
   if (c.expect === undefined) r.snapshotKind = kind;
   const e = c.expect;
   if (e === undefined) {
@@ -587,9 +587,12 @@ function failureOf(err: TwMockScriptError, runners: readonly Runner[]): ScriptFa
   return out;
 }
 
+/** The target of each gateway decided, in order. */
+const pathOf = (decisions: ReadonlyArray<{ decision: GatewayDecision }>): string[] => decisions.map(({ decision }) => decision.targetName || decision.name || decision.targetId);
+
 function snapshotOf(tw: Tw | undefined, decisions: ReadonlyArray<{ decision: GatewayDecision }>, thrown: CaseResult['thrown'], calls: readonly ServiceCall[]): CaseSnapshot {
   const snap: CaseSnapshot = { local: (tw ? toSnapshotValue(tw.local) : {}) as Record<string, unknown> };
-  if (decisions.length > 0) snap.path = decisions.map(({ decision }) => decision.targetName || decision.name || decision.targetId);
+  if (decisions.length > 0) snap.path = pathOf(decisions);
   if (thrown) snap.throws = thrown.message !== undefined ? { code: thrown.code, message: thrown.message } : { code: thrown.code };
   if (calls.length > 0) {
     const byService: Record<string, unknown[]> = {};
@@ -604,10 +607,16 @@ export function snapshotKindOf(c: Pick<ScenarioCase, 'name' | 'snapshot'>): Snap
   return c.snapshot ?? (/^chain:/.test(c.name) ? 'shape' : 'values');
 }
 
-/** A shape snapshot: the shape of tw.local, the BPM error's code, the distinct shapes of each service's call inputs. */
-function shapeSnapshotOf(tw: Tw | undefined, thrown: CaseResult['thrown'], calls: ReadonlyArray<{ service: string; shape: Shape }>): CaseSnapshot {
+/** A shape snapshot: the shape of tw.local, the gateway path taken (another way is a change of structure), the BPM error's code, the distinct shapes of each service's call inputs. */
+function shapeSnapshotOf(
+  tw: Tw | undefined,
+  decisions: ReadonlyArray<{ decision: GatewayDecision }>,
+  thrown: CaseResult['thrown'],
+  calls: ReadonlyArray<{ service: string; shape: Shape }>,
+): CaseSnapshot {
   const local = tw ? shapeOf(tw.local) : {};
   const snap: CaseSnapshot = { kind: 'shape', local: (local && typeof local === 'object' && !Array.isArray(local) ? local : {}) as Record<string, unknown> };
+  if (decisions.length > 0) snap.path = pathOf(decisions);
   if (thrown) snap.throws = { code: thrown.code };
   if (calls.length > 0) {
     const byService: Record<string, Shape[]> = {};

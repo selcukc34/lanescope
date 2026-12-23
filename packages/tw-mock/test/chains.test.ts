@@ -132,6 +132,8 @@ describe('export → scaffold → test → changed writer → test', () => {
     // Chains keep the shape: types, nulls, the call's inputs; single steps the values.
     const snap = read(path.join(dir, 'tests', '__snapshots__', 'data-flow-order.snap.yaml'));
     expect(snap).toContain(['  "chain: Apply Discount → Book Round (inputs)":', '    kind: shape', '    local:', '      amount: number', '      bookingId: undefined'].join('\n'));
+    // The way through the gateways is kept as it is: another way would be a change of structure.
+    expect(snap).toMatch(/ {2}"chain: Apply Discount → Book Round \(inputs\)":\n(?: {4}.*\n)* {4}path:\n {6}- Log Order\n {6}- Apply Discount\n/);
     expect(snap).toMatch(/calls:\n\s+Book Round:\n\s+- amount: number\n\s+mode: text\n\s+note: "null"\n/);
     expect(snap).toMatch(/ {2}Compute Total:\n {4}local:\n(?: {6}.*\n)* {6}total: 120\n/);
 
