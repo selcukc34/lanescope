@@ -3,7 +3,7 @@
 // run-time warning when a script reads listLength of such a value.
 
 import { describe, expect, it } from 'vitest';
-import { createTw, lintScript, nativeListMessage, NATIVE_LIST_LENGTH_WARNING, runScript, twWarnings } from '../src/index';
+import { createTw, lintScript, nativeListMessage, NATIVE_LIST_LENGTH_WARNING, runScript, twWarnings, type LintType, type LintTypes } from '../src/index';
 
 const lint = (...lines: string[]) => lintScript(lines.join('\n')).map((f) => [f.line, f.column, f.message]);
 
@@ -14,8 +14,11 @@ describe('lintScript', () => {
   });
 
   it('follows property paths, tw.local too, and object literals', () => {
-    expect(lint('x.users = [];', 'log.info(x.users.listLength);')).toEqual([[2, 18, nativeListMessage('listLength', 'array')]]);
-    expect(lint('tw.local.rows = [];', 'tw.local.rows.insertIntoList(0, "a");')).toEqual([[2, 15, nativeListMessage('insertIntoList', 'array')]]);
+    // Without types, the target's type is not known: the finding says so.
+    expect(lint('x.users = [];', 'log.info(x.users.listLength);')).toEqual([[2, 18, nativeListMessage('listLength', 'array', true)]]);
+    expect(lint('tw.local.rows = [];', 'tw.local.rows.insertIntoList(0, "a");')).toEqual([[2, 15, nativeListMessage('insertIntoList', 'array', true)]]);
+    expect(lint('var role = {};', 'role.users = [];', 'role.users.listLength;')).toEqual([[3, 12, nativeListMessage('listLength', 'array')]]);
+    expect(lint('var role = {};', 'role.a.users = [];', 'role.a.users.listLength;')).toEqual([[3, 14, nativeListMessage('listLength', 'array')]]);
     expect(lint('var o = {};', 'o.removeIndex(0);', 'var n = o.listToNativeArray();').map(([, , m]) => m)).toEqual([nativeListMessage('removeIndex', 'object'), nativeListMessage('listToNativeArray', 'object')]);
     expect(nativeListMessage('removeIndex', 'array')).toBe('removeIndex is not a function on a JavaScript array (the script fails); use .splice(index, 1), or create the list with new tw.object.listOf.<Type>()');
   });
@@ -35,6 +38,45 @@ describe('lintScript', () => {
     expect(lint('const a = [];', 'a.listLength;')).toHaveLength(1);
     expect(lint('var a = [;')).toEqual([]);
     expect(lintScript('', {})).toEqual([]);
+  });
+});
+
+describe('lintScript with types: an array given to a typed list is a list on BAW', () => {
+  // ids: List of String, name: String, order: Order; Order { tags: List of String, item: Item, note: String }; Item { codes: List of String }.
+  const locals: Record<string, LintType> = { ids: { type: 'String', isList: true }, name: { type: 'String', isList: false }, order: { type: 'Order', isList: false } };
+  const fields: Record<string, Record<string, LintType>> = {
+    Order: { tags: { type: 'String', isList: true }, item: { type: 'Item', isList: false }, note: { type: 'String', isList: false } },
+    Item: { codes: { type: 'String', isList: true } },
+  };
+  const types: LintTypes = { local: (n) => locals[n], field: (t, f) => fields[t]?.[f] };
+  const typed = (...lines: string[]) => lintScript(lines.join('\n'), { types }).map((f) => [f.line, f.column, f.message]);
+
+  it('a list variable of tw.local, a list field of tw.local, of new tw.object.<T>() and of an alias: no finding', () => {
+    expect(typed('tw.local.ids = ["1", "2"];', 'for (var i = 0; i < tw.local.ids.listLength; i++) {}')).toEqual([]);
+    expect(typed('tw.local.order.tags = [];', 'tw.local.order.tags.listLength;')).toEqual([]);
+    expect(typed('tw.local.order.item.codes = [];', 'tw.local.order.item.codes.insertIntoList(0, "a");')).toEqual([]);
+    expect(typed('var b = new tw.object.Order();', 'b.tags = ["a", "b"];', 'b.tags.listLength;')).toEqual([]);
+    expect(typed('var b = new tw.object.toolkit.ACR.Order();', 'b.item.codes = [];', 'b.item.codes.listLength;')).toEqual([]);
+    expect(typed('var b = tw.local.order;', 'b.tags = [];', 'b.tags.listLength;')).toEqual([]);
+  });
+
+  it('a target that is not a list, or a plain variable: the finding stays', () => {
+    expect(typed('tw.local.name = [];', 'tw.local.name.listLength;')).toEqual([[2, 15, nativeListMessage('listLength', 'array')]]);
+    expect(typed('tw.local.order.note = [];', 'tw.local.order.note.listLength;')).toEqual([[2, 21, nativeListMessage('listLength', 'array')]]);
+    expect(typed('var a = tw.local.ids;', 'a = [];', 'a.listLength;')).toEqual([[3, 3, nativeListMessage('listLength', 'array')]]);
+  });
+
+  it('a type that is not known: the finding says so', () => {
+    const unknown = nativeListMessage('listLength', 'array', true);
+    expect(unknown).toBe('the value may be a JavaScript array here (type unknown); listLength is then undefined (the loop never runs); use .length, or create the list with new tw.object.listOf.<Type>()');
+    expect(typed('tw.local.other = [];', 'tw.local.other.listLength;')).toEqual([[2, 16, unknown]]);
+    expect(typed('tw.local.order.missing = [];', 'tw.local.order.missing.listLength;')).toEqual([[2, 24, unknown]]);
+    expect(typed('var b = new tw.object.Unknown();', 'b.tags = [];', 'b.tags.listLength;')).toEqual([[3, 8, unknown]]);
+    expect(typed('b.tags = [];', 'b.tags.listLength;')).toEqual([[2, 8, unknown]]);
+    // An object given to a typed list: not measured.
+    expect(typed('tw.local.ids = {};', 'tw.local.ids.listLength;')).toEqual([[2, 14, nativeListMessage('listLength', 'object', true)]]);
+    // Another assignment ends what a variable's type was.
+    expect(typed('var b = new tw.object.Order();', 'b = x;', 'b.tags = [];', 'b.tags.listLength;')).toEqual([[4, 8, unknown]]);
   });
 });
 

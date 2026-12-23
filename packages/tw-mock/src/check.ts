@@ -5,7 +5,7 @@
 import { checkEs5, LINE_BREAK, type Es5Finding } from './es5';
 import { isGeneratedDefault } from './generated';
 import { analyzeScript } from './analyze';
-import { lintScript } from './lint';
+import { lintScript, type LintTypes } from './lint';
 import type { EmptyScript, ScriptEntry } from './scripts';
 
 export interface CheckOptions {
@@ -25,6 +25,9 @@ export interface CheckOptions {
  * variables twx-kit does not read (no undeclared-local check there).
  */
 export type DeclaredNames = (scope: string, objectId: string) => ReadonlySet<string> | undefined;
+
+/** The types lint looks up for an object (its tw.local variables, business objects); undefined: not known. */
+export type LintTypesOf = (scope: string, objectId: string) => LintTypes | undefined;
 
 /** A script entry checked only for undeclared names (a call's input or output mapping): not counted as a script. */
 export interface MappingEntry extends ScriptEntry {
@@ -89,8 +92,12 @@ export function sourceLineOf(problem: CheckProblem): string | undefined {
   return (problem as { [SOURCE_LINE]?: string })[SOURCE_LINE];
 }
 
-/** Checks the given scripts (client-side ones only with includeClientSide); `empty`: the empty script tasks, listed in the result. */
-export function checkScripts(entries: readonly ScriptEntry[], options: CheckOptions, empty: readonly EmptyScript[] = [], declaredOf?: DeclaredNames): CheckResult {
+/**
+ * Checks the given scripts (client-side ones only with includeClientSide);
+ * `empty`: the empty script tasks, listed in the result; `typesOf`: the types
+ * lint looks up (an array given to a typed list is a list on BAW).
+ */
+export function checkScripts(entries: readonly ScriptEntry[], options: CheckOptions, empty: readonly EmptyScript[] = [], declaredOf?: DeclaredNames, typesOf?: LintTypesOf): CheckResult {
   const problems: CheckProblem[] = [];
   let checked = 0;
   let withProblems = 0;
@@ -101,12 +108,13 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
     const mappingOnly = (entry as Partial<MappingEntry>).mappingOnly === true;
     if (!mappingOnly) checked++;
     const declared = options.lint ? declaredOf?.(entry.scope, entry.objectId) : undefined;
+    const types = options.lint ? typesOf?.(entry.scope, entry.objectId) : undefined;
     const what = `${entry.objectKind === 'bpd' ? 'process' : 'service'} ${JSON.stringify(entry.objectName)}`;
     let found = false;
     for (const part of entry.parts) {
       const findings = [
         ...(options.es5 && !mappingOnly ? checkEs5(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'es5' as const })) : []),
-        ...(options.lint && !mappingOnly ? lintScript(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'lint' as const })) : []),
+        ...(options.lint && !mappingOnly ? lintScript(part.text, { kind: part.checkKind, types }).map((f) => ({ ...f, check: 'lint' as const })) : []),
         ...(declared ? undeclaredFindings(part.text, part.checkKind, declared, what).map((f) => ({ ...f, check: 'lint' as const })) : []),
       ].sort((a, b) => a.line - b.line || a.column - b.column);
       for (const finding of findings) {

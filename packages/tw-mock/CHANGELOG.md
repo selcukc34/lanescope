@@ -79,6 +79,7 @@ A script that would fail on BAW now fails in tw-mock. Every `todo` known differe
 ### Changed
 
 - Measured on BAW 23.0.2 (golden tests): in a service, a variable without a default (input, output or private variable) is `undefined`, not `null`; a field of `new tw.object.<BO>()` without a default is `null`, list fields too (was `undefined`). BPDs keep the old rule (not measured). **Existing snapshots change**: a variable that is now `undefined` is no longer written (`customerId: null` lines go), so `tw-mock test` reports those cases as changed; review and run `tw-mock test --update-snapshots`.
+- `check` (lint `twlist-on-native`) no longer flags an array given to a typed list: a list variable of `tw.local` or a list field of a business object of known type (`b.tags = ['a']` after `var b = new tw.object.Item()`). BAW makes the array a list (measured on BAW 23.0.2). Where the target's type is not known the finding stays, worded "may be a JavaScript array here (type unknown)"; a plain variable or a field of a JavaScript object keeps the finding as before.
 - `Object.prototype.toString` of a list is `[object TWObject]` (was `[object TWList]`) and of a `tw.object.Map` `[object tw_object_Map]`, as on BAW.
 
 - Scaffolded file names split camelCase (`TestServiceFlow` → `test-service-flow.tw.yaml`, `HTTPClient` → `http-client.tw.yaml`); a file named before is kept under its name.

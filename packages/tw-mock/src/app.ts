@@ -14,6 +14,7 @@
 import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxIssue, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxRef, type TwxService, type TwxVariable } from 'twx-kit';
 import { isTwList } from './list';
 import { checkScripts, type CheckOptions, type CheckResult, type MappingEntry } from './check';
+import type { LintType, LintTypes } from './lint';
 import { TwMockError, type TwMockScriptSource } from './errors';
 import { decideGateway, gatewayCompile, type GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
@@ -175,8 +176,17 @@ export class TwMockApp {
     // undeclared-local: the names each object declares (objects whose variables twx-kit reads), and its calls' mappings.
     const declared = new Map<string, Set<string>>();
     const mappings = new Map<string, MappingEntry[]>();
+    // twlist-on-native: the types of each object's variables (none for an object without a signature) and of business object fields.
+    const types = new Map<string, LintTypes>();
+    const typeOf = (v: { type?: TwxRef; isList: boolean }): LintType => ({ type: typeNameOf(this.registry, v.type), isList: v.isList });
+    const field = (typeName: string, name: string): LintType | undefined => {
+      const f = this.registry.byName.get(typeName)?.fields.find((x) => x.name === name);
+      return f ? typeOf(f) : undefined;
+    };
     for (const { scope, file } of files) {
       for (const m of flowObjectsOf(file)) {
+        const locals = new Map(hasSignature(m, file.issues) ? [...m.inputs, ...m.outputs, ...m.variables].map((v) => [v.name, typeOf(v)] as const) : []);
+        types.set(`${scope}\u0000${m.id}`, { local: (name) => locals.get(name), field });
         if (!hasSignature(m, file.issues)) continue;
         declared.set(`${scope}\u0000${m.id}`, new Set([...m.inputs, ...m.outputs, ...m.variables].map((v) => v.name)));
         mappings.set(`${scope}\u0000${m.id}`, mappingEntries(scope, m));
@@ -195,7 +205,13 @@ export class TwMockApp {
       }
     }
     for (const [key, list] of mappings) if (!added.has(key)) withMappings.push(...list);
-    const result = checkScripts(withMappings, options, await this.emptyScripts({ includeToolkits }), (scope, objectId) => declared.get(`${scope}\u0000${objectId}`));
+    const result = checkScripts(
+      withMappings,
+      options,
+      await this.emptyScripts({ includeToolkits }),
+      (scope, objectId) => declared.get(`${scope}\u0000${objectId}`),
+      (scope, objectId) => types.get(`${scope}\u0000${objectId}`),
+    );
     // The objects with scripts whose signature twx-kit does not read: a note (tw-mock test does not check their tw.local names).
     const withScripts = new Set(scripts.filter((e) => !e.clientSide || options.includeClientSide).map((e) => `${e.scope}\u0000${e.objectId}`));
     for (const { scope, file } of files) {

@@ -33,7 +33,7 @@ export { asTwDate, isTwDate } from './twdate';
 export { checkEs5, EXPRESSION_KINDS, ES5_FEATURES, RHINO_ACCEPTS, type Es5Finding, type Es5Options } from './es5';
 export { sourceLineOf, type CheckOptions, type CheckProblem, type CheckResult } from './check';
 export type { EmptyScript, ScriptEntry, ScriptPart } from './scripts';
-export { lintScript, nativeListMessage, type LintFinding } from './lint';
+export { lintScript, nativeListMessage, type LintFinding, type LintType, type LintTypes } from './lint';
 export { isGeneratedDefault } from './generated';
 export { NATIVE_LIST_LENGTH_WARNING } from './vm';
 export { extractScripts, type ExtractedFile, type ExtractOptions, type ExtractResult } from './extract';
