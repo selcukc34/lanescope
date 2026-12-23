@@ -9,7 +9,7 @@ const LANESCOPE = 'packages/lanescope';
 const NODE_BUILTINS = [...new Set(builtinModules.flatMap((m) => (m.startsWith('_') ? [] : [m, `node:${m}`])))];
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/out/**', '**/node_modules/**', '**/*.vsix', 'local/**'] },
+  { ignores: ['**/dist/**', '**/out/**', '**/node_modules/**', '**/*.vsix', 'local/**', '.github/modernize/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
