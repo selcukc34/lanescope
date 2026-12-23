@@ -115,3 +115,39 @@ jobs:
           path: local/output/lanescope-browser/lanescope-browser-*.zip
           if-no-files-found: error
           retention-days: 14
+
+  # tw-mock.cjs runs on the user's Node.js: its tests on each line from the
+  # oldest still in use (20, end-of-life) to the newest LTS (24).
+  tw-mock-node:
+    name: tw-mock tests on Node.js ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test tw-mock
+        run: npm test -w tw-mock
+
+      - name: Build and run tw-mock.cjs
+        run: |
+          npm run build -w tw-mock
+          node packages/tw-mock/dist/tw-mock.cjs --version
+          node packages/tw-mock/scripts/smoke-project.mjs local/output/tw-mock/smoke-node
+          cd local/output/tw-mock/smoke-node
+          node ../../../../packages/tw-mock/dist/tw-mock.cjs test

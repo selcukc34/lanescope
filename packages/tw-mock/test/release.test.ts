@@ -2,7 +2,8 @@
 // (scripts/notices.mjs) and the workflows that use them: a tw-mock tag never
 // starts Lanescope's release, the notes come from the CHANGELOG.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +11,9 @@ import { describe, expect, it } from 'vitest';
 import { changelogSection, checkVersion, releaseNotes, ReleaseError, tagOf } from '../scripts/release.mjs';
 // @ts-expect-error: plain JavaScript (scripts/*.mjs), no types.
 import { bundledPackages, renderNotices } from '../scripts/notices.mjs';
+// @ts-expect-error: plain JavaScript (scripts/*.mjs), no types.
+import { writeSmokeProject } from '../scripts/smoke-project.mjs';
+import { runCli } from '../src/index';
 import { VERSION } from '../src/version';
 
 const PACKAGE = path.join(__dirname, '..');
@@ -71,10 +75,58 @@ describe('the release workflows', () => {
     expect(JSON.stringify(docker.jobs['dry-run'])).not.toContain('docker push');
   });
 
-  it('the image: node:20-alpine, not root', () => {
+  it('the image: node:24-alpine pinned by digest, not root, its digest kept up to date by Dependabot', () => {
     const dockerfile = readFileSync(path.join(PACKAGE, 'docker', 'Dockerfile'), 'utf8');
-    expect(dockerfile).toMatch(/^FROM node:20-alpine$/m);
+    expect(dockerfile).toMatch(/^FROM node:24-alpine@sha256:[0-9a-f]{64}$/m);
+    expect(dockerfile.match(/^FROM /gm)).toHaveLength(1);
     expect(dockerfile).toMatch(/^USER node$/m);
+    // The folder exists before the 0444 files are copied in, so it stays enterable.
+    expect(dockerfile.indexOf('RUN mkdir -p /opt/tw-mock\n')).toBeGreaterThan(0);
+    expect(dockerfile.indexOf('RUN mkdir -p /opt/tw-mock\n')).toBeLessThan(dockerfile.indexOf('COPY --chmod=0444'));
+    const dependabot = parse(readFileSync(path.join(ROOT, '.github', 'dependabot.yml'), 'utf8'));
+    expect(dependabot.updates).toContainEqual(expect.objectContaining({ 'package-ecosystem': 'docker', directory: '/packages/tw-mock/docker' }));
+  });
+
+  it('the dry run tries the image on Node.js 24: --version, init, check and test on the smoke project', () => {
+    const steps = workflow('docker-tw-mock.yml').jobs['dry-run'].steps as { name: string; run?: string }[];
+    const names = steps.map((s) => s.name);
+    expect(names.indexOf('Write the smoke project')).toBeGreaterThan(names.indexOf('Install'));
+    expect(names.indexOf('Try the image')).toBeGreaterThan(names.indexOf('Write the smoke project'));
+    expect(steps.find((s) => s.name === 'Write the smoke project')!.run).toBe('node packages/tw-mock/scripts/smoke-project.mjs smoke');
+    const tryIt = steps.find((s) => s.name === 'Try the image')!.run!;
+    for (const command of ['--version', 'init', 'check', 'test']) expect(tryIt).toContain(`"$IMAGE:$VERSION" ${command}`);
+    expect(tryIt).toContain('v24.*');
+  });
+
+  it('CI runs the tw-mock tests on Node.js 20, 22 and 24', () => {
+    const job = workflow('ci.yml').jobs['tw-mock-node'];
+    expect(job.strategy.matrix.node).toEqual([20, 22, 24]);
+    expect(job.strategy['fail-fast']).toBe(false);
+    expect(JSON.stringify(job.steps)).toContain('npm test -w tw-mock');
+  });
+});
+
+describe('scripts/smoke-project.mjs', () => {
+  it('writes a project: after init, check finds the synthetic problems and whose test passes', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'tw-mock-smoke-test-'));
+    try {
+      await writeSmokeProject(dir);
+      expect(existsSync(path.join(dir, 'exports', 'synthetic.twx'))).toBe(true);
+      const run = async (...argv: string[]) => {
+        let out = '';
+        const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (out += t) }, { cwd: dir });
+        return { code, out };
+      };
+      expect((await run('init')).code).toBe(0);
+      const check = await run('check');
+      expect(check.code).toBe(1);
+      expect(check.out).toContain('problems in');
+      const test = await run('test');
+      expect(test.out).toContain('Cases: 3 passed, 3 total');
+      expect(test.code).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

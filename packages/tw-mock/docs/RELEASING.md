@@ -1,6 +1,6 @@
 # Releasing tw-mock
 
-A tw-mock release is **one file**, `tw-mock.cjs` (Node.js 20 or later; twx-kit and every dependency bundled), on a GitHub Release of this repository, and a **Docker image** `ghcr.io/selcukc34/tw-mock`. tw-mock is **not published to npm** (`private: true`).
+A tw-mock release is **one file**, `tw-mock.cjs` (Node.js 22 or later (Node 20 is end-of-life; it still works but is not recommended); twx-kit and every dependency bundled), on a GitHub Release of this repository, and a **Docker image** `ghcr.io/selcukc34/tw-mock` on Node.js 24 (`node:24-alpine`, pinned by digest in `docker/Dockerfile`; Dependabot proposes new digests). CI runs the tw-mock tests on Node.js 20, 22 and 24. tw-mock is **not published to npm** (`private: true`).
 
 | What | Where | Made by |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ In the repository settings (Settings > Environments), create the environment **`
    ```
 
    The tag starts the same workflow; it creates the release with the three files and the CHANGELOG section as notes. (Run by hand with mode `release`, it releases a tag that is already pushed.)
-4. **Docker, dry run**: Actions > Docker image of tw-mock, version `X.Y.Z`, mode `dry-run`. It downloads the release's `tw-mock.cjs`, checks its SHA-256, builds the image, and tries it (`--version`, not root, `init` in an empty folder). Nothing is pushed.
+4. **Docker, dry run**: Actions > Docker image of tw-mock, version `X.Y.Z`, mode `dry-run`. It downloads the release's `tw-mock.cjs`, checks its SHA-256, builds the image, and tries it: `--version`, not root, Node.js 24, then `init`, `check` (it must find the synthetic export's non-ES5 scripts: exit 1) and `test` (must pass) on a synthetic project written by `scripts/smoke-project.mjs`. Nothing is pushed.
 5. **Docker, publish**: the same with mode `publish`; approve the `tw-mock-docker` environment when asked. It pushes `X.Y.Z` and `latest`.
 
 ## Check a release

@@ -1,14 +1,16 @@
 name: Docker image of tw-mock
 
-# Builds the image ghcr.io/selcukc34/tw-mock (node:20-alpine, runs as the
-# non-root user "node") from the tw-mock.cjs of a GitHub Release made by
+# Builds the image ghcr.io/selcukc34/tw-mock (node:24-alpine pinned by digest,
+# runs as the non-root user "node") from the tw-mock.cjs of a GitHub Release made by
 # release-tw-mock.yml: its SHA-256 is checked against the release's
 # tw-mock.cjs.sha256 first, so the image carries the released bytes. See
 # packages/tw-mock/docs/RELEASING.md.
 #
 # Run by hand only (Actions > Docker image of tw-mock):
 #   dry-run  download, check, build the image and try it (version, non-root,
-#            a check of an empty project); nothing pushed. Always runs first.
+#            init, then check and test on a synthetic project written by
+#            packages/tw-mock/scripts/smoke-project.mjs); nothing pushed.
+#            Always runs first.
 #   publish  the same, then (environment tw-mock-docker, manual approval)
 #            push ghcr.io/selcukc34/tw-mock:X.Y.Z and :latest.
 
@@ -67,15 +69,40 @@ jobs:
       - name: Build
         run: docker build --file packages/tw-mock/docker/Dockerfile --build-arg "VERSION=$VERSION" --tag "$IMAGE:$VERSION" image
 
+      # The smoke project's export comes from twx-kit/testing (synthetic
+      # data, bundled with esbuild): the repository's dependencies are needed.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Write the smoke project
+        run: node packages/tw-mock/scripts/smoke-project.mjs smoke
+
       - name: Try the image
         run: |
           got=$(docker run --rm "$IMAGE:$VERSION" --version)
           if [ "$got" != "$VERSION" ]; then echo "::error::The image says $got, not $VERSION."; exit 1; fi
           uid=$(docker run --rm --entrypoint id "$IMAGE:$VERSION" -u)
           if [ "$uid" = "0" ]; then echo "::error::The image runs as root."; exit 1; fi
-          mkdir -p try && chmod 0777 try
-          docker run --rm -v "$PWD/try:/work" "$IMAGE:$VERSION" init
-          test -f try/tw-mock.config.json
+          node=$(docker run --rm --entrypoint node "$IMAGE:$VERSION" --version)
+          case "$node" in v24.*) ;; *) echo "::error::The image runs Node.js $node, not 24."; exit 1 ;; esac
+          chmod -R a+rwX smoke
+          docker run --rm -v "$PWD/smoke:/work" "$IMAGE:$VERSION" init
+          test -f smoke/tw-mock.config.json
+          # The synthetic export holds non-ES5 scripts on purpose: check finds
+          # them and exits 1 (2 would be a usage or read error).
+          set +e
+          docker run --rm -v "$PWD/smoke:/work" "$IMAGE:$VERSION" check > check.txt
+          code=$?
+          set -e
+          cat check.txt
+          if [ "$code" != "1" ] || ! grep -q 'problems in' check.txt; then echo "::error::tw-mock check exited $code, not 1 with problems."; exit 1; fi
+          docker run --rm -v "$PWD/smoke:/work" "$IMAGE:$VERSION" test
           docker image inspect "$IMAGE:$VERSION" --format '{{.Size}} bytes, user {{.Config.User}}'
 
   publish:

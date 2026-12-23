@@ -28,3 +28,14 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # The base image of the tw-mock Docker image (packages/tw-mock/docker/
+  # Dockerfile): node:24-alpine pinned by digest. Stays on the Node.js 24
+  # line; a new major is raised by hand with the docs that name it.
+  - package-ecosystem: docker
+    directory: /packages/tw-mock/docker
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
