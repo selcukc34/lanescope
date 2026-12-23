@@ -13,7 +13,7 @@
 
 import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxIssue, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxRef, type TwxService, type TwxVariable } from 'twx-kit';
 import { isTwList } from './list';
-import { checkScripts, type CheckOptions, type CheckResult } from './check';
+import { checkScripts, type CheckOptions, type CheckResult, type MappingEntry } from './check';
 import { TwMockError, type TwMockScriptSource } from './errors';
 import { decideGateway, gatewayCompile, type GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
@@ -171,9 +171,32 @@ export class TwMockApp {
     if (!options.es5 && !options.lint) throw new TwMockError('Nothing to check: pass { es5: true }, { lint: true } or both.');
     const includeToolkits = options.includeToolkits ?? false;
     const scripts = await this.scripts({ includeToolkits });
-    const result = checkScripts(scripts, options, await this.emptyScripts({ includeToolkits }));
-    // The objects with scripts whose signature twx-kit does not read: a note (tw-mock test does not check their tw.local names).
     const files = [{ scope: 'app', file: this.twx }, ...(includeToolkits ? await this.toolkitFiles() : [])];
+    // undeclared-local: the names each object declares (objects whose variables twx-kit reads), and its calls' mappings.
+    const declared = new Map<string, Set<string>>();
+    const mappings = new Map<string, MappingEntry[]>();
+    for (const { scope, file } of files) {
+      for (const m of flowObjectsOf(file)) {
+        if (!hasSignature(m, file.issues)) continue;
+        declared.set(`${scope}\u0000${m.id}`, new Set([...m.inputs, ...m.outputs, ...m.variables].map((v) => v.name)));
+        mappings.set(`${scope}\u0000${m.id}`, mappingEntries(scope, m));
+      }
+    }
+    const withMappings: ScriptEntry[] = [];
+    const added = new Set<string>();
+    for (const [i, e] of scripts.entries()) {
+      withMappings.push(e);
+      const key = `${e.scope}\u0000${e.objectId}`;
+      const next = scripts[i + 1];
+      // After an object's last script: its mappings.
+      if (!added.has(key) && (next === undefined || `${next.scope}\u0000${next.objectId}` !== key)) {
+        added.add(key);
+        withMappings.push(...(mappings.get(key) ?? []));
+      }
+    }
+    for (const [key, list] of mappings) if (!added.has(key)) withMappings.push(...list);
+    const result = checkScripts(withMappings, options, await this.emptyScripts({ includeToolkits }), (scope, objectId) => declared.get(`${scope}\u0000${objectId}`));
+    // The objects with scripts whose signature twx-kit does not read: a note (tw-mock test does not check their tw.local names).
     const withScripts = new Set(scripts.filter((e) => !e.clientSide || options.includeClientSide).map((e) => `${e.scope}\u0000${e.objectId}`));
     for (const { scope, file } of files) {
       for (const m of flowObjectsOf(file)) {
@@ -314,8 +337,40 @@ export class TwMockApp {
   }
 }
 
+/** Part of the warning for a tw.local name a test gives that the object does not declare (shown without --verbose). */
+export const GIVEN_NOT_DECLARED = 'not declared in';
+
 /** Said of a service or BPD whose signature twx-kit does not read (no input, output or private variable). */
 export const SIGNATURE_NOT_READABLE = 'signature not readable, undeclared-name check off (twx-kit reads no input, output or private variable for it, or the classic XML declares one its BPMN2 model lacks: a script may use any tw.local name here, though BAW stops one that is not declared).';
+
+/** The input and output mappings of an object's calls and integration steps, as entries checked for undeclared names only. */
+function mappingEntries(scope: string, m: TwxService | TwxProcess): MappingEntry[] {
+  const out: MappingEntry[] = [];
+  for (const node of m.nodes) {
+    if (!('mappings' in node) || !node.mappings) continue;
+    const parts = [
+      ...node.mappings.inputs.flatMap((x, i) => (x.kind === 'mapped' && x.value.trim() !== '' ? [{ text: x.value, checkKind: 'flowCondition', label: `[${i + 1}] input` }] : [])),
+      // An output's target is written: checked as an assignment to it.
+      ...node.mappings.outputs.flatMap((x, i) => (x.kind === 'mapped' && x.value.trim() !== '' ? [{ text: `${x.value.trim()} = null;`, checkKind: 'server', label: `[${i + 1}] output` }] : [])),
+    ];
+    if (parts.length === 0) continue;
+    out.push({
+      scope,
+      objectKind: m.kind === 'service' ? 'service' : 'bpd',
+      objectName: m.name,
+      objectId: m.id,
+      holder: node.name || node.id,
+      holderId: node.id,
+      holderKind: 'node',
+      kind: 'mapping',
+      clientSide: false,
+      text: parts.map((p) => p.text).join('\n'),
+      parts,
+      mappingOnly: true,
+    });
+  }
+  return out;
+}
 
 /** twx-kit's note that a classic parameter or variable has no BPMN2 counterpart: a name the BPMN2 lists lack. */
 const UNMATCHED_DECLARATION = /^The classic (parameter|variable) /;
@@ -415,7 +470,9 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       if (list.length > 1) warn(`${this.what}: tw.local.${name} is declared more than once (${list.join(', ')}); defaults apply in that order, the last one wins.`);
     }
     for (const key of Object.keys(given)) {
-      if (!roles.has(key)) warn(`${this.what}: tw.local.${key} is given but not declared as an input, output or private variable.`);
+      if (roles.has(key)) continue;
+      if (this.signed) warn(`${this.what}: tw.local.${key} is given but ${GIVEN_NOT_DECLARED} ${this.what}; on BAW this would stop the script (UndeclaredVariableRuntimeException): a script that reads it here runs only because the test gives it.`);
+      else warn(`${this.what}: tw.local.${key} is given but not declared as an input, output or private variable.`);
     }
     for (const { variable, role } of declarations) {
       if (Object.hasOwn(given, variable.name)) {

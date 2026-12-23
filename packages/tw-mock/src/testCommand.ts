@@ -21,7 +21,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { loadTwx, SIGNATURE_NOT_READABLE, type TwMockApp } from './app';
+import { GIVEN_NOT_DECLARED, loadTwx, SIGNATURE_NOT_READABLE, type TwMockApp } from './app';
 import { ASSUMED_LENIENT } from './convert';
 import { coverageOf, totalCoverage } from './coverage';
 import { chooseExport, exportsIn } from './exportChoice';
@@ -593,7 +593,7 @@ function renderCase(c: CaseResult, options: TestOptions): string[] {
     for (const w of c.warnings) lines.push(`    warning: ${w}`);
   } else {
     // Behaviour not measured on BAW is shown without --verbose: the case may pass here and fail there.
-    for (const w of c.warnings) if (w.includes(ASSUMED_LENIENT)) lines.push(`    warning: ${w}`);
+    for (const w of c.warnings) if (w.includes(ASSUMED_LENIENT) || w.includes(`is given but ${GIVEN_NOT_DECLARED}`)) lines.push(`    warning: ${w}`);
   }
   return lines;
 }
