@@ -177,8 +177,9 @@
           "value": "first"
         },
         "second": {
-          "type": "undefined",
-          "cls": "[object Object]"
+          "type": "string",
+          "cls": "[object String]",
+          "value": ""
         }
       }
     },
@@ -1142,6 +1143,507 @@
           "name": "SyntaxError",
           "message": "missing { before function body"
         }
+      }
+    },
+    "q06-bo-no-default-keys": {
+      "ok": null
+    },
+    "local-undeclared": {
+      "fatal": "com.lombardisoftware.server.core.UndeclaredVariableRuntimeException: Undeclared local variable, input or output parameter notDeclaredAnywhere"
+    },
+    "local-names": {
+      "fatal": "com.lombardisoftware.server.core.UndeclaredVariableRuntimeException: Undeclared local variable, input or output parameter __iterator__"
+    },
+    "local-in-operator": {
+      "ok": {
+        "declaredList": false,
+        "declaredText": false
+      }
+    },
+    "local-in-undeclared": {
+      "fatal": "com.lombardisoftware.server.core.UndeclaredVariableRuntimeException: Undeclared local variable, input or output parameter notDeclaredAnywhere"
+    },
+    "default-bo-keys": {
+      "ok": []
+    },
+    "q09-new-bo-keys": {
+      "ok": {
+        "own": [],
+        "keys": []
+      }
+    },
+    "q09-new-bo-in-operator": {
+      "ok": {
+        "nameIn": false,
+        "tagsIn": false,
+        "nameOwn": false
+      }
+    },
+    "q09-bo-json-empty": {
+      "ok": {
+        "ok": "{}"
+      }
+    },
+    "q09-bo-json-filled": {
+      "ok": {
+        "ok": "{\"qty\":2,\"name\":\"x\",\"tags\":[\"t\"]}"
+      }
+    },
+    "q10-undeclared-field": {
+      "fatal": "com.lombardisoftware.core.TeamWorksException: Property notAField in class GoldenItem is not declared. It must be declared to be used."
+    },
+    "bo-field-coercion": {
+      "fatal": "com.lombardisoftware.core.TeamWorksException: Type mismatch. Expected \"Integer\" type, but found: \"java.lang.Double\". Value: \"2.7\""
+    },
+    "bo-array-to-list-field": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object TWObject]"
+          },
+          "listLength": 2
+        }
+      }
+    },
+    "bo-local-assign-plain": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object TWObject]"
+          },
+          "name": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "p"
+          }
+        }
+      }
+    },
+    "bo-type-unknown": {
+      "fatal": "com.lombardisoftware.core.script.js.TeamWorksJavaScriptException: Unknown IBM Business"
+    },
+    "q11-length": {
+      "ok": {
+        "length": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 2
+        },
+        "listLength": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 2
+        }
+      }
+    },
+    "q12-for-in": {
+      "ok": []
+    },
+    "q13-read-out-of-bounds": {
+      "ok": {
+        "pastEnd": {
+          "ok": {
+            "type": "object",
+            "cls": "[object Object]",
+            "value": null
+          }
+        },
+        "minusOne": {
+          "ok": {
+            "type": "object",
+            "cls": "[object Object]",
+            "value": null
+          }
+        }
+      }
+    },
+    "q13-write-past-end": {
+      "ok": {
+        "ok": {
+          "listLength": 5,
+          "gap": {
+            "type": "object",
+            "cls": "[object Object]",
+            "value": null
+          },
+          "last": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "e"
+          }
+        }
+      }
+    },
+    "list-length-write": {
+      "fatal": "com.lombardisoftware.core.TeamWorksRuntimeException: The object is created as an array. Only array functions are available. Object: TWObject[(Active: Y), (Type: TYPE_ARRAY),"
+    },
+    "list-json": {
+      "ok": {
+        "ok": "[\"a\",\"b\"]"
+      }
+    },
+    "list-array-members": {
+      "ok": {
+        "push": "undefined",
+        "pop": "undefined",
+        "forEach": "undefined",
+        "map": "undefined",
+        "filter": "undefined",
+        "indexOf": "undefined",
+        "join": "undefined",
+        "slice": "undefined",
+        "concat": "undefined",
+        "sort": "undefined",
+        "splice": "undefined",
+        "length": "number",
+        "listLength": "number",
+        "insertIntoList": "function",
+        "removeIndex": "function",
+        "listToNativeArray": "function",
+        "listAddSelected": "function"
+      }
+    },
+    "list-push": {
+      "ok": {
+        "threw": {
+          "name": "TypeError",
+          "message": "Cannot call property push in object <variable type=\"String[]\"> <item type=\"String\"><![CDATA[a]]></item> </variable>. It "
+        }
+      }
+    },
+    "list-local-array-assign": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object TWObject]"
+          },
+          "isArray": false,
+          "listLength": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 2
+          }
+        }
+      }
+    },
+    "list-element-number": {
+      "fatal": "com.lombardisoftware.core.TeamWorksException: Type mismatch. Expected \"String\" type, but found: \"java.lang.Double\". Value: \"5\""
+    },
+    "q14-tw-date-methods": {
+      "ok": {
+        "format": "function",
+        "parse": "function",
+        "formatDate": "function",
+        "toXMLString": "undefined",
+        "getAge": "undefined",
+        "addDays": "undefined",
+        "setUTCDate": "function",
+        "toISOString": "undefined",
+        "getTime": "function",
+        "clone": "undefined"
+      }
+    },
+    "q14-tw-date-format": {
+      "ok": {
+        "ok": {
+          "type": "string",
+          "fourDigits": true
+        }
+      }
+    },
+    "date-local-assign-text": {
+      "ok": {
+        "threw": {
+          "name": "JavaException",
+          "java": "com.lombardisoftware.core.TeamWorksRuntimeException",
+          "message": "com.lombardisoftware.core.TeamWorksRuntimeException: com.lombardisoftware.core.TeamWorksException: Type mismatch. Expect"
+        }
+      }
+    },
+    "q15-map-members": {
+      "ok": {
+        "put": "function",
+        "get": "function",
+        "containsKey": "function",
+        "remove": "function",
+        "size": "function",
+        "keyArray": "function",
+        "valueArray": "function",
+        "keySet": "undefined",
+        "values": "undefined",
+        "clear": "undefined",
+        "isEmpty": "function"
+      }
+    },
+    "q15-map-key-array": {
+      "ok": {
+        "ok": {
+          "d": {
+            "type": "object",
+            "cls": "[object Array]"
+          },
+          "first": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 1
+          }
+        }
+      }
+    },
+    "map-json": {
+      "ok": {
+        "ok": "{}"
+      }
+    },
+    "string-number-assign": {
+      "ok": {
+        "threw": {
+          "name": "JavaException",
+          "java": "com.lombardisoftware.core.TeamWorksRuntimeException",
+          "message": "com.lombardisoftware.core.TeamWorksRuntimeException: com.lombardisoftware.core.TeamWorksException: Type mismatch. Expect"
+        }
+      }
+    },
+    "num-integer-assign-mismatch": {
+      "ok": {
+        "fraction": {
+          "threw": {
+            "name": "JavaException",
+            "java": "com.lombardisoftware.core.TeamWorksRuntimeException",
+            "message": "com.lombardisoftware.core.TeamWorksRuntimeException: com.lombardisoftware.core.TeamWorksException: Type mismatch. Expect"
+          }
+        },
+        "text": {
+          "ok": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 12
+          }
+        }
+      }
+    },
+    "num-decimal-assign-text": {
+      "ok": {
+        "ok": {
+          "type": "number",
+          "cls": "[object Number]",
+          "value": 1.5
+        }
+      }
+    },
+    "bool-assign": {
+      "ok": {
+        "text": {
+          "ok": {
+            "type": "boolean",
+            "cls": "[object Boolean]",
+            "value": false
+          }
+        },
+        "zero": {
+          "threw": {
+            "name": "JavaException",
+            "java": "com.lombardisoftware.core.TeamWorksRuntimeException",
+            "message": "com.lombardisoftware.core.TeamWorksRuntimeException: com.lombardisoftware.core.TeamWorksException: Type mismatch. Expect"
+          }
+        }
+      }
+    },
+    "q19-system-process": {
+      "ok": {
+        "ok": {
+          "type": "undefined"
+        }
+      }
+    },
+    "system-members": {
+      "ok": {
+        "ok": {
+          "throwError": "undefined",
+          "executeServiceByName": "function",
+          "currentProcessInstanceID": "object",
+          "user": "object",
+          "step": "undefined"
+        }
+      }
+    },
+    "log-members-other": {
+      "ok": {
+        "debug": "function",
+        "warn": "function",
+        "error": "function"
+      }
+    },
+    "q16-epv": {
+      "ok": {
+        "ok": {
+          "eText": {
+            "type": "object",
+            "cls": "[object TWEpvVariable]"
+          },
+          "eInt": {
+            "type": "object",
+            "cls": "[object TWEpvVariable]"
+          },
+          "eDec": {
+            "type": "object",
+            "cls": "[object TWEpvVariable]"
+          },
+          "eBool": {
+            "type": "object",
+            "cls": "[object TWEpvVariable]"
+          },
+          "eNone": {
+            "type": "object",
+            "cls": "[object TWEpvVariable]"
+          },
+          "eDate": {
+            "type": "object",
+            "cls": "[object TWEpvVariable]"
+          }
+        }
+      }
+    },
+    "q16-epv-values": {
+      "ok": {
+        "eText": {
+          "ok": "padded"
+        },
+        "eInt": {
+          "ok": "7"
+        },
+        "eDec": {
+          "ok": "1.25"
+        },
+        "eBool": {
+          "ok": "true"
+        },
+        "eNone": {
+          "ok": ""
+        },
+        "intPlusOne": {
+          "ok": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "71"
+          }
+        },
+        "decTimesTwo": {
+          "ok": {
+            "type": "number",
+            "cls": "[object Number]",
+            "value": 2.5
+          }
+        },
+        "textEquals": {
+          "ok": {
+            "loose": true,
+            "strict": false
+          }
+        },
+        "boolTruthy": {
+          "ok": {
+            "truthy": true,
+            "loose": false
+          }
+        },
+        "noneIsNull": {
+          "ok": {
+            "loose": false,
+            "strict": false
+          }
+        }
+      }
+    },
+    "q17-env": {
+      "ok": {
+        "ok": {
+          "env": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "dev-value"
+          },
+          "defaultOnly": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": "default-only"
+          },
+          "empty": {
+            "type": "string",
+            "cls": "[object String]",
+            "value": ""
+          }
+        }
+      }
+    },
+    "q17-env-missing": {
+      "ok": {
+        "ok": {
+          "type": "undefined",
+          "cls": "[object Object]"
+        }
+      }
+    }
+  },
+  "gateways": {
+    "gw-q20-order": {
+      "ok": {
+        "taken": "B",
+        "evaluated": "B;"
+      }
+    },
+    "gw-q03-single": {
+      "ok": {
+        "taken": "condition",
+        "evaluated": ""
+      }
+    },
+    "gw-q04-empty": {
+      "fatal": "com.lombardisoftware.server.core.NullJavaScriptException"
+    },
+    "gw-default-with-condition": {
+      "ok": {
+        "taken": "condition",
+        "evaluated": ""
+      }
+    },
+    "gw-q05-false": {
+      "ok": {
+        "taken": "default",
+        "evaluated": ""
+      }
+    },
+    "gw-q05-zero": {
+      "ok": {
+        "taken": "default",
+        "evaluated": ""
+      }
+    },
+    "gw-q05-one": {
+      "ok": {
+        "taken": "condition",
+        "evaluated": ""
+      }
+    },
+    "gw-q05-empty-string": {
+      "ok": {
+        "taken": "default",
+        "evaluated": ""
+      }
+    },
+    "gw-q05-false-string": {
+      "ok": {
+        "taken": "condition",
+        "evaluated": ""
+      }
+    },
+    "gw-q05-null": {
+      "ok": {
+        "taken": "default",
+        "evaluated": ""
       }
     }
   }

@@ -13,19 +13,25 @@ import { check, normalizeRaw, shortMessage } from './normalize.mjs';
 import { KNOWN_DIFFERENCES, type KnownDifference } from './knownDifferences';
 import { bawProbes, PROBES } from './probes';
 import { isSyntaxProbe, RHINO_SYNTAX } from './rhinoSyntax';
-import { runHarnessInTwMock } from './twMockRun';
+import { fatalProbes } from './fatalHarness';
+import { CASES } from './gatewayHarness';
+import { runFatalProbesInTwMock, runGatewaysInTwMock, runHarnessInTwMock } from './twMockRun';
+import { UNDECLARED_ON_PURPOSE } from './variables';
 
 interface GoldenFile {
   baw: string;
   harness: number;
   results: Record<string, unknown>;
+  /** The gateway flow's cases (gatewayHarness.ts), when it was run. */
+  gateways?: Record<string, unknown>;
 }
 
 const GOLDEN = readdirSync(__dirname)
   .filter((f) => /^rhino-[0-9.]+\.json$/.test(f))
   .map((f) => JSON.parse(readFileSync(path.join(__dirname, f), 'utf8')) as GoldenFile);
 
-const ERROR_KEYS = new Set(['threw', 'error', 'runError']);
+// fatal: an error that stopped the script (the fatal flow) or the gateway; tw-mock has none in a script.
+const ERROR_KEYS = new Set(['threw', 'error', 'runError', 'fatal']);
 
 /** Both sides, as compared: the class of undefined and null dropped, an error reduced to the fact that it happened. */
 export function canonical(value: unknown): unknown {
@@ -63,14 +69,37 @@ function knownFor(probe: string, baw: string): KnownDifference[] {
 }
 
 const twMock = runHarnessInTwMock().results;
+const twMockFatal = runFatalProbesInTwMock().results;
+const twMockGateways = runGatewaysInTwMock();
+const FATAL_IDS = new Set(fatalProbes().map((p) => p.id));
 
 describe('golden files', () => {
   it('exist, one per BAW version, hold only probe results and nothing of the server', () => {
     expect(GOLDEN.length).toBeGreaterThan(0);
     for (const file of GOLDEN) {
-      expect(Object.keys(file).sort()).toEqual(['baw', 'harness', 'results']);
+      expect(Object.keys(file).filter((k) => k !== 'gateways').sort()).toEqual(['baw', 'harness', 'results']);
       expect(check(JSON.stringify(file, null, 2))).toEqual([]);
       for (const id of Object.keys(file.results)) expect(PROBES.some((p) => p.id === id), id).toBe(true);
+    }
+  });
+
+  it('hold every probe of the fatal flow and every gateway case once a loop flow was run (an incomplete run is refused)', () => {
+    for (const file of GOLDEN) {
+      if ([...FATAL_IDS].some((id) => Object.hasOwn(file.results, id))) {
+        expect([...FATAL_IDS].filter((id) => !Object.hasOwn(file.results, id)), `BAW ${file.baw}: fatal flow`).toEqual([]);
+      }
+      if (file.gateways !== undefined) expect(Object.keys(file.gateways).sort(), `BAW ${file.baw}: gateways`).toEqual(CASES.map((c) => c.id).sort());
+    }
+  });
+
+  it('name an undeclared tw.local variable in a fatal error only where a probe means to', () => {
+    const meant = new Set<string>([...UNDECLARED_ON_PURPOSE, '__iterator__']);
+    for (const file of GOLDEN) {
+      for (const [id, result] of Object.entries(file.results)) {
+        const fatal = (result as { fatal?: string }).fatal;
+        const name = fatal === undefined ? undefined : /Undeclared local variable, input or output parameter (\S+)/.exec(fatal)?.[1];
+        if (name !== undefined) expect(meant.has(name), `BAW ${file.baw}: ${id} stopped on ${name}, a variable the flow must declare`).toBe(true);
+      }
     }
   });
 
@@ -81,13 +110,14 @@ describe('golden files', () => {
 
 for (const golden of GOLDEN) {
   describe(`BAW ${golden.baw} (Rhino) against tw-mock`, () => {
-    const ids = bawProbes()
+    // The main harness's probes and, measured one per pass in the fatal flow, the others (tw-mock runs those in a harness of their own).
+    const ids = [...bawProbes(), ...fatalProbes()]
       .map((p) => p.id)
       .filter((id) => Object.hasOwn(golden.results, id) && !isSyntaxProbe(id));
 
     it.each(ids)('%s', (id) => {
       const baw = canonical(golden.results[id]);
-      const mine = canonical(twMock[id]);
+      const mine = canonical(FATAL_IDS.has(id) ? twMockFatal[id] : twMock[id]);
       const known = knownFor(id, golden.baw);
       if (known.length === 0) {
         expect(mine).toEqual(baw);
@@ -101,6 +131,14 @@ for (const golden of GOLDEN) {
       for (const p of paths) expect(at(mine, p), `${id}: ${p} is listed as a known difference but now matches BAW`).not.toEqual(at(baw, p));
       expect(without(mine, paths)).toEqual(without(baw, paths));
     });
+
+    if (golden.gateways !== undefined) {
+      const gateways = golden.gateways;
+      // decideGateway on each case's gateway as the export holds it (twMockRun.ts caseModel); no known difference.
+      it.each(Object.keys(gateways))('gateway %s', (id) => {
+        expect(canonical(twMockGateways[id])).toEqual(canonical(gateways[id]));
+      });
+    }
 
     it('syntax: what Rhino compiles is the table in rhinoSyntax.ts', () => {
       const table = RHINO_SYNTAX[golden.baw];
@@ -159,7 +197,7 @@ describe('normalize.mjs', () => {
   });
 
   it('keeps only the results, replaces dates and time stamps, and the check finds what must not be committed', () => {
-    const out = normalizeRaw({ harness: 1, count: 2, results: { a: { ok: '2026-12-22T10:00:00Z' }, b: { ok: 1766400000000 }, c: { threw: { name: 'E', message: 'in /opt/x/y', extra: 1 } } } }, '23.0.2');
+    const out = normalizeRaw({ harness: 1, count: 3, results: { a: { ok: '2026-12-22T10:00:00Z' }, b: { ok: 1766400000000 }, c: { threw: { name: 'E', message: 'in /opt/x/y', extra: 1 } } } }, '23.0.2');
     expect(out).toEqual({ baw: '23.0.2', harness: 1, results: { a: { ok: '<date>' }, b: { ok: '<timestamp>' }, c: { threw: { name: 'E', message: 'in <path>' } } } });
     expect(check('{"a":"https://x.test"}')).toEqual(['a URL']);
     expect(check('{"a":"2026-01-15"}')).toEqual(['a date']);
@@ -167,5 +205,20 @@ describe('normalize.mjs', () => {
     expect(check('{"a":"/opt/IBM/x"}')).toEqual(['a file path']);
     expect(check('{"instanceId":"42"}')).toEqual(['an instance id']);
     expect(() => normalizeRaw({ a: 1 }, '1')).toThrow(/golden harness/);
+  });
+
+  it('merges the fatal flow into the results, keeps the gateway cases apart and refuses an incomplete run', () => {
+    const main = { harness: 1, count: 1, results: { a: { ok: 1 } } };
+    const fatal = { harness: 1, flow: 'fatal', expected: 2, count: 2, results: { b: { fatal: 'x.Y: not declared found in service "S"' }, c: { ok: 2 } } };
+    const gateways = { harness: 1, flow: 'gateways', expected: 1, count: 1, results: { 'gw-none-no-default': { ok: { taken: 'condition', evaluated: '' } } } };
+    expect(normalizeRaw(main, '23.0.2', { fatal, gateways })).toEqual({
+      baw: '23.0.2',
+      harness: 1,
+      results: { a: { ok: 1 }, b: { fatal: 'x.Y: not declared' }, c: { ok: 2 } },
+      gateways: { 'gw-default-with-condition': { ok: { taken: 'condition', evaluated: '' } } },
+    });
+    expect(() => normalizeRaw(main, '23.0.2', { fatal: { ...fatal, count: 1, results: { b: { ok: 1 } } } })).toThrow(/incomplete run, 1 of 2/);
+    expect(() => normalizeRaw(main, '23.0.2', { fatal: { ...fatal, results: { a: { ok: 1 }, c: { ok: 2 } } } })).toThrow(/main harness and in the fatal flow/);
+    expect(() => normalizeRaw(main, '23.0.2', { gateways: { ...gateways, flow: 'fatal' } })).toThrow(/not the output of the gateway flow/);
   });
 });
