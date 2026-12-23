@@ -937,7 +937,8 @@ describe.skipIf(!CHROME)('webview in a real browser', { timeout: BROWSER_TEST_TI
     await page.eval(`document.querySelector('.canvas').focus()`);
     await page.pressKey('Shift', 'ShiftLeft', 16);
     await page.pressKey('Shift', 'ShiftLeft', 16);
-    expect(await page.eval<string>(`getComputedStyle(document.querySelector('.canvas')).outline`)).toBe('rgb(0, 120, 212) solid 1px');
+    // Browsers write the outline shorthand in either order ("1px solid X" or "X solid 1px").
+    expect(await page.eval<string>(`getComputedStyle(document.querySelector('.canvas')).outline`)).toMatch(/^(?:1px solid rgb\(0, 120, 212\)|rgb\(0, 120, 212\) solid 1px)$/);
     await page.clickSelector(`[data-element-id="${MANAGER_TASK_ID}"] .djs-hit`);
     expect(await page.eval<string>(`getComputedStyle(document.querySelector('.canvas')).outlineStyle`)).toBe('none');
   });

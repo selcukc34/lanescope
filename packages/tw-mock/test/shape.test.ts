@@ -85,6 +85,14 @@ describe('shape snapshot changes', () => {
     expect(snapshotKind(a)).toBe('shape');
     expect(snapshotKind({ local: {} })).toBe('values');
   });
+
+  it('the gateway path as it is: another way is a change of structure', () => {
+    const a: CaseSnapshot = { kind: 'shape', local: { total: 'number' }, path: ['Priced', 'Log Order'] };
+    expect(texts(a, { ...a, path: ['Priced', 'Log Order'] })).toEqual([]);
+    expect(texts(a, { ...a, path: ['Unpriced'] })).toEqual(['path changed: ["Priced","Log Order"] → ["Unpriced"]']);
+    // A shape snapshot written before paths were recorded: --update-snapshots adds the path.
+    expect(texts({ kind: 'shape', local: { total: 'number' } }, a)).toEqual(['path added: ["Priced","Log Order"]']);
+  });
 });
 
 describe('values snapshot changes of service calls', () => {

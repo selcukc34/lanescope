@@ -6,8 +6,8 @@
 // category:
 //   rhino  V8 and Rhino differ and tw-mock cannot (or should not) change it
 //   mock   tw-mock's mock of a BAW object differs on purpose (the reason is in the note)
-//   todo   measured on BAW, not mocked by tw-mock yet: to be done in release prep
-//          (README "Rhino vs V8", docs/design.md); most were measured by the fatal flow
+//   todo   measured on BAW, not mocked by tw-mock yet (none since the v0.1.0
+//          release prep: what the fatal flow measured is mocked)
 //
 // Syntax probes (es-*, es5-*, rhino-*) are compared by rhinoSyntax.ts, not here.
 
@@ -30,18 +30,6 @@ export const CANONICAL_RULES = [
 
 const BO_CLASS = 'A business object is "[object TWObject]" on BAW; tw-mock keeps "[object Object]" so that a test can compare it with a plain object (toEqual).';
 const TW_DATE = 'tw.object.Date and a Date variable hold a TWDate on BAW ("[object TWDate]", not instanceof Date); tw-mock holds a JavaScript Date.';
-
-const FATAL_UNDECLARED =
-  'BAW stops the script (UndeclaredVariableRuntimeException; try/catch does not catch it, an error boundary event does); tw-mock reads an undeclared tw.local name as undefined and lets a script write it.';
-const FATAL_TYPE =
-  'BAW stops the script on a value of another type assigned to a business object field or a list element (TeamWorksException: Type mismatch; try/catch does not catch it, an error boundary event does); tw-mock keeps the value as given.';
-const LOCAL_TYPE =
-  'Assigning to a typed tw.local variable, BAW converts what it can (text "12" to Integer 12, "1.5" to Decimal 1.5, "false" to Boolean false) and throws a catchable JavaException (TeamWorksException: Type mismatch) for the rest (7.9 to Integer, 0 to Boolean, 12 to String, text to Date); tw-mock keeps the value as given.';
-const BO_ENUMERATION =
-  'On BAW a business object has no enumerable fields (for-in and Object.keys visit nothing, the in operator and hasOwnProperty are false); tw-mock\'s business object is a plain object with its fields as own properties.';
-const ARRAY_TO_LIST = 'On BAW a JavaScript array assigned to a list variable or a list field becomes a list (TWObject, listLength); tw-mock keeps the Array.';
-const EPV_OBJECT =
-  'On BAW tw.epv.<epv>.<name> is a TWEpvVariable object: String() gives the text, arithmetic other than + converts (eDec * 2 is 2.5), + concatenates (eInt + 1 is "71"), == compares the text (eText == "padded") but === is false, eBool == true is false and eNone == null is false; tw-mock gives the typed value (7, true, null).';
 
 export const KNOWN_DIFFERENCES: KnownDifference[] = [
   { probe: 'default-bo', paths: ['ok.d.cls'], category: 'mock', topic: 'Business object class', note: BO_CLASS },
@@ -89,44 +77,49 @@ export const KNOWN_DIFFERENCES: KnownDifference[] = [
   { probe: 'builtin-rhino', paths: ['ok.java', 'ok.Packages', 'ok.JavaImporter', 'ok.uneval'], category: 'rhino', topic: 'Rhino globals', note: 'java and Packages are objects on BAW (tw-mock: functions that throw TwMockNotMockedError); JavaImporter and uneval exist only on BAW.' },
   { probe: 'builtin-strict-mode', paths: ['ok.value.value'], category: 'rhino', topic: '"use strict"', note: 'Rhino ignores "use strict": assigning an undeclared name works; V8 throws a ReferenceError.' },
 
-  // --- Measured by the fatal flow (round 2), not mocked yet: release prep -------------------
-  { probe: 'local-undeclared', category: 'todo', topic: 'Undeclared tw.local name', note: FATAL_UNDECLARED },
-  { probe: 'local-in-undeclared', category: 'todo', topic: 'Undeclared tw.local name', note: `${FATAL_UNDECLARED} Even the in operator stops the script.` },
-  { probe: 'local-names', category: 'todo', topic: 'for-in over tw.local', note: 'BAW stops the script: Rhino asks tw.local for __iterator__, which BAW counts as an undeclared variable; tw-mock lists the variables.' },
-  { probe: 'local-in-operator', category: 'todo', topic: 'The in operator on tw.local', note: 'On BAW the in operator is false for a declared variable without a value; tw-mock gives true.' },
-  { probe: 'q10-undeclared-field', category: 'todo', topic: 'Undeclared business object field', note: 'BAW stops the script when a field the business object does not declare is read or written (TeamWorksException: Property … is not declared); tw-mock reads undefined and keeps the write.' },
-  { probe: 'bo-field-coercion', category: 'todo', topic: 'Type of a business object field', note: FATAL_TYPE },
-  { probe: 'list-element-number', category: 'todo', topic: 'Type of a list element', note: FATAL_TYPE },
-  { probe: 'string-number-assign', category: 'todo', topic: 'Type of a tw.local variable', note: LOCAL_TYPE },
-  { probe: 'num-integer-assign-mismatch', category: 'todo', topic: 'Type of a tw.local variable', note: LOCAL_TYPE },
-  { probe: 'num-decimal-assign-text', category: 'todo', topic: 'Type of a tw.local variable', note: LOCAL_TYPE },
-  { probe: 'bool-assign', category: 'todo', topic: 'Type of a tw.local variable', note: LOCAL_TYPE },
-  { probe: 'date-local-assign-text', category: 'todo', topic: 'Type of a tw.local variable', note: LOCAL_TYPE },
-  { probe: 'list-length-write', category: 'todo', topic: 'list.length', note: 'Writing list.length stops the script on BAW (TeamWorksRuntimeException: the object is created as an array); tw-mock changes the length. Reading it works on both (q11-length).' },
-  { probe: 'bo-type-unknown', category: 'todo', topic: 'Unknown tw.object type', note: 'Reading tw.object.<a type the app does not define> stops the script on BAW (TeamWorksJavaScriptException: Unknown IBM Business …); tw-mock throws a catchable TwMockError.' },
-  { probe: 'default-bo-keys', category: 'todo', topic: 'Enumerating a business object', note: BO_ENUMERATION },
-  { probe: 'q09-new-bo-keys', category: 'todo', topic: 'Enumerating a business object', note: BO_ENUMERATION },
-  { probe: 'q09-new-bo-in-operator', category: 'todo', topic: 'Enumerating a business object', note: BO_ENUMERATION },
-  { probe: 'q09-bo-json-empty', category: 'todo', topic: 'JSON.stringify of a business object', note: 'JSON.stringify(new tw.object.GoldenItem()) is "{}" on BAW (fields that are null are left out); tw-mock writes every field as null.' },
-  { probe: 'q09-bo-json-filled', category: 'todo', topic: 'JSON.stringify of a business object', note: 'BAW writes the fields in an order of its own (qty, name, tags; neither declaration nor assignment order); tw-mock in declaration order.' },
-  { probe: 'bo-array-to-list-field', category: 'todo', topic: 'An array assigned to a list', note: ARRAY_TO_LIST },
-  { probe: 'list-local-array-assign', category: 'todo', topic: 'An array assigned to a list', note: ARRAY_TO_LIST },
+  // --- Measured by the fatal flow (round 2) ---------------------------------------------------
   { probe: 'bo-local-assign-plain', paths: ['ok.ok.d.cls'], category: 'mock', topic: 'Business object class', note: `${BO_CLASS} A plain object assigned to a business object variable becomes one on BAW.` },
-  { probe: 'q12-for-in', category: 'todo', topic: 'for-in over a list', note: 'for-in over a list visits nothing on BAW; tw-mock visits the indexes.' },
-  { probe: 'q13-read-out-of-bounds', category: 'todo', topic: 'Reading past the end of a list', note: 'Reading past the end of a list, or at -1, gives null on BAW; tw-mock gives undefined.' },
-  { probe: 'q13-write-past-end', category: 'todo', topic: 'Writing past the end of a list', note: 'Writing past the end fills the gap with null on BAW; tw-mock leaves undefined.' },
+  {
+    probe: 'q14-tw-date-methods',
+    paths: ['ok.toISOString'],
+    category: 'mock',
+    topic: 'TWDate',
+    note: `${TW_DATE} tw-mock adds format, parse and formatDate to it but keeps toISOString (undefined on a TWDate), which JSON.stringify and the snapshots of tw-mock need.`,
+  },
   { probe: 'list-array-members', category: 'mock', topic: 'Array methods of a list', note: 'A list has no Array methods on BAW (push, map, join … are undefined); tw-mock throws TwMockNotMockedError on reading one, to say so in a test.' },
-  { probe: 'map-json', category: 'todo', topic: 'JSON.stringify of a Map', note: 'JSON.stringify of a tw.object.Map is "{}" on BAW; tw-mock writes its entries.' },
-  { probe: 'q14-tw-date-methods', category: 'todo', topic: 'TWDate methods', note: `${TW_DATE} TWDate has format, parse and formatDate and no toISOString; a JavaScript Date has toISOString and none of the others.` },
-  { probe: 'q14-tw-date-format', category: 'todo', topic: 'TWDate methods', note: 'TWDate.format(pattern) works on BAW; tw-mock\'s Date has no format.' },
-  { probe: 'q15-map-members', category: 'todo', topic: 'tw.object.Map members', note: 'tw.object.Map has isEmpty on BAW; tw-mock\'s Map does not.' },
-  { probe: 'q16-epv', category: 'todo', topic: 'EPV values', note: EPV_OBJECT },
-  { probe: 'q16-epv-values', category: 'todo', topic: 'EPV values', note: EPV_OBJECT },
-  { probe: 'q19-system-process', category: 'todo', topic: 'tw.system.process in a service flow', note: 'tw.system.process is undefined in a service flow run with Debug on BAW; tw-mock gives an object with instanceId "1".' },
   {
     probe: 'system-members',
     category: 'mock',
     topic: 'tw.system members',
     note: 'On BAW tw.system has executeServiceByName, currentProcessInstanceID and user, but no throwError or step; tw-mock mocks only what a test passes (TwMockNotMockedError otherwise) and has throwError.',
   },
+];
+
+/**
+ * What the golden tests did not measure and tw-mock does leniently, with a
+ * warning (rule: measured behaviour exactly; the rest lenient, so that a
+ * test does not fail where BAW may not). Each entry names the warning's
+ * text; test/baw.test.ts checks that tw-mock gives it. A golden round that
+ * measures one turns it into exact behaviour and removes it here.
+ */
+export interface AssumedBehaviour {
+  topic: string;
+  category: 'assumed, lenient';
+  /** What tw-mock does. */
+  does: string;
+  /** A part of the warning tw-mock gives. */
+  warning: string;
+}
+
+export const ASSUMED_LENIENT: AssumedBehaviour[] = [
+  { topic: 'Object.keys and JSON.stringify of tw.local', category: 'assumed, lenient', does: 'Lists the variables (for-in over tw.local is fatal: measured).', warning: 'A script listed the variables of tw.local' },
+  { topic: 'Writing list.length', category: 'assumed, lenient', does: 'Sets the length, filling with null (writing listLength is fatal: measured).', warning: 'A script wrote .length of a list' },
+  { topic: 'A boolean (or another primitive) to a String variable, field or list element', category: 'assumed, lenient', does: 'Converted with String() (a number to String is a mismatch: measured).', warning: 'to a value of type String: what BAW does with it is not measured' },
+  { topic: 'Text with a sign, spaces or an exponent to Integer or Decimal', category: 'assumed, lenient', does: 'Converted to the number ("12" and "1.5" convert: measured).', warning: 'to a value of type Integer: what BAW does with it is not measured' },
+  { topic: 'Text that is not a number to Integer or Decimal; a boolean to a number', category: 'assumed, lenient', does: 'Kept as it is.', warning: 'keeps it as it is (assumed, lenient)' },
+  { topic: '"TRUE" in another case to Boolean; a number other than 0 to Boolean', category: 'assumed, lenient', does: 'Converted ("TRUE") or kept (a number); 0 to a Boolean variable is a mismatch, "false" converts (measured).', warning: 'to a value of type Boolean: what BAW does with it is not measured' },
+  { topic: '0 to a Boolean field, text to a Date field or list element', category: 'assumed, lenient', does: 'Kept as it is (the same to a tw.local variable is a mismatch: measured).', warning: 'keeps it as it is (assumed, lenient)' },
+  { topic: 'An unknown type after tw.object.listOf, or in a toolkit namespace (tw.object.toolkit.<ACR>.<Type>)', category: 'assumed, lenient', does: 'A list without an element type, or a plain object (typeof tw.object.<unknown type> is fatal: measured; listOf.toolkit.TWSYS.String ran on BAW: measured).', warning: 'a type this export and its toolkits do not define: not measured on BAW' },
+  { topic: "'X' in tw.object", category: 'assumed, lenient', does: 'True for a type tw-mock knows, false (with a warning) for another.', warning: "in tw.object, a type this export and its toolkits do not define" },
+  { topic: 'An object whose variables twx-kit does not read (no input, output or private variable; or a classic declaration its BPMN2 model lacks)', category: 'assumed, lenient', does: 'tw.local is not checked for undeclared names.', warning: 'signature not readable, undeclared-name check off' },
 ];

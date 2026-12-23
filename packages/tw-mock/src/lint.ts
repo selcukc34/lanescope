@@ -1,11 +1,20 @@
 // Lint checks of a script: mistakes that run without an error but do not do
-// what the script means. One rule so far:
+// what the script means. Two rules:
 //
 //   twlist-on-native   a TWList member (listLength, insertIntoList,
 //                      removeIndex, listToNativeArray) used on a JavaScript
 //                      array or object literal: `var a = []; ... a.listLength`
 //                      is undefined (a loop over it never runs), and a method
 //                      call fails.
+//
+//   epv-value          an EPV value (tw.epv.<epv>.<name>, also under
+//                      tw.epv.toolkit.<acronym>) used in arithmetic, a
+//                      comparison or as a condition without Number(),
+//                      String() …: on BAW it is a TWEpvVariable object
+//                      (measured on BAW 23.0.2), so `+ 1` concatenates, `=== 7`
+//                      and `== true` are false and it is always truthy. Only
+//                      the path written out is followed, not a variable that
+//                      holds it.
 //
 // The data flow is simple and on purpose: within one script, the value a
 // variable or a property path (`a`, `x.users`, `tw.local.users`) was last
@@ -22,7 +31,7 @@ import { EXPRESSION_KINDS, LINE_BREAK } from './es5';
 export interface LintFinding {
   line: number;
   column: number;
-  /** The rule: "twlist-on-native". */
+  /** The rule: "twlist-on-native" or "epv-value". */
   feature: string;
   message: string;
 }
@@ -81,6 +90,7 @@ export function lintScript(text: string, options: { kind?: string } = {}): LintF
       }
     }
   });
+  const epv = epvFindings(root as AnyNode, text);
   events.sort((a, b) => a.at - b.at);
   const literals = new Map<string, 'array' | 'object'>();
   const out: LintFinding[] = [];
@@ -93,6 +103,67 @@ export function lintScript(text: string, options: { kind?: string } = {}): LintF
     const literal = literals.get(e.path);
     if (literal) out.push({ ...position(text, e.start), feature: 'twlist-on-native', message: nativeListMessage(e.member, literal) });
   }
+  return [...out, ...epv].sort((x, y) => x.line - y.line || x.column - y.column);
+}
+
+/** The message of an epv-value finding: how the value was used, and what to write. */
+export function epvValueMessage(path: string, use: string): string {
+  return `EPV values are objects on BAW; wrap with Number()/String(): ${path} ${use}`;
+}
+
+const ARITHMETIC = new Set(['+', '-', '*', '/', '%']);
+const COMPARISON = new Set(['<', '>', '<=', '>=', '==', '===', '!=', '!==']);
+
+/** tw.epv.<epv>.<name> or tw.epv.toolkit.<acronym>.<epv>.<name>, written out (names or literal keys). */
+function epvPath(node: AnyNode | null | undefined): string | undefined {
+  const names: string[] = [];
+  let n: AnyNode | null | undefined = node;
+  while (n?.type === 'MemberExpression') {
+    const prop = n.property as AnyNode;
+    if (!n.computed && prop.type === 'Identifier') names.unshift(prop.name as string);
+    else if (n.computed && prop.type === 'Literal' && typeof prop.value === 'string') names.unshift(prop.value);
+    else return undefined;
+    n = n.object as AnyNode;
+  }
+  if (n?.type !== 'Identifier' || n.name !== 'tw' || names[0] !== 'epv') return undefined;
+  const depth = names[1] === 'toolkit' ? 5 : 3;
+  return names.length === depth ? `tw.${names.join('.')}` : undefined;
+}
+
+function epvFindings(root: AnyNode, text: string): LintFinding[] {
+  const out: LintFinding[] = [];
+  const flag = (node: AnyNode | null | undefined, use: string) => {
+    const path = epvPath(node);
+    if (path !== undefined && node) out.push({ ...position(text, node.start), feature: 'epv-value', message: epvValueMessage(path, use) });
+  };
+  walk(root, (node) => {
+    if (node.type === 'BinaryExpression') {
+      const op = node.operator as string;
+      const use = ARITHMETIC.has(op)
+        ? op === '+'
+          ? 'is text: + concatenates ("7" + 1 is "71")'
+          : 'is converted from its text here; wrap it to say so'
+        : COMPARISON.has(op)
+          ? op === '===' || op === '!=='
+            ? `is never ${op === '===' ? '===' : '!=='} a value (${op === '===' ? 'always false' : 'always true'})`
+            : op === '==' || op === '!='
+              ? 'is compared as its text (== true is false for "true", == null is false)'
+              : 'is converted from its text here; wrap it to say so'
+          : undefined;
+      if (use !== undefined) {
+        flag(node.left as AnyNode, use);
+        flag(node.right as AnyNode, use);
+      }
+    } else if (node.type === 'UnaryExpression' && (node.operator === '!' || node.operator === '-' || node.operator === '+')) {
+      flag(node.argument as AnyNode, node.operator === '!' ? 'is an object: !value is always false' : 'is converted from its text here; wrap it to say so');
+    } else if (node.type === 'IfStatement' || node.type === 'ConditionalExpression' || node.type === 'WhileStatement' || node.type === 'DoWhileStatement' || node.type === 'ForStatement') {
+      flag(node.test as AnyNode, 'is an object: as a condition it is always true, even for false');
+    } else if (node.type === 'LogicalExpression') {
+      flag(node.left as AnyNode, 'is an object: as a condition it is always true, even for false or no value');
+    } else if (node.type === 'AssignmentExpression' && ARITHMETIC.has(String(node.operator).slice(0, -1))) {
+      flag(node.right as AnyNode, String(node.operator) === '+=' ? 'is text: += concatenates' : 'is converted from its text here; wrap it to say so');
+    }
+  });
   return out;
 }
 

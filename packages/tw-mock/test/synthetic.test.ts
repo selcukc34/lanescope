@@ -4,9 +4,20 @@
 
 import { BPD_ID, DISPATCH_BPD_ID, HELPER_A_ID, HELPER_B_ID, PRICE_SERVICE_ID, SHIP_SERVICE_ID, syntheticTwxBytes } from 'twx-kit/testing';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { isTwList, loadTwx, runScript, TwMockBpmError, TwMockError, TwMockLookupError, TwMockNotMockedError, TwMockScriptError, twWarnings, type TwMockApp } from '../src/index';
+import { epvValues } from './epvValues';
+import { isTwList, loadTwx, runScript, TwMockBpmError, TwMockError, TwMockFatalError, TwMockLookupError, TwMockNotMockedError, TwMockScriptError, twWarnings, type TwMockApp } from '../src/index';
+import { SIGNATURE_NOT_READABLE } from '../src/app';
 
 let app: TwMockApp;
+
+function thrownBy(fn: () => unknown): Error {
+  try {
+    fn();
+  } catch (e) {
+    return e as Error;
+  }
+  throw new Error('nothing thrown');
+}
 
 beforeAll(async () => {
   app = await loadTwx(await syntheticTwxBytes({ scripting: true, extended: true }));
@@ -30,9 +41,12 @@ describe('Price Order (the spike)', () => {
     expect(unpriced).toMatchObject({ id: 'svc:flow:unpriced', targetName: 'Unpriced', isDefault: true });
   });
 
-  it('warns about a local the service does not declare (Price Order has no BPMN2 signature in the synthetic export)', () => {
+  it('warns about a local the service does not declare (in the synthetic export, the classic parameters of Price Order are not in its BPMN2 model)', () => {
     const tw = app.service('Price Order').createTw({ local: { amount: 100 } });
-    expect(twWarnings(tw)).toEqual(['service "Price Order": tw.local.amount is given but not declared as an input, output or private variable.']);
+    expect(twWarnings(tw)).toEqual([
+      `service "Price Order": ${SIGNATURE_NOT_READABLE}`,
+      'service "Price Order": tw.local.amount is given but not declared as an input, output or private variable.',
+    ]);
     expect('discount' in tw.local && tw.local.discount).toBeUndefined();
   });
 });
@@ -101,15 +115,16 @@ describe('Ship Order: scripts, EPVs, environment variables, objects and lists', 
 
   it('reads EPV defaults by type, with every EPV of the export', () => {
     const tw = app.service('Ship Order').createTw();
-    expect(tw.epv.ShippingRules).toEqual({ ratePerKg: 2.5, maxItems: 3, express: true, carrier: ' Quick Parcel ', startDate: '2024-01-01' });
+    // Each value a TwEpvVariable, as on BAW: its typed value under it.
+    expect(epvValues(tw.epv.ShippingRules)).toEqual({ ratePerKg: 2.5, maxItems: 3, express: true, carrier: ' Quick Parcel ', startDate: '2024-01-01' });
     // The extended objects' EPV, not linked to this service.
-    expect(tw.epv['Shipping Settings']).toEqual({ carrier: ' Fast Freight ', maxParcels: 10 });
+    expect(epvValues(tw.epv['Shipping Settings'])).toEqual({ carrier: ' Fast Freight ', maxParcels: 10 });
     expect(app.warnings).toContain('EPV ShippingRules.startDate: values of type Date are not converted; the default is kept as text.');
   });
 
   it('merges options.epv and options.env over the export values', () => {
     const tw = app.service('Ship Order').createTw({ epv: { ShippingRules: { ratePerKg: 1 } }, env: { MAX_TRIES: '9' } });
-    expect(tw.epv.ShippingRules).toMatchObject({ ratePerKg: 1, maxItems: 3 });
+    expect(epvValues(tw.epv.ShippingRules)).toMatchObject({ ratePerKg: 1, maxItems: 3 });
     expect(tw.env).toMatchObject({ MAX_TRIES: '9', SHIP_URL: '' });
   });
 
@@ -139,7 +154,8 @@ describe('Ship Order: scripts, EPVs, environment variables, objects and lists', 
 
   it('throws TwMockNotMockedError for a tw.system path the test did not pass', () => {
     const svc = app.service('Ship Order');
-    const tw = svc.createTw();
+    // tw.system.process is undefined in a service flow run on its own (as on BAW); a test passes it to stand for a call from a process.
+    const tw = svc.createTw({ system: { process: { name: 'Ship Order' } } });
     delete (tw.system.process as Record<string, unknown>).instanceId;
     try {
       svc.script('Prepare').run(tw);
@@ -157,7 +173,7 @@ describe('Ship Order: scripts, EPVs, environment variables, objects and lists', 
 describe('BPM errors and service stubs through an export', () => {
   it('throws the code of tw.system.throwError out of a script of the export', () => {
     const svc = app.service('Ship Order');
-    const tw = svc.createTw({ local: { weight: 1 } });
+    const tw = svc.createTw({ local: { weight: 1 }, system: { process: { name: 'Ship Order' } } });
     expect(() => svc.script('Fail').run(tw)).toThrow(TwMockScriptError);
     const err = (() => {
       try {
@@ -173,8 +189,8 @@ describe('BPM errors and service stubs through an export', () => {
 
   it('calls an executeServiceByName stub the test passes to createTw', () => {
     const tw = app.service('Ship Order').createTw({ system: { executeServiceByName: (name: string) => ({ name }) } });
-    runScript(tw, 'tw.local.called = tw.system.executeServiceByName("Helper", {}).name;');
-    expect(tw.local.called).toBe('Helper');
+    runScript(tw, 'tw.local.label = tw.system.executeServiceByName("Helper", {}).name;');
+    expect(tw.local.label).toBe('Helper');
   });
 });
 
@@ -196,8 +212,11 @@ describe('service gateways', () => {
   it('throws when it reaches a non-default flow without a condition', () => {
     const gw = app.service('Ship Order').gateway('Check Count?');
     expect(gw.decide(app.service('Ship Order').createTw({ local: { count: 9 } })).targetName).toBe('Many');
-    expect(() => gw.decide(app.service('Ship Order').createTw({ local: { count: 1 } }))).toThrow(
-      'Gateway "Check Count?" of service "Ship Order": the flow to "Few" has no condition and is not the default flow; BAW throws when a gateway reaches such a flow.',
+    // Fatal on BAW (NullJavaScriptException; golden gw-q04-empty).
+    const fatal = thrownBy(() => gw.decide(app.service('Ship Order').createTw({ local: { count: 1 } })));
+    expect(fatal).toBeInstanceOf(TwMockFatalError);
+    expect(fatal.message).toBe(
+      'fatal on BAW: com.lombardisoftware.server.core.NullJavaScriptException (Gateway "Check Count?" of service "Ship Order": the flow to "Few" has no condition and is not the default flow; BAW stops the gateway)',
     );
   });
 
@@ -258,7 +277,10 @@ describe('Dispatch Order (BPD)', () => {
 
   it('runs the extended BPD\'s assignments on a call activity', () => {
     const bpd = app.process('Track Shipment');
-    const tw = bpd.createTw();
+    // The synthetic BPD does not declare count: on BAW assigning it is fatal.
+    const fatal = thrownBy(() => bpd.preAssignment('Approve Shipment').run(bpd.createTw()));
+    expect((fatal as TwMockScriptError).fatal?.bawClass).toBe('com.lombardisoftware.server.core.UndeclaredVariableRuntimeException');
+    const tw = bpd.createTw({ local: { count: null } });
     expect(bpd.preAssignment('Approve Shipment').run(tw).assignments.map((a) => a.result)).toEqual(['open', 0]);
     expect(() => bpd.postAssignment('Count Parcels')).toThrow('"Count Parcels" of process "Track Shipment" has no post-assignments.');
   });
@@ -341,7 +363,8 @@ describe('Format Address (characterReferences: CRs written as &#xD;)', () => {
     const crApp = await loadTwx(await syntheticTwxBytes({ characterReferences: true }));
     expect(await crApp.check({ es5: true })).toMatchObject({ problems: [], withProblems: 0 });
     const svc = crApp.service('Format Address');
-    const tw = svc.createTw({ local: { street: 'Main St 1', city: 'Springfield' } });
+    // The synthetic service does not declare address and note (on BAW writing them is fatal): given here.
+    const tw = svc.createTw({ local: { street: 'Main St 1', city: 'Springfield', address: null, note: null } });
     svc.script('Join Lines').run(tw);
     expect(tw.local.address).toBe('Main St 1, Springfield');
     expect(tw.local.note).toBe('&#13; and &amp; stay as text');

@@ -102,7 +102,7 @@ export const GOLDEN_VARIABLES: GoldenVariable[] = [
     type: "String",
     isList: true,
     default:
-      'var autoObject = new tw.object.listOf.String();\nautoObject[0] = "a";\nautoObject[1] = "b";\nautoObject',
+      'var autoObject = new tw.object.listOf.toolkit.TWSYS.String();\nautoObject[0] = "a";\nautoObject[1] = "b";\nautoObject',
     designer: "two items: 'a' (1 character), 'b' (1 character)",
     entered: "form",
   },
@@ -111,9 +111,10 @@ export const GOLDEN_VARIABLES: GoldenVariable[] = [
     kind: "private",
     type: "GoldenItem",
     // The form writes BAW's autoObject script; tags was left empty, yet on BAW 23.0.2 it holds a list:
-    // the script creates every list field (inferred from the result, not read from an export).
+    // the script creates every list field (inferred from the result). The list form is the one the golden app's export
+    // holds (tw.object.listOf.toolkit.TWSYS.String, Process Designer's), as for pListDef.
     default:
-      'var autoObject = new tw.object.GoldenItem();\nautoObject.name = "n1";\nautoObject.qty = 3;\nautoObject.tags = new tw.object.listOf.String();\nautoObject',
+      'var autoObject = new tw.object.GoldenItem();\nautoObject.name = "n1";\nautoObject.qty = 3;\nautoObject.tags = new tw.object.listOf.toolkit.TWSYS.String();\nautoObject',
     designer: "name = 'n1' (2 characters), qty = 3, tags left empty",
     entered: "form",
   },

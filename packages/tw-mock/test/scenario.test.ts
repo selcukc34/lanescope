@@ -182,7 +182,7 @@ describe('service stubs', () => {
 
   it('fails warnings: none on a warning', () => {
     const r = runScenario(app, { service: 'Price Order', cases: [{ name: 'w', local: { amount: 1 }, script: 'Compute Total', expect: { warnings: 'none' } }] }).cases[0];
-    expect(r.failures[0]).toMatch(/^Expected no warnings, got 1: service "Price Order": tw.local.amount is given but not declared/);
+    expect(r.failures[0]).toMatch(/^Expected no warnings, got 2: service "Price Order": signature not readable, undeclared-name check off .* \| service "Price Order": tw.local.amount is given but not declared/);
   });
 });
 

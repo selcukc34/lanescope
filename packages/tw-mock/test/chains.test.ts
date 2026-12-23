@@ -14,7 +14,7 @@ import JSZip from 'jszip';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { kebabName, loadTwx, parseScenarioYaml, planScaffold, runCli, runScenario, type TwMockApp } from '../src/index';
-import { appendCases } from '../src/scaffold';
+import { appendCases, insertTwx } from '../src/scaffold';
 
 let base: Uint8Array;
 let changed: Uint8Array;
@@ -132,6 +132,8 @@ describe('export → scaffold → test → changed writer → test', () => {
     // Chains keep the shape: types, nulls, the call's inputs; single steps the values.
     const snap = read(path.join(dir, 'tests', '__snapshots__', 'data-flow-order.snap.yaml'));
     expect(snap).toContain(['  "chain: Apply Discount → Book Round (inputs)":', '    kind: shape', '    local:', '      amount: number', '      bookingId: undefined'].join('\n'));
+    // The way through the gateways is kept as it is: another way would be a change of structure.
+    expect(snap).toMatch(/ {2}"chain: Apply Discount → Book Round \(inputs\)":\n(?: {4}.*\n)* {4}path:\n {6}- Log Order\n {6}- Apply Discount\n/);
     expect(snap).toMatch(/calls:\n\s+Book Round:\n\s+- amount: number\n\s+mode: text\n\s+note: "null"\n/);
     expect(snap).toMatch(/ {2}Compute Total:\n {4}local:\n(?: {6}.*\n)* {6}total: 120\n/);
 
@@ -187,22 +189,16 @@ describe('export → scaffold → test → changed writer → test', () => {
     expect(third.out).not.toContain('impact:');
   });
 
-  it('a new type (a number becomes text): the chains break too, in words', async () => {
+  it('text written into a Decimal variable: converted as on BAW ("120" becomes 120), so no chain breaks', async () => {
     await project(base);
     await run('scaffold', '--service', 'Data Flow Order');
     expect((await run('test')).code).toBe(0);
+    // Compute Total now writes String(amount * 1.2) into tw.local.total, a Decimal: BAW converts the text (golden num-decimal-assign-text).
     writeFileSync(path.join(dir, 'exports', 'OrderApp.twx'), await syntheticTwxBytes({ scripting: true, dataFlow: 'text' }));
     const { code, out } = await run('test');
-    expect(code).toBe(1);
-    expect(marks(out, 'tests/data-flow-order.tw.yaml').filter((m) => m.startsWith('✗'))).toEqual([
-      '✗ Compute Total',
-      '✗ chain: Compute Total → Apply Discount',
-      '✗ chain: Compute Total → Full Price',
-      '✗ chain: Apply Discount → Book Round (inputs)',
-    ]);
-    expect(out).toContain('    tw.local.total changed: 120 → "120"\n');
-    expect(out).toContain(['  ✗ chain: Compute Total → Full Price', '    tw.local.finalTotal is now text (was a number).', '    tw.local.total is now text (was a number).'].join('\n'));
-    expect(out).toContain(["    impact: tw.local.finalTotal (written by Full Price) is passed to:", "      - Book Round (input 'amount', no case)", '      The call gets another value; check its case, or add a chain case.'].join('\n'));
+    expect(code).toBe(0);
+    expect(marks(out, 'tests/data-flow-order.tw.yaml').filter((m) => m.startsWith('✗'))).toEqual([]);
+    expect(out).not.toContain('is now text');
   });
 
   it('a chain with snapshot: values compares the values, the call in words; a snapshot of the other kind asks for an update', async () => {
@@ -351,6 +347,35 @@ describe('scaffold --add-missing', () => {
     expect(out).toContain('  wrote tests/data-flow-order.tw.yaml (');
     expect(read(path.join(dir, 'tests', 'price-order.tw.yaml'))).toBe(price);
     expect((await run('scaffold', '--add-missing', '--force')).code).toBe(2);
+  });
+
+  it('adds twx: to a file without it (the one export that holds its object), keeping the rest; then up to date', async () => {
+    await project(base);
+    expect((await run('scaffold', '--service', 'Data Flow Order', '--no-header-date')).code).toBe(0);
+    const written = read(testFile());
+    expect(written).toContain('twx: ../exports/OrderApp.twx\n');
+    // As an earlier scaffold wrote it: no twx: line.
+    const old = written.replace('twx: ../exports/OrderApp.twx\n', '');
+    writeFileSync(testFile(), old);
+    const up = await run('scaffold', '--service', 'Data Flow Order', '--add-missing');
+    expect(up.code).toBe(0);
+    expect(up.out).toContain('  added twx: ../exports/OrderApp.twx to tests/data-flow-order.tw.yaml (the one export that holds its service)\n');
+    expect(up.out).not.toContain('up to date tests/data-flow-order.tw.yaml');
+    const after = read(testFile());
+    expect(after).toMatch(/\n# twx: added by scaffold --add-missing on \d{4}-\d{2}-\d{2}: [^\n]+\ntwx: \.\.\/exports\/OrderApp\.twx\nservice:\n/);
+    expect(after.replace(/# twx: added[^\n]*\ntwx: [^\n]*\n/, '')).toBe(old);
+    expect(parseScenarioYaml(after, 'x.tw.yaml').twx).toBe('../exports/OrderApp.twx');
+    expect((await run('test')).code).toBe(0);
+    const again = await run('scaffold', '--service', 'Data Flow Order', '--add-missing');
+    expect(again.out).toContain('  up to date tests/data-flow-order.tw.yaml\n');
+    expect(read(testFile())).toBe(after);
+  });
+
+  it('insertTwx puts the line before service: or process:, never twice', () => {
+    expect(insertTwx('# head\nservice:\n  name: X\ncases: []\n', 'a.twx')).toBe('# head\n# twx: added by scaffold --add-missing: the export this file runs on, so a second export in the folder does not leave it without one.\ntwx: a.twx\nservice:\n  name: X\ncases: []\n');
+    expect(insertTwx('twx: b.twx\nprocess: X\n', 'a.twx')).toBe('twx: b.twx\nprocess: X\n');
+    expect(insertTwx('cases: []\n', 'a.twx')).toBe('cases: []\n');
+    expect(insertTwx('process: X\r\ncases: []\r\n', 'a.twx').split('\r\n').slice(1)).toEqual(['twx: a.twx', 'process: X', 'cases: []', '']);
   });
 
   it('appendCases keeps the text and puts the cases at the end of the list', () => {

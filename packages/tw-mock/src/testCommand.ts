@@ -3,7 +3,9 @@
 //   paths        files or folders; none: the "tests" folder of
 //                tw-mock.config.json (else ./tests), every *.tw.yaml below
 //   the export   "twx:" in the file (relative to it); else the one .twx in the
-//                "exports" folder of tw-mock.config.json (else ./exports)
+//                "exports" folder of tw-mock.config.json (else ./exports), or
+//                with several there the one that holds the file's service or
+//                process (exportChoice.ts)
 //
 // Each export is opened once. Each case runs on a tw of its own; a case that
 // fails does not stop the others. Output: the cases by file (✓ / ✗ / ○
@@ -19,8 +21,10 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { loadTwx, type TwMockApp } from './app';
+import { GIVEN_NOT_DECLARED, loadTwx, SIGNATURE_NOT_READABLE, type TwMockApp } from './app';
+import { ASSUMED_LENIENT } from './convert';
 import { coverageOf, totalCoverage } from './coverage';
+import { chooseExport, exportsIn } from './exportChoice';
 import { TwMockError } from './errors';
 import { expandCases, runScenario, type CaseResult, type RanStep, type ScenarioResult } from './scenario';
 import { parseSnapshotFile, renderSnapshotFile, type CaseSnapshot } from './snapshot';
@@ -121,7 +125,13 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
     }
     let twxPath: string;
     try {
-      twxPath = run.parsed.twx !== undefined ? path.resolve(path.dirname(file), run.parsed.twx) : findExport(config, cwd);
+      twxPath =
+        run.parsed.twx !== undefined
+          ? path.resolve(path.dirname(file), run.parsed.twx)
+          : await chooseExport(run.parsed.scenario, exportsIn(path.resolve(cwd, config.exports)), config.exports, (f) => {
+              if (!apps.has(f)) apps.set(f, loadTwx(f));
+              return apps.get(f) as Promise<TwMockApp>;
+            });
       run.twx = rel(cwd, twxPath);
     } catch (err) {
       run.problems.push({ ...twxAt(run.parsed), message: messageOf(err) });
@@ -239,13 +249,6 @@ function walk(dir: string): string[] {
     });
 }
 
-function findExport(config: Config, cwd: string): string {
-  const dir = path.resolve(cwd, config.exports);
-  const found = existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.twx')) : [];
-  if (found.length === 1) return path.join(dir, found[0]);
-  if (found.length === 0) throw new TwMockError(`no export: give twx: <file> in the test file, or put the one .twx in ${config.exports}/.`);
-  throw new TwMockError(`${found.length} exports in ${config.exports}/ (${found.sort().join(', ')}): give twx: <file> in the test file.`);
-}
 
 /** <folder of the test>/__snapshots__/<name without .tw.yaml>.snap.yaml */
 export function snapshotPathOf(testFile: string): string {
@@ -520,6 +523,8 @@ function renderText(runs: readonly FileRun[], s: Summary, durationMs: number, op
       for (const l of p.excerpt ?? []) lines.push(`      ${l}`);
       if (options.verbose) for (const l of p.parser ?? []) lines.push(`    parser: ${l}`);
     }
+    // Shown without --verbose: the cases ran with the undeclared-name check off.
+    if (run.result?.cases.some((c) => c.warnings.some((w) => w.includes(SIGNATURE_NOT_READABLE)))) lines.push(`  note: ${SIGNATURE_NOT_READABLE.replace(/ \(.*$/, '')} (variables not readable)`);
     for (const c of run.result?.cases ?? []) {
       lines.push(...renderCase(c, options));
       for (const sentence of impactSentences(run.impact?.get(c.name) ?? [])) lines.push(...sentence.split('\n').map((l, k) => (k === 0 ? `    impact: ${l}` : `    ${l}`)));
@@ -586,6 +591,9 @@ function renderCase(c: CaseResult, options: TestOptions): string[] {
   if (options.verbose) {
     for (const l of c.logs) lines.push(`    log ${l.level}: ${l.message}`);
     for (const w of c.warnings) lines.push(`    warning: ${w}`);
+  } else {
+    // Behaviour not measured on BAW is shown without --verbose: the case may pass here and fail there.
+    for (const w of c.warnings) if (w.includes(ASSUMED_LENIENT) || w.includes(`is given but ${GIVEN_NOT_DECLARED}`)) lines.push(`    warning: ${w}`);
   }
   return lines;
 }
@@ -624,6 +632,7 @@ function resultsDocument(runs: readonly FileRun[], startedAt: string, durationMs
         calls: countCalls(c),
         ...(run.placeholders?.has(c.name) ? { placeholders: true as const } : {}),
         ...(run.impact?.has(c.name) ? { impact: run.impact.get(c.name) } : {}),
+        ...(c.fatal ? { fatal: c.fatal } : {}),
       })),
     })),
   };

@@ -31,7 +31,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { stringify } from 'yaml';
 import { SYSTEM_DATA_TYPES, type TwxFile, type TwxNode, type TwxProcess, type TwxService } from 'twx-kit';
-import type { TwMockApp } from './app';
+import { hasSignature, type TwMockApp } from './app';
+import { BAW_ERRORS } from './errors';
 import { TwMockError } from './errors';
 import { closestNames, quote, type TwMockRef } from './identity';
 import type { TypeRegistry } from './objects';
@@ -141,6 +142,8 @@ export interface ScaffoldFile {
   stale?: string[];
   /** add: the cases could not be appended (the file's shape); nothing is written. */
   cannotAdd?: string;
+  /** add: the twx: line put into a file that had none (the one export that holds its object). */
+  twxAdded?: string;
 }
 
 /** An object left out, and why. */
@@ -451,6 +454,12 @@ class FileBuilder {
   /** The data flow of the object (writer → reader links), for chain cases. */
   private flow!: DataFlow;
   private chainCounts = { chains: 0, commented: 0, notWritten: 0 };
+  /**
+   * The tw.local names a script reads that the object does not declare (its
+   * variables read: hasSignature). Never given as inputs: on BAW reading one
+   * stops the script, and the case shows it (fatal).
+   */
+  private readonly undeclared = new Set<string>();
 
   constructor(
     private readonly app: TwMockApp,
@@ -509,7 +518,7 @@ class FileBuilder {
       content,
       cases: active.length,
       commented: this.cases.filter((c) => c.commented && !c.note).length,
-      needsValue: this.summary.needsValue.length,
+      needsValue: this.summary.needsValue.filter((n) => !this.undeclared.has(n.root)).length,
       ...this.counts,
       skips: active.filter((c) => c.skip !== undefined).map((c) => ({ name: c.name, reason: c.skip as string })),
       emptyScripts: this.emptyScripts.map((e) => e.holder),
@@ -616,9 +625,21 @@ class FileBuilder {
       const body = this.caseLines(c);
       lines.push(...(c.commented ? body.map((l) => `  # ${l.slice(2)}`) : body));
     }
-    const appended = additions.length > 0 ? appendCases(ex.text, lines) : { text: ex.text };
+    // A file without twx: gets the line of the one export that holds its object (it was matched to this export so).
+    const twx = ex.parsed.twx === undefined ? this.options.twxFor?.(ex.file) : undefined;
+    const withTwx = twx !== undefined ? insertTwx(ex.text, twx, date) : ex.text;
+    let twxAdded: string | undefined;
+    if (twx !== undefined && withTwx !== ex.text) {
+      try {
+        if (parseScenarioYaml(withTwx, ex.file).twx === twx) twxAdded = twx;
+      } catch {
+        // Kept without the line: the file would not read back.
+      }
+    }
+    const base = twxAdded !== undefined ? withTwx : ex.text;
+    const appended = additions.length > 0 ? appendCases(base, lines) : { text: base };
     const what = (c: DraftCase): 'script' | 'gateway' | 'chain' | 'throws' => (c.chain ? 'chain' : c.key!.startsWith('gateway:') ? 'gateway' : c.key!.startsWith('throws:') ? 'throws' : 'script');
-    const content = appended.text ?? ex.text;
+    const content = appended.text ?? base;
     let error = appended.error;
     if (error === undefined && additions.length > 0) {
       try {
@@ -635,7 +656,7 @@ class FileBuilder {
       name: this.ref.name,
       id: this.ref.id,
       ...(this.candidate.toolkit !== undefined ? { toolkit: this.candidate.toolkit } : {}),
-      content: error === undefined ? content : ex.text,
+      content: error === undefined ? content : base,
       cases: activeAdded.length,
       commented: additions.filter((c) => c.commented && c.name !== '').length,
       needsValue: 0,
@@ -652,6 +673,7 @@ class FileBuilder {
       added: additions.map((c) => ({ name: c.name, commented: c.commented, what: what(c) })),
       stale,
       ...(error !== undefined ? { cannotAdd: error } : {}),
+      ...(twxAdded !== undefined ? { twxAdded } : {}),
     };
     return { file, cases: Math.max(1, activeAdded.length) };
   }
@@ -669,7 +691,13 @@ class FileBuilder {
       this.local[v.name] = placeholderOf(v.type, v.typeId, v.isList, this.registry);
       this.localNotes.set(v.name, `input (${typeLabel(v)})`);
     }
+    const signed = hasSignature(this.candidate.model, this.candidate.file.issues);
     for (const n of s.needsValue) {
+      if (!n.declared && signed) {
+        if (!this.undeclared.has(n.root)) this.localComments.push(undeclaredNote(n.root, this.what));
+        this.undeclared.add(n.root);
+        continue;
+      }
       const keys = n.path.split('.').slice(2);
       const base = n.declared ? placeholderOf(n.declared.type, n.declared.typeId, n.declared.isList, this.registry) : undefined;
       if (keys.length === 1) {
@@ -687,7 +715,12 @@ class FileBuilder {
     for (const p of s.system) {
       const keys = p.split('.').slice(2);
       setPath(this.system, keys, '');
-      this.systemNotes.set(keys.join('.'), `read by a script; tw-mock has no value for ${p} unless it is given here`);
+      this.systemNotes.set(
+        keys.join('.'),
+        keys[0] === 'process' && this.kind === 'service'
+          ? `read by a script; tw.system.process is undefined in a service flow run on its own (as on BAW): given here as if a process called it`
+          : `read by a script; tw-mock has no value for ${p} unless it is given here`,
+      );
     }
     for (const svc of s.services) {
       const returns: Record<string, unknown> = {};
@@ -783,6 +816,8 @@ class FileBuilder {
         draft.local = found.override;
         draft.localNote = 'scaffold chose these values: with the placeholders in defaults the script fails; replace them with values of your own';
       }
+    } else if (this.stopsOnUndeclared(found.result, draft)) {
+      // Not skipped: it stops on the undeclared name as on BAW, and the test says so.
     } else {
       const message = failureMessage(found.result);
       this.problem ??= message;
@@ -892,6 +927,8 @@ class FileBuilder {
           draft.notes.push(`with the scripts before it (${this.stepLabels(g)}), no input scaffold tried reaches ${quote(want)}: this case decides the gateway alone`);
           this.counts.gatewayAlone++;
         }
+      } else if (this.stopsOnUndeclared(found.result, draft)) {
+        // Not commented out: the condition stops on the undeclared name as on BAW.
       } else {
         draft.commented = true;
         this.problem ??= found.result.failures[0];
@@ -1056,6 +1093,8 @@ class FileBuilder {
         draft.localNote = 'scaffold chose these values so that the chain takes this way (checked); replace them with values of your own';
       }
       this.chainCounts.chains++;
+    } else if (this.stopsOnUndeclared(found.result, draft)) {
+      this.chainCounts.chains++;
     } else {
       draft.commented = true;
       const went = found.result.ran.find((ran) => ran.kind === 'gateway' && steps.some((x) => x.kind === 'gateway' && x.node.id === ran.node.id && ran.flow && ran.flow.targetId !== x.next));
@@ -1129,6 +1168,19 @@ class FileBuilder {
   }
 
   /** Runs one case on the export (as the test will), with the probe defaults. */
+  /** True (and a note on the case) when the case stops on a name the object does not declare: it runs, and fails as on BAW. */
+  private stopsOnUndeclared(result: CaseResult, draft: DraftCase): boolean {
+    const name = undeclaredNameOf(result);
+    if (name === undefined || !this.undeclared.has(name)) return false;
+    draft.notes.push(`stops on BAW: tw.local.${name} is read but not declared in ${this.what} (UndeclaredVariableRuntimeException); fix the name in Process Designer, or declare it`);
+    return true;
+  }
+
+  /** "service \"Name\"" or "process \"Name\"". */
+  private get what(): string {
+    return `${this.kind} ${quote(this.ref.name)}`;
+  }
+
   private probe(draft: DraftCase, local?: Record<string, unknown>): CaseResult {
     const c: ScenarioCase = { name: draft.name || 'probe', steps: draft.steps.map((s) => ({ [s.kind]: s.ref }) as ScenarioStep) };
     const caseLocal = local ?? (draft.local ? (plain(draft.local) as Record<string, unknown>) : undefined);
@@ -1143,7 +1195,10 @@ class FileBuilder {
    * from the conditions; then one variable at a time over a few values. The
    * first that passes wins (in that order: deterministic).
    */
-  private search(draft: DraftCase, vars: readonly SearchVar[], direct: Record<string, unknown> | undefined, accept: (r: CaseResult) => boolean): { ok: boolean; override?: Record<string, unknown>; result: CaseResult } {
+  private search(draft: DraftCase, allVars: readonly SearchVar[], allDirect: Record<string, unknown> | undefined, accept: (r: CaseResult) => boolean): { ok: boolean; override?: Record<string, unknown>; result: CaseResult } {
+    // An undeclared name is never given: the case is to stop on it, as the script does on BAW.
+    const vars = allVars.filter((v) => !this.undeclared.has(v.path.split('.')[2] ?? ''));
+    const direct = allDirect && Object.fromEntries(Object.entries(allDirect).filter(([k]) => !this.undeclared.has(k)));
     let result = this.probe(draft, {});
     if (accept(result)) return { ok: true, result };
     if (result.status === 'error') return { ok: false, result };
@@ -1197,7 +1252,7 @@ class FileBuilder {
     lines.push(`# tw-mock tests for ${what}, scaffolded from ${this.options.source ?? 'the export'}${date}.`);
     lines.push('# Fill in values and expectations; the first `tw-mock test` records each case without `expect` as a snapshot.');
     lines.push(`# ${PLACEHOLDER_NOTE}`);
-    if (s.needsValue.length > 0) lines.push('# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.');
+    if (s.needsValue.some((n) => !this.undeclared.has(n.root))) lines.push('# Values marked "needs a value" are read by a script before anything sets them: give them values that make sense.');
     const twx = this.options.twxFor?.(this.candidate.out);
     if (twx !== undefined) lines.push(`twx: ${scalar(twx)}`);
     lines.push(`${this.kind}:`, `  name: ${scalar(this.ref.name)}`, `  id: ${scalar(this.ref.id)}`);
@@ -1304,6 +1359,17 @@ function failureMessage(r: CaseResult): string {
 }
 
 // --- Search and solving ---------------------------------------------------------------
+
+/** The comment scaffold writes for a name a script reads that the object does not declare. */
+export function undeclaredNote(name: string, what: string): string {
+  return `tw.local.${name} is read here but not declared in ${what}: on BAW this stops the script (UndeclaredVariableRuntimeException)`;
+}
+
+/** The name a case stopped on with UndeclaredVariableRuntimeException, or undefined. */
+function undeclaredNameOf(result: CaseResult): string | undefined {
+  if (result.fatal?.bawClass !== BAW_ERRORS.undeclared) return undefined;
+  return /parameter (\S+) found in/.exec(result.fatal.message)?.[1];
+}
 
 interface SearchVar {
   /** e.g. "tw.local.amount". */
@@ -1465,6 +1531,19 @@ function missingLeaves(plan: Record<string, unknown>, existing: Record<string, u
  * last key of the file and a block list (or the empty "cases: []" scaffold
  * writes for none): nothing before it changes.
  */
+/**
+ * The text with a twx: line (and a comment) before its top-level service:
+ * or process: key; unchanged when the file has no such key or has twx:.
+ */
+export function insertTwx(text: string, twx: string, date = ''): string {
+  if (/^twx[ \t]*:/m.test(text)) return text;
+  const at = text.search(/^(service|process)[ \t]*:/m);
+  if (at < 0) return text;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = [`# twx: added by scaffold --add-missing${date}: the export this file runs on, so a second export in the folder does not leave it without one.`, `twx: ${scalar(twx)}`];
+  return `${text.slice(0, at)}${lines.join(eol)}${eol}${text.slice(at)}`;
+}
+
 export function appendCases(text: string, caseLines: readonly string[]): { text?: string; error?: string } {
   const lineCounter = new LineCounter();
   const doc = parseDocument(text, { lineCounter, keepSourceTokens: false });
@@ -1532,10 +1611,11 @@ export function writeScaffold(plan: ScaffoldPlan, dir: string, options: WriteSca
   const there = (file: string) => existsSync(path.resolve(dir, file)) || isLink(path.resolve(dir, file));
   for (const f of plan.files) {
     if (f.mode === 'add') {
-      if ((f.added?.length ?? 0) === 0 || f.cannotAdd !== undefined) continue;
+      const cases = (f.added?.length ?? 0) > 0 && f.cannotAdd === undefined;
+      if (!cases && f.twxAdded === undefined) continue;
       if (!options.dryRun) {
         writeInside(dir, f.file, f.content);
-        if (f.meta !== '') writeInside(dir, scaffoldMetaFileOf(f.file), f.meta);
+        if (cases && f.meta !== '') writeInside(dir, scaffoldMetaFileOf(f.file), f.meta);
       }
       out.appended.push(f.file);
       continue;

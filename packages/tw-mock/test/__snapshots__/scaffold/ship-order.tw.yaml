@@ -10,6 +10,9 @@ defaults:
   # environment: test  # which environment values tw.env holds (development, test, staging, production); default: each variable's default value
   # uses tw.epv.ShippingRules.ratePerKg — value comes from the export; override here if needed
   # uses tw.env.SHIP_URL — value comes from the export; override here if needed
+  system:
+    process:
+      instanceId: ""  # read by a script; tw.system.process is undefined in a service flow run on its own (as on BAW): given here as if a process called it
   local:
     weight: 0.0  # input (Decimal)
     items: []  # input (list of String)

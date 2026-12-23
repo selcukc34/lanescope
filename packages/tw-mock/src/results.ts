@@ -140,6 +140,8 @@ export interface ResultsCase {
   placeholders?: true;
   /** The steps that read what this failed or changed case wrote (added later in version 2; only when there are some). */
   impact?: ResultsImpact[];
+  /** The error that stopped the case and stops the script on BAW too, where try/catch does not catch it (added later in version 2; only when there is one). */
+  fatal?: { bawClass: string; message: string };
 }
 
 export interface ResultsFile {

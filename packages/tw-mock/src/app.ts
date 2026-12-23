@@ -11,15 +11,19 @@
 // are synchronous, so every type a script may build must be known before it
 // runs). Services and BPDs are read when asked for.
 
-import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxRef, type TwxService, type TwxVariable } from 'twx-kit';
+import { openTwx, TwxFile, type TwxBusinessObject, type TwxEnvironmentVariableSet, type TwxEpv, type TwxIssue, type TwxNode, type TwxObjectEntry, type TwxParameter, type TwxProcess, type TwxRef, type TwxService, type TwxVariable } from 'twx-kit';
 import { isTwList } from './list';
-import { checkScripts, type CheckOptions, type CheckResult } from './check';
+import { checkScripts, type CheckOptions, type CheckResult, type MappingEntry } from './check';
 import { TwMockError, type TwMockScriptSource } from './errors';
 import { decideGateway, gatewayCompile, type GatewayDecision } from './gateway';
 import { findByIdentity, quote, type TwMockRef } from './identity';
 import { createRegistry, typeNameOf, type TypeRegistry } from './objects';
 import { assembleTw, DEFAULT_TIMEOUT_MS, newState, stateOf, type Tw, type TwOptions } from './tw';
 import { clonePlain, deepMerge, fromCaller, fromScript, literalByType } from './values';
+import { convertTo } from './convert';
+import { wrapEpvs } from './epv';
+import { declaredLocal, type LocalVariable } from './local';
+import { asTwDate } from './twdate';
 import { emptyScriptsOf, flowObjectsOf, scriptsOf, type EmptyScript, type ScriptEntry } from './scripts';
 import { compile, execute, type LogEntry, type RunOptions, type RunResult } from './vm';
 import { callMappingsOf, type CallInput, type CallNode, type CallOutput } from './callMappings';
@@ -166,7 +170,40 @@ export class TwMockApp {
   async check(options: CheckOptions): Promise<CheckResult> {
     if (!options.es5 && !options.lint) throw new TwMockError('Nothing to check: pass { es5: true }, { lint: true } or both.');
     const includeToolkits = options.includeToolkits ?? false;
-    return checkScripts(await this.scripts({ includeToolkits }), options, await this.emptyScripts({ includeToolkits }));
+    const scripts = await this.scripts({ includeToolkits });
+    const files = [{ scope: 'app', file: this.twx }, ...(includeToolkits ? await this.toolkitFiles() : [])];
+    // undeclared-local: the names each object declares (objects whose variables twx-kit reads), and its calls' mappings.
+    const declared = new Map<string, Set<string>>();
+    const mappings = new Map<string, MappingEntry[]>();
+    for (const { scope, file } of files) {
+      for (const m of flowObjectsOf(file)) {
+        if (!hasSignature(m, file.issues)) continue;
+        declared.set(`${scope}\u0000${m.id}`, new Set([...m.inputs, ...m.outputs, ...m.variables].map((v) => v.name)));
+        mappings.set(`${scope}\u0000${m.id}`, mappingEntries(scope, m));
+      }
+    }
+    const withMappings: ScriptEntry[] = [];
+    const added = new Set<string>();
+    for (const [i, e] of scripts.entries()) {
+      withMappings.push(e);
+      const key = `${e.scope}\u0000${e.objectId}`;
+      const next = scripts[i + 1];
+      // After an object's last script: its mappings.
+      if (!added.has(key) && (next === undefined || `${next.scope}\u0000${next.objectId}` !== key)) {
+        added.add(key);
+        withMappings.push(...(mappings.get(key) ?? []));
+      }
+    }
+    for (const [key, list] of mappings) if (!added.has(key)) withMappings.push(...list);
+    const result = checkScripts(withMappings, options, await this.emptyScripts({ includeToolkits }), (scope, objectId) => declared.get(`${scope}\u0000${objectId}`));
+    // The objects with scripts whose signature twx-kit does not read: a note (tw-mock test does not check their tw.local names).
+    const withScripts = new Set(scripts.filter((e) => !e.clientSide || options.includeClientSide).map((e) => `${e.scope}\u0000${e.objectId}`));
+    for (const { scope, file } of files) {
+      for (const m of flowObjectsOf(file)) {
+        if (withScripts.has(`${scope}\u0000${m.id}`) && !hasSignature(m, file.issues)) result.unsigned.push({ scope, objectKind: m.kind === 'service' ? 'service' : 'bpd', objectName: m.name, objectId: m.id });
+      }
+    }
+    return result;
   }
 
   /** The server script tasks with no script, of the export's services and BPDs (and, with includeToolkits, of the packed toolkits'). */
@@ -200,7 +237,7 @@ export class TwMockApp {
     const { entry, warnings, file, scope } = this.find(ref, 'service', 'Service');
     const model = file.readObjectNow(entry.id);
     if (model?.kind !== 'service') throw new TwMockError(`Service ${quote(entry.name ?? entry.id)} cannot be read from the export.`);
-    return new TwMockService(this, model, warnings, scope);
+    return new TwMockService(this, model, warnings, scope, hasSignature(model, file.issues));
   }
 
   /** A BPD of the export, by name (else id) or { name, id }; else of a packed toolkit, as service(). */
@@ -208,7 +245,7 @@ export class TwMockApp {
     const { entry, warnings, file, scope } = this.find(ref, 'bpd', 'Process');
     const model = file.readObjectNow(entry.id);
     if (model?.kind !== 'bpd' || !model.hasModel) throw new TwMockError(`Process ${quote(entry.name ?? entry.id)} cannot be read from the export.`);
-    return new TwMockProcess(this, model, warnings, scope);
+    return new TwMockProcess(this, model, warnings, scope, hasSignature(model, file.issues));
   }
 
   /**
@@ -241,14 +278,15 @@ export class TwMockApp {
   }
 
   /**
-   * @internal tw.epv for createTw: every EPV, then options.epv merged in. For
+   * @internal tw.epv for createTw: every EPV, then options.epv merged in, each value a TwEpvVariable. For
    * an object of a toolkit (scope), its toolkit's EPVs are also at tw.epv.<epv>,
    * as the toolkit's own scripts name them.
    */
   epvFor(options: AppTwOptions, scope?: string): Record<string, unknown> {
     const epv = clonePlain(this.epvTemplate) as Record<string, unknown>;
     const own = scope !== undefined ? (epv.toolkit as Record<string, unknown> | undefined)?.[scope] : undefined;
-    return deepMerge(own && typeof own === 'object' ? { ...epv, ...(clonePlain(own) as Record<string, unknown>) } : epv, options.epv);
+    // Each value a TwEpvVariable, as on BAW (golden q16-epv-values; epv.ts).
+    return wrapEpvs(deepMerge(own && typeof own === 'object' ? { ...epv, ...(clonePlain(own) as Record<string, unknown>) } : epv, options.epv));
   }
 
   /** @internal tw.env for createTw: every environment variable (the app's, then the toolkits' under their name too), then options.env merged in. */
@@ -299,6 +337,62 @@ export class TwMockApp {
   }
 }
 
+/** Part of the warning for a tw.local name a test gives that the object does not declare (shown without --verbose). */
+export const GIVEN_NOT_DECLARED = 'not declared in';
+
+/** Said of a service or BPD whose signature twx-kit does not read (no input, output or private variable). */
+export const SIGNATURE_NOT_READABLE = 'signature not readable, undeclared-name check off (twx-kit reads no input, output or private variable for it, or the classic XML declares one its BPMN2 model lacks: a script may use any tw.local name here, though BAW stops one that is not declared).';
+
+/** The input and output mappings of an object's calls and integration steps, as entries checked for undeclared names only. */
+function mappingEntries(scope: string, m: TwxService | TwxProcess): MappingEntry[] {
+  const out: MappingEntry[] = [];
+  for (const node of m.nodes) {
+    if (!('mappings' in node) || !node.mappings) continue;
+    const parts = [
+      ...node.mappings.inputs.flatMap((x, i) => (x.kind === 'mapped' && x.value.trim() !== '' ? [{ text: x.value, checkKind: 'flowCondition', label: `[${i + 1}] input` }] : [])),
+      // An output's target is written: checked as an assignment to it.
+      ...node.mappings.outputs.flatMap((x, i) => (x.kind === 'mapped' && x.value.trim() !== '' ? [{ text: `${x.value.trim()} = null;`, checkKind: 'server', label: `[${i + 1}] output` }] : [])),
+    ];
+    if (parts.length === 0) continue;
+    out.push({
+      scope,
+      objectKind: m.kind === 'service' ? 'service' : 'bpd',
+      objectName: m.name,
+      objectId: m.id,
+      holder: node.name || node.id,
+      holderId: node.id,
+      holderKind: 'node',
+      kind: 'mapping',
+      clientSide: false,
+      text: parts.map((p) => p.text).join('\n'),
+      parts,
+      mappingOnly: true,
+    });
+  }
+  return out;
+}
+
+/** twx-kit's note that a classic parameter or variable has no BPMN2 counterpart: a name the BPMN2 lists lack. */
+const UNMATCHED_DECLARATION = /^The classic (parameter|variable) /;
+
+/**
+ * True when twx-kit reads the object's variables, so that tw.local is checked
+ * for undeclared names against its inputs, outputs and private variables
+ * together (a BPD or a service with private variables only is checked too):
+ * its BPMN2 model is read, at least one variable of any kind is in it, and
+ * the classic XML declares nothing the BPMN2 model lacks (`issues`: the
+ * export's issues; twx-kit says "model-mismatch"). Without its BPMN2 model,
+ * an input or an output read from the classic XML is enough. Otherwise, an
+ * object with no variable read at all is not checked: whether it has none
+ * or twx-kit missed them is not known (lenient, with a warning).
+ */
+export function hasSignature(model: TwxService | TwxProcess, issues: readonly TwxIssue[] = []): boolean {
+  const unmatched = issues.some((i) => i.objectId === model.id && i.code === 'model-mismatch' && UNMATCHED_DECLARATION.test(i.message));
+  if (unmatched) return false;
+  if (!model.hasModel) return model.inputs.length + model.outputs.length > 0;
+  return model.inputs.length + model.outputs.length + model.variables.length > 0;
+}
+
 /** A BPD with a model (not the diagram object of a sub-process). */
 function isProcess(file: TwxFile, id: string): boolean {
   const model = file.readObjectNow(id);
@@ -321,6 +415,8 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     readonly warnings: readonly string[],
     /** The toolkit (acronym) the object belongs to; undefined for the export's own. */
     readonly scope?: string,
+    /** Whether twx-kit reads its variables (hasSignature): tw.local is then checked for undeclared names. */
+    readonly signed: boolean = hasSignature(model),
   ) {}
 
   get name(): string {
@@ -346,29 +442,37 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
     const given = options.local ?? {};
     const local: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(given)) local[key] = fromCaller(value, state);
-    const tw = assembleTw({
-      state,
-      local,
-      epv: this.app.epvFor(options, this.scope),
-      env: this.app.envFor(options, this.scope),
-      system: deepMerge({ process: { name: this.model.name } }, options.system),
-    });
     const declarations: Declaration[] = [
       ...this.model.inputs.map((variable) => ({ variable, role: 'input' as const })),
       ...this.model.outputs.map((variable) => ({ variable, role: 'output' as const })),
       ...this.model.variables.map((variable) => ({ variable, role: 'private' as const })),
     ];
+    const declared = new Map<string, LocalVariable>();
+    for (const key of Object.keys(given)) declared.set(key, { type: undefined, isList: false });
+    for (const { variable } of declarations) declared.set(variable.name, { type: typeNameOf(this.app.registry, variable.type), isList: variable.isList });
+    const tw = assembleTw({
+      state,
+      // An object without a signature as twx-kit reads it (no input, output or private variable, e.g. no BPMN2 model) is not checked: its tw.local takes any name.
+      local: this.signed ? declaredLocal(local, declared, state, this.what) : local,
+      epv: this.app.epvFor(options, this.scope),
+      env: this.app.envFor(options, this.scope),
+      // tw.system.process is undefined in a service flow run on its own (golden q19-system-process); pass system.process to stand for a call from a process.
+      system: deepMerge(this.model.kind === 'service' ? { process: undefined } : { process: { name: this.model.name } }, options.system),
+    });
     const warn = (m: string) => {
       state.warn(m);
       this.app.warnings.push(m);
     };
+    if (!this.signed) warn(`${this.what}: ${SIGNATURE_NOT_READABLE}`);
     const roles = new Map<string, string[]>();
     for (const d of declarations) roles.set(d.variable.name, [...(roles.get(d.variable.name) ?? []), d.role]);
     for (const [name, list] of roles) {
       if (list.length > 1) warn(`${this.what}: tw.local.${name} is declared more than once (${list.join(', ')}); defaults apply in that order, the last one wins.`);
     }
     for (const key of Object.keys(given)) {
-      if (!roles.has(key)) warn(`${this.what}: tw.local.${key} is given but not declared as an input, output or private variable.`);
+      if (roles.has(key)) continue;
+      if (this.signed) warn(`${this.what}: tw.local.${key} is given but ${GIVEN_NOT_DECLARED} ${this.what}; on BAW this would stop the script (UndeclaredVariableRuntimeException): a script that reads it here runs only because the test gives it.`);
+      else warn(`${this.what}: tw.local.${key} is given but not declared as an input, output or private variable.`);
     }
     for (const { variable, role } of declarations) {
       if (Object.hasOwn(given, variable.name)) {
@@ -378,7 +482,10 @@ abstract class TwMockFlowObject<M extends TwxService | TwxProcess> {
       }
       if (variable.hasDefault && variable.defaultValue !== undefined && variable.defaultValue.trim() !== '') {
         const source = { object: this.model.name, node: variable.name, kind: 'default' };
-        local[variable.name] = fromScript(execute(tw, variable.defaultValue, source, 'default').value, state);
+        const value = fromScript(execute(tw, variable.defaultValue, source, 'default').value, state);
+        // Converted as an assignment would be (a JavaScript Date becomes a TWDate); a value BAW would refuse is kept as it is.
+        const c = convertTo(value, typeNameOf(this.app.registry, variable.type), variable.isList, state);
+        local[variable.name] = c.ok ? c.value : value;
       } else if (!Object.hasOwn(local, variable.name)) {
         // A service flow (observed on BAW 23.0.2, golden tests): every variable without a default is undefined, inputs too.
         // A BPD (not measured yet): an input is null, a list undefined, any other variable null.
@@ -454,7 +561,10 @@ function withDates(value: unknown, type: TwxRef | undefined, isList: boolean, re
     for (let i = 0; i < value.listLength; i++) value[i] = withDates(value[i], type, false, registry, depth + 1);
     return value;
   }
-  if (typeNameOf(registry, type) === 'Date') return typeof value === 'string' && ISO_DATE.test(value.trim()) && !Number.isNaN(Date.parse(value)) ? new Date(value) : value;
+  if (typeNameOf(registry, type) === 'Date') {
+    if (value instanceof Date) return asTwDate(value);
+    return typeof value === 'string' && ISO_DATE.test(value.trim()) && !Number.isNaN(Date.parse(value)) ? asTwDate(new Date(value)) : value;
+  }
   const bo = registry.byId.get(type.id);
   if (bo && typeof value === 'object' && !isTwList(value)) {
     const record = value as Record<string, unknown>;

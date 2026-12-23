@@ -1,9 +1,12 @@
 // Which flow an exclusive gateway takes.
 //
 // Service flows (observed on a BAW server): the conditions are tested in
-// conditionOrder (classic SwitchCondition/seq); the first that holds wins.
-// When none holds, the default flow. A non-default flow without a condition
-// that is reached throws. No default flow and nothing holds: an error.
+// conditionOrder (classic SwitchCondition/seq: the row order of the
+// gateway's condition table, golden gw-q20-order); the first that holds
+// wins, the others are not evaluated. When none holds, the default flow
+// (whose own condition is never evaluated). A non-default flow without a
+// condition that is reached is fatal on BAW (NullJavaScriptException,
+// TwMockFatalError). No default flow and nothing holds: an error.
 //
 // BPDs: the export gives the conditions no order. Every condition is
 // evaluated; when more than one holds, the first in document order is taken
@@ -17,7 +20,7 @@
 // its text; when an earlier condition holds, it is never looked at.
 
 import type { TwxFlow, TwxNode, TwxProcess, TwxService } from 'twx-kit';
-import { TwMockError, type TwMockScriptSource } from './errors';
+import { BAW_ERRORS, TwMockError, TwMockFatalError, type TwMockScriptSource } from './errors';
 import { quote } from './identity';
 import type { Tw } from './tw';
 import { compile, execute, type LogEntry, type RunOptions } from './vm';
@@ -83,8 +86,11 @@ export function decideGateway(model: TwxService | TwxProcess, gateway: Gateway, 
   for (const flow of ordered) {
     const condition = conditionOf(flow);
     if (condition === undefined) {
-      throw new TwMockError(
-        `${label}: the flow ${flowText(flow)} has no condition and is not the default flow; ${rules === 'service' ? 'BAW throws when a gateway reaches such a flow' : 'tw-mock treats it as an error, as for service flows (unverified for BPDs)'}.`,
+      // Fatal on BAW 23.0.2 (golden gw-q04-empty): BAW does not fall back to the default flow.
+      throw new TwMockFatalError(
+        BAW_ERRORS.nullJavaScript,
+        '',
+        `${label}: the flow ${flowText(flow)} has no condition and is not the default flow; ${rules === 'service' ? 'BAW stops the gateway' : 'tw-mock treats it as for service flows (unverified for BPDs)'}`,
       );
     }
     const source: TwMockScriptSource = { object: model.name, node: gateway.name || gateway.id, kind: `flowCondition(${flow.name || names.get(flow.targetId) || flow.id})`, condition };

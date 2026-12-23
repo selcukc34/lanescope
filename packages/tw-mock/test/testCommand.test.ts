@@ -9,6 +9,7 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { syntheticTwxBytes } from 'twx-kit/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RESULTS_SCHEMA, runCli } from '../src/index';
+import { VERSION } from '../src/version';
 
 let twxBytes: Uint8Array;
 let dir: string;
@@ -107,12 +108,32 @@ describe('tw-mock test', () => {
     const { code, out, err } = await run();
     expect(err).toBe('');
     expect(code).toBe(0);
-    expect(out).toContain('tests/price-order.tw.yaml (service "Price Order")\n  ✓ normal order gets surcharge\n  ✓ each amount (amount: 1)\n  ✓ each amount (amount: 10)\n');
+    expect(out).toContain('tests/price-order.tw.yaml (service "Price Order")\n  note: signature not readable, undeclared-name check off (variables not readable)\n  ✓ normal order gets surcharge\n  ✓ each amount (amount: 1)\n  ✓ each amount (amount: 10)\n');
     expect(out).toContain('tests/sub/quote.tw.yaml (service "Quote Order")\n  ✓ negative amount throws\n  ✓ full quote\n');
     expect(out).toContain('Cases: 5 passed, 5 total');
     // The results file, by default.
     const results = JSON.parse(read('.tw-mock/tw-mock-results.json'));
     expect(results.schema).toBe(RESULTS_SCHEMA);
+  });
+
+  it('shows a warning about behaviour not measured on BAW without --verbose, and passes', async () => {
+    write(
+      'tests/lookup.tw.yaml',
+      'service: Quote Order',
+      'defaults:',
+      '  services:',
+      '    Get Customer: { returns: { customer: { name: true } } }',
+      'cases:',
+      '  - name: lookup',
+      '    local: { amount: 5, customerId: c1 }',
+      '    script: Look Up Customer',
+    );
+    const { code, out } = await run();
+    expect(code).toBe(0);
+    expect(out).toContain(
+      '  ✓ lookup (snapshot written)\n    warning: tw.local.customerName: A script assigned java.lang.Boolean "true" to a value of type String: what BAW does with it is not measured; tw-mock converts it to "true" (assumed, lenient).',
+    );
+    expect(out).not.toContain('signature not readable');
   });
 
   it('explains each failure in sentences, without a stack trace: exit 1', async () => {
@@ -159,7 +180,7 @@ describe('tw-mock test', () => {
     const { code, out } = await run('--json');
     expect(code).toBe(0);
     const doc = JSON.parse(out);
-    expect(doc).toMatchObject({ schema: RESULTS_SCHEMA, version: '0.0.0', summary: { files: 2, fileErrors: 0, cases: 5, passed: 5, failed: 0, errors: 0 } });
+    expect(doc).toMatchObject({ schema: RESULTS_SCHEMA, version: VERSION, summary: { files: 2, fileErrors: 0, cases: 5, passed: 5, failed: 0, errors: 0 } });
     expect(doc.files.map((f: { file: string; twx: string }) => [f.file, f.twx])).toEqual([
       ['tests/price-order.tw.yaml', 'exports/OrderApp.twx'],
       ['tests/quote.tw.yaml', 'exports/OrderApp.twx'],
@@ -261,15 +282,26 @@ describe('tw-mock test', () => {
     expect(out).toContain('tests/a.tw.yaml\n  ✗ line 1:1: exports/Missing.twx: no such file (twx: is relative to the test file).\n');
   });
 
+  it('a file without twx: and several exports runs on the one export that has its object', async () => {
+    writeFileSync(path.join(dir, 'exports', 'Other.twx'), await syntheticTwxBytes({}));
+    // Quote Order is only in OrderApp.twx; Price Order is in both.
+    write('tests/quote.tw.yaml', 'service: Quote Order', 'cases:', '  - name: negative amount throws', '    local: { amount: -1 }', '    script: Validate', '    expect:', '      throws: { code: INVALID_AMOUNT }');
+    write('tests/missing.tw.yaml', 'service: Not There', 'cases:', '  - name: x', '    script: x');
+    const { code, out } = await run();
+    expect(out).toContain('tests/quote.tw.yaml (service "Quote Order")\n  ✓ negative amount throws\n');
+    expect(out).toContain('tests/missing.tw.yaml\n  ✗ 2 exports in exports/ (OrderApp.twx, Other.twx) and none has service "Not There": give twx: <file> in the test file.\n');
+    expect(code).toBe(2);
+  });
+
   it('exit 2 without an export, with two exports, without tests; tw-mock.config.json names the folders', async () => {
     write('tests/a.tw.yaml', ...PRICE);
     writeFileSync(path.join(dir, 'exports', 'Second.twx'), twxBytes);
     let r = await run();
     expect(r.code).toBe(2);
-    expect(r.out).toContain('2 exports in exports/ (OrderApp.twx, Second.twx): give twx: <file> in the test file.');
+    expect(r.out).toContain('2 exports in exports/ have service "Price Order" (OrderApp.twx, Second.twx): give twx: <file> in the test file.');
     rmSync(path.join(dir, 'exports'), { recursive: true });
     r = await run();
-    expect(r.out).toContain('no export: give twx: <file> in the test file, or put the one .twx in exports/.');
+    expect(r.out).toContain('no export: give twx: <file> in the test file, or put the .twx in exports/.');
 
     mkdirSync(path.join(dir, 'twx'));
     writeFileSync(path.join(dir, 'twx', 'App.twx'), twxBytes);

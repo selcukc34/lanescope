@@ -11,6 +11,7 @@
 // undefined where there was a value, or the shape of a list's items. A
 // change of value alone (120 → 125) is no difference.
 
+import { isEpvVariable } from './epv';
 import { isTwList } from './list';
 import { TwMap } from './objects';
 import { isDate } from './values';
@@ -27,6 +28,7 @@ export function shapeOf(value: unknown, seen = new Set<object>()): Shape | undef
   if (typeof value === 'boolean') return 'boolean';
   if (typeof value === 'function' || typeof value === 'symbol') return undefined;
   if (isDate(value)) return 'date';
+  if (isEpvVariable(value)) return 'text';
   if (typeof value !== 'object') return 'text';
   if (seen.has(value)) return 'circular';
   seen.add(value);

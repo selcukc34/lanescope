@@ -1,8 +1,10 @@
 // createTw: the `tw` a script sees, with or without an export.
 //
 //   tw.local    the caller's values (arrays become lists); a runner adds the
-//               declared variables and their defaults (see app.ts)
-//   tw.epv      options.epv (a runner: every EPV of the export, merged)
+//               declared variables and their defaults and checks a script's
+//               use of them (app.ts, local.ts)
+//   tw.epv      options.epv (a runner: every EPV of the export, merged); each
+//               value a TwEpvVariable, as on BAW (epv.ts)
 //   tw.env      options.env (a runner: every environment variable, merged)
 //   tw.system   options.system over DEFAULT_SYSTEM; any other path throws
 //   tw.object   business objects (options.businessObjects, or the export's),
@@ -16,6 +18,7 @@ import { TwMockError } from './errors';
 import type { ListHost } from './list';
 import { createRegistry, objectNamespace, type TypeRegistry } from './objects';
 import { DEFAULT_SYSTEM, systemProxy } from './system';
+import { wrapEpvs } from './epv';
 import { deepMerge, fromCaller } from './values';
 
 /** The default time limit of one script, default value or condition, in milliseconds. */
@@ -147,7 +150,7 @@ export function createTw(options: TwOptions = {}): Tw {
   return assembleTw({
     state,
     local,
-    epv: deepMerge({}, options.epv),
+    epv: wrapEpvs(deepMerge({}, options.epv)),
     env: deepMerge({}, options.env),
     system: options.system ?? {},
   });

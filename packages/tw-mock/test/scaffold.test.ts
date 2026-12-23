@@ -51,6 +51,34 @@ function filesUnder(root: string): string[] {
     .sort();
 }
 
+describe('several exports', () => {
+  it('a second export: the scaffolded files keep running; scaffold takes every export and gives a name both would write the export\'s name', async () => {
+    await project();
+    expect((await run('scaffold', '--no-header-date')).code).toBe(0);
+    expect((await run('test')).code).toBe(0);
+    writeFileSync(path.join(dir, 'exports', 'Second.twx'), twxBytes);
+    const second = await run('test');
+    expect(second.err).toBe('');
+    expect(second.out).not.toContain('2 exports in exports/');
+    expect(second.code).toBe(0);
+    // Both exports: the files there name OrderApp.twx and keep their names; Second.twx's get its name.
+    const both = await run('scaffold', '--no-header-date');
+    expect(both.code).toBe(0);
+    expect(both.out).toContain('Scaffolding tests from OrderApp.twx into tests/\n');
+    expect(both.out).toContain('  kept tests/quote-order.tw.yaml (exists');
+    expect(both.out).not.toContain('kept tests/quote-order.second');
+    expect(both.out).toContain('Scaffolding tests from Second.twx into tests/\n');
+    expect(both.out).toContain('  wrote tests/quote-order.second.tw.yaml (');
+    expect(readFileSync(path.join(dir, 'tests', 'quote-order.second.tw.yaml'), 'utf8')).toContain('\ntwx: ../exports/Second.twx\n');
+    const all = await run('test');
+    expect(all.err).toBe('');
+    expect(all.out).toContain('tests/quote-order.second.tw.yaml (service "Quote Order")');
+    expect(all.code).toBe(0);
+    // Given as arguments, the same.
+    expect((await run('scaffold', 'exports/OrderApp.twx', 'exports/Second.twx', '--dry-run')).out).toContain('  kept tests/quote-order.second.tw.yaml');
+    }, 60_000);
+});
+
 describe('planScaffold on the synthetic export', () => {
   it('writes one file per object with something to run; the YAML as written', async () => {
     const plan = planScaffold(app, { source: 'OrderApp.twx', date: false });
@@ -143,8 +171,8 @@ describe('tw-mock scaffold', () => {
         '',
       ].join('\n'),
     );
-    // The export is the one in exports/: the files do not name it.
-    expect(readFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), 'utf8')).not.toContain('twx:');
+    // Every file names its export (relative to the file), so a second export in exports/ does not stop it.
+    expect(readFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), 'utf8')).toContain('\ntwx: ../exports/OrderApp.twx\n');
 
     writeFileSync(path.join(dir, 'tests', 'quote-order.tw.yaml'), '# mine\n');
     const again = await run('scaffold', 'exports/OrderApp.twx');
@@ -190,7 +218,6 @@ describe('tw-mock scaffold', () => {
 
   it('usage errors: no export, an unknown option, --force with --dry-run, an unknown service', async () => {
     await project();
-    expect(await run('scaffold', 'a.twx', 'b.twx')).toMatchObject({ code: 2, out: '', err: "tw-mock: give one export (.twx), not several.\nRun 'tw-mock scaffold --help' for the options.\n" });
     expect((await run('scaffold', 'exports/OrderApp.twx', '--all')).err).toBe("tw-mock: unknown option --all.\nRun 'tw-mock scaffold --help' for the options.\n");
     expect((await run('scaffold', 'exports/OrderApp.twx', '--force', '--dry-run')).err).toContain('tw-mock: give --force or --dry-run, not both.');
     const unknown = await run('scaffold', 'exports/OrderApp.twx', '--service', 'Ship Ordr');
@@ -359,7 +386,7 @@ describe('export → init → scaffold → test → test', () => {
     expect(out).toContain(
       [
         '  ✗ Large? → Review',
-        '    Large? went to "Auto Approve", expected "Review". (tests/quote-order.tw.yaml:50:7)',
+        '    Large? went to "Auto Approve", expected "Review". (tests/quote-order.tw.yaml:51:7)',
         '      tested: tw.local.total > 1000 → false',
         '      no condition held: the default flow "small" was taken',
         '      to go to "Review", adjust local so that this holds: tw.local.total > 1000',
@@ -375,7 +402,7 @@ describe('export → init → scaffold → test → test', () => {
     expect(readFileSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', 'format-label.tw.yaml'), 'utf8')).toContain('# tw-mock tests for service "Format Label" of toolkit SYNKIT');
     const update = await run('test');
     expect(update.err).toBe('');
-    expect(update.out).toContain('tests/toolkits/SYNKIT/format-label.tw.yaml (service "Format Label")\n  ✓ Format');
+    expect(update.out).toContain('tests/toolkits/SYNKIT/format-label.tw.yaml (service "Format Label")\n  note: signature not readable, undeclared-name check off (variables not readable)\n  ✓ Format');
     expect(update.code).toBe(0);
     expect((await run('test')).code).toBe(0);
     expect(existsSync(path.join(dir, 'tests', 'toolkits', 'SYNKIT', '__snapshots__'))).toBe(true);

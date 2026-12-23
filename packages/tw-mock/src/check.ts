@@ -4,6 +4,7 @@
 
 import { checkEs5, LINE_BREAK, type Es5Finding } from './es5';
 import { isGeneratedDefault } from './generated';
+import { analyzeScript } from './analyze';
 import { lintScript } from './lint';
 import type { EmptyScript, ScriptEntry } from './scripts';
 
@@ -16,6 +17,40 @@ export interface CheckOptions {
   includeClientSide?: boolean;
   /** Also check the scripts of the packed toolkits. Default false. */
   includeToolkits?: boolean;
+}
+
+/**
+ * The tw.local names an object declares (inputs, outputs, private
+ * variables), by scope and object id; undefined for an object whose
+ * variables twx-kit does not read (no undeclared-local check there).
+ */
+export type DeclaredNames = (scope: string, objectId: string) => ReadonlySet<string> | undefined;
+
+/** A script entry checked only for undeclared names (a call's input or output mapping): not counted as a script. */
+export interface MappingEntry extends ScriptEntry {
+  mappingOnly: true;
+}
+
+/** The lint rule for a tw.local name the object does not declare. */
+export const UNDECLARED_LOCAL = 'undeclared-local';
+
+/** Findings of undeclared-local in one script part: each name once, at its first use. */
+export function undeclaredFindings(text: string, checkKind: string, declared: ReadonlySet<string>, what: string): Es5Finding[] {
+  const out: Es5Finding[] = [];
+  const seen = new Set<string>();
+  for (const p of analyzeScript(text, checkKind).paths) {
+    if (p.namespace !== 'local') continue;
+    const name = p.path.split('.')[2];
+    if (name === undefined || declared.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    out.push({
+      line: p.line,
+      column: p.column,
+      feature: UNDECLARED_LOCAL,
+      message: `tw.local.${name} is ${p.written && p.access === 'write' ? 'written' : 'read'} but not declared in ${what}: on BAW this stops the script (UndeclaredVariableRuntimeException)`,
+    });
+  }
+  return out;
 }
 
 /** A finding, with where it is. JSON holds no script text. */
@@ -43,6 +78,8 @@ export interface CheckResult {
   problems: CheckProblem[];
   /** Server script tasks with no script: not checked, not a problem. */
   empty: EmptyScript[];
+  /** Objects with scripts whose signature twx-kit does not read (no input, output or private variable): tw-mock test does not check their tw.local names. A note. */
+  unsigned: Array<{ scope: string; objectKind: 'service' | 'bpd'; objectName: string; objectId: string }>;
 }
 
 const SOURCE_LINE = Symbol('tw-mock.check.sourceLine');
@@ -53,7 +90,7 @@ export function sourceLineOf(problem: CheckProblem): string | undefined {
 }
 
 /** Checks the given scripts (client-side ones only with includeClientSide); `empty`: the empty script tasks, listed in the result. */
-export function checkScripts(entries: readonly ScriptEntry[], options: CheckOptions, empty: readonly EmptyScript[] = []): CheckResult {
+export function checkScripts(entries: readonly ScriptEntry[], options: CheckOptions, empty: readonly EmptyScript[] = [], declaredOf?: DeclaredNames): CheckResult {
   const problems: CheckProblem[] = [];
   let checked = 0;
   let withProblems = 0;
@@ -61,12 +98,16 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
     if (entry.clientSide && !options.includeClientSide) continue;
     // BAW's generated autoObject default (generated.ts) is not a person's script: run, not checked.
     if (entry.kind === 'default' && entry.parts.every((p) => isGeneratedDefault(p.text))) continue;
-    checked++;
+    const mappingOnly = (entry as Partial<MappingEntry>).mappingOnly === true;
+    if (!mappingOnly) checked++;
+    const declared = options.lint ? declaredOf?.(entry.scope, entry.objectId) : undefined;
+    const what = `${entry.objectKind === 'bpd' ? 'process' : 'service'} ${JSON.stringify(entry.objectName)}`;
     let found = false;
     for (const part of entry.parts) {
       const findings = [
-        ...(options.es5 ? checkEs5(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'es5' as const })) : []),
-        ...(options.lint ? lintScript(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'lint' as const })) : []),
+        ...(options.es5 && !mappingOnly ? checkEs5(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'es5' as const })) : []),
+        ...(options.lint && !mappingOnly ? lintScript(part.text, { kind: part.checkKind }).map((f) => ({ ...f, check: 'lint' as const })) : []),
+        ...(declared ? undeclaredFindings(part.text, part.checkKind, declared, what).map((f) => ({ ...f, check: 'lint' as const })) : []),
       ].sort((a, b) => a.line - b.line || a.column - b.column);
       for (const finding of findings) {
         found = true;
@@ -89,5 +130,5 @@ export function checkScripts(entries: readonly ScriptEntry[], options: CheckOpti
     }
     if (found) withProblems++;
   }
-  return { checked, withProblems, problems, empty: [...empty] };
+  return { checked, withProblems, problems, empty: [...empty], unsigned: [] };
 }

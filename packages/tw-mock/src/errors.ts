@@ -17,6 +17,50 @@ export class TwMockNotMockedError extends TwMockError {
   }
 }
 
+/**
+ * An error that stops the script on BAW: try/catch in the script does not
+ * catch it (an error boundary event does; flow runs are v2). tw-mock ends
+ * the case with it even when the script catches it (running.ts). Measured
+ * on BAW 23.0.2 (golden tests): an undeclared tw.local name, for-in over
+ * tw.local, an undeclared business object field, a value of another type in
+ * a business object field or a list element, writing listLength, an unknown
+ * tw.object type, an empty gateway condition.
+ */
+export class TwMockFatalError extends TwMockError {
+  /** The Java class BAW names ("com.lombardisoftware.server.core.UndeclaredVariableRuntimeException"). */
+  readonly bawClass: string;
+  /** BAW's message (as measured; tw-mock's names are filled in). */
+  readonly bawMessage: string;
+
+  constructor(bawClass: string, bawMessage: string, hint?: string) {
+    super(`fatal on BAW: ${bawClass}${bawMessage !== '' ? `: ${bawMessage}` : ''}${hint !== undefined ? ` (${hint})` : ''}`);
+    this.name = 'TwMockFatalError';
+    this.bawClass = bawClass;
+    this.bawMessage = bawMessage;
+  }
+}
+
+/** The BAW class names of the fatal errors tw-mock raises. */
+export const BAW_ERRORS = {
+  undeclared: 'com.lombardisoftware.server.core.UndeclaredVariableRuntimeException',
+  teamWorks: 'com.lombardisoftware.core.TeamWorksException',
+  teamWorksRuntime: 'com.lombardisoftware.core.TeamWorksRuntimeException',
+  javaScript: 'com.lombardisoftware.core.script.js.TeamWorksJavaScriptException',
+  nullJavaScript: 'com.lombardisoftware.server.core.NullJavaScriptException',
+} as const;
+
+/**
+ * A value of another type assigned to a typed tw.local variable that BAW
+ * cannot convert: a catchable JavaException on BAW (TeamWorksRuntimeException
+ * around TeamWorksException: Type mismatch), so a script's try/catch catches it.
+ */
+export class TwMockTypeMismatchError extends TwMockError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TwMockTypeMismatchError';
+  }
+}
+
 /** One object or node a name and id could stand for. */
 export interface TwMockCandidate {
   id: string;
@@ -99,5 +143,10 @@ export class TwMockScriptError extends TwMockError {
     this.filename = filename;
     this.line = line;
     this.originalMessage = originalMessage;
+  }
+
+  /** The fatal error (on BAW try/catch does not catch it) the script raised, if that is why it failed. */
+  get fatal(): TwMockFatalError | undefined {
+    return this.cause instanceof TwMockFatalError ? this.cause : undefined;
   }
 }

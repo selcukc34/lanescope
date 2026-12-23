@@ -2,6 +2,8 @@
 
 Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` export in Node with a mock `tw`: script tasks, the pre- and post-assignments of steps and activities, and the conditions of exclusive gateways. Tests are YAML files: no TypeScript needed, only the export from Process Designer. Built on [twx-kit](../twx-kit)'s raw model.
 
+**Catch the side effects of a change: a change in step 3 that breaks what step 5 receives.** Scaffold writes a case per script and gateway flow, and chain cases that run a writer together with the steps that read what it writes; after a new export, `tw-mock test` says which result changed and which other steps read it.
+
 > **Two kinds of files.** Commit both.
 >
 > | File | What it is | Who writes it |
@@ -11,7 +13,7 @@ Runs the server-side JavaScript of an IBM Business Automation Workflow `.twx` ex
 >
 > `tests/__snapshots__/*.scaffold.yaml` is scaffold's note of the values it chose for each case (to count the cases that still run on them); commit it with the test file, or delete it to stop the count.
 >
-> **Values or shape.** A snapshot compares the **values** a case gave (`tw.local.total changed: 120 → 125`), or only their **shape**: the type of each path, the fields that are there, nulls, the shape of list items and of what a call is passed, a BPM error's code (`tw.local.total is now text (was a number).`). One-step cases compare values; chain cases (`chain: …`) compare the shape, so a new value in the writer breaks only the writer's case, and a new type breaks the chains too. `snapshot: values` or `snapshot: shape` on a case chooses.
+> **Values or shape.** A snapshot compares the **values** a case gave (`tw.local.total changed: 120 → 125`), or only their **shape**: the type of each path, the fields that are there, nulls, the shape of list items and of what a call is passed, a BPM error's code, the gateway path taken (`tw.local.total is now text (was a number).`). One-step cases compare values; chain cases (`chain: …`) compare the shape, so a new value in the writer breaks only the writer's case, and a new type breaks the chains too. `snapshot: values` or `snapshot: shape` on a case chooses.
 
 When a test breaks:
 
@@ -20,15 +22,19 @@ When a test breaks:
 | **Intended** (you changed the script in BAW and exported again) | Accept it: `tw-mock test --update-snapshots --filter "<case>"`, or write the new value as an `expect` in the case. Then check the steps the impact warning names. |
 | **Not intended** | Fix the script in Process Designer and export again; do not update the snapshot. |
 
-## Your BAW project under test in 3 commands
+## A 5-minute start
 
-Export the process app from Process Designer (a `.twx` file), then:
+Get `tw-mock.cjs` (Node.js 20 or later) from a [release](#installation), export the process app from Process Designer (a `.twx` file), then:
 
 ```sh
-tw-mock init        # exports/, tests/, tw-mock.config.json, .gitignore lines
+tw-mock init                         # exports/, tests/, tw-mock.config.json, .gitignore lines
 #   put the export in exports/
-tw-mock scaffold    # a test file per service and BPD that runs as written (the one .twx in exports/)
-tw-mock test        # records what each case without expect gives as its snapshot: every case passes
+tw-mock scaffold                     # 1. a test file per service and BPD that runs as written
+tw-mock test                         # 2. records what each case without expect gives: every case passes
+#   export again after a change in Process Designer
+tw-mock test                         # 3. names each changed result, and the steps that read it
+tw-mock check                        # 4. strict ES5 (BAW's Rhino) and lint: mistakes that run but do not work
+tw-mock test --report reports/r.html # 5. an HTML report: results, coverage, changes (no code unless asked)
 ```
 
 ```text
@@ -167,19 +173,36 @@ A reader that only has its own case reads `(no case)` or its line; a call reads 
 
 ## Status
 
-**Work in progress.** Private, version `0.0.0`, not published; the format and the API are **not stable**. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine) and for mistakes that run but do not work (lint), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). A call node's input mappings are evaluated (`call:`), but the callee does not run. Not yet: running nested calls and a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
+**Work in progress.** Version `0.1.0`, released as a single file and a Docker image (not on npm); the format and the API are **not stable** before 1.0. The `tw-mock` command scaffolds YAML test files from an export (`tw-mock scaffold`) and runs them (`tw-mock test`), checks scripts against strict ES5 (BAW's Rhino engine) and for mistakes that run but do not work (lint), extracts them to files and prepares a project. `tw-mock test --report` writes an HTML report with the coverage of the scripts and gateway flows. The library runs one script, one list of assignments or one gateway decision at a time, runs scenarios from TypeScript tests, analyses scripts (`analyzeScript`) and renders the report (`renderReport`). A call node's input mappings are evaluated (`call:`), but the callee does not run. Not yet: running nested calls and a whole flow. See [docs/design.md](docs/design.md) for the rules, the assumptions and the open questions.
 
 ## Installation
 
-There is no binary or npm package yet: **build it from source**.
+tw-mock is **one file**, `tw-mock.cjs`, for Node.js 20 or later (twx-kit and every dependency are inside). It is not published to npm.
+
+**From a GitHub release** (tag `tw-mock-vX.Y.Z`): download `tw-mock.cjs` and `tw-mock.cjs.sha256`, then
+
+```sh
+sha256sum -c tw-mock.cjs.sha256     # macOS: shasum -a 256 -c tw-mock.cjs.sha256
+node tw-mock.cjs --version
+```
+
+`THIRD_PARTY_NOTICES.txt` on the release lists the bundled packages and their licences.
+
+**Docker** (`node:20-alpine`, runs as the non-root user `node`; `/work` is the project folder):
+
+```sh
+docker run --rm -v "$PWD:/work" ghcr.io/selcukc34/tw-mock:0.1.0 test
+```
+
+**From source:**
 
 ```sh
 npm ci
-npm run build -w tw-mock        # dist/tw-mock.cjs: one file, Node 18 or later
+npm run build -w tw-mock        # dist/tw-mock.cjs and dist/THIRD_PARTY_NOTICES.txt
 node packages/tw-mock/dist/tw-mock.cjs --help
 ```
 
-The examples below write `tw-mock` for `node <path>/dist/tw-mock.cjs`.
+The examples below write `tw-mock` for `node <path>/tw-mock.cjs`. How a release is made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## The project
 
@@ -199,7 +222,7 @@ A test file names a service (or a BPD) and lists cases. Each case sets the input
 
 ```yaml
 # tests/price-order.tw.yaml
-twx: ../exports/OrderApp.twx        # optional: without it, the one .twx in exports/
+twx: ../exports/OrderApp.twx        # scaffold writes it; without it: the one .twx in exports/, or the one that has this service
 service: Price Order                # or process: <BPD>; { name: …, id: … } warns about a rename
 defaults:                           # every case starts from these (deep-merged)
   environment: test                 # development, test, staging, production or "2093.1"
@@ -250,7 +273,7 @@ cases:
 | `services` | Stubs of `tw.system.executeServiceByName` (below). |
 | `timeout` | The case's time limit in milliseconds, all steps together (default 5000). |
 | `script`, `preAssignment`, `postAssignment`, `gateway`, `call` | One step, by node name (else id) or `{ name, id }`. `call` is a call node (a nested service, a BPD activity that calls a service or a BPD): its input mappings are evaluated in the case's `tw` as BAW does (an expression; a literal as text; an unmapped input as `null`) and recorded as a call of the node (`expect.calls`, the snapshot); the callee does not run. |
-| `snapshot` | What the snapshot compares: `values` (the default; a chain case's default is `shape`) or `shape` (types, missing fields, nulls, list item and call input shapes, a BPM error's code; not values). A stored snapshot of the other kind fails the case: `snapshot kind changed …; run tw-mock test --update-snapshots --filter "<case>"`. |
+| `snapshot` | What the snapshot compares: `values` (the default; a chain case's default is `shape`) or `shape` (types, missing fields, nulls, list item and call input shapes, a BPM error's code, the gateway path; not values). A stored snapshot of the other kind fails the case: `snapshot kind changed …; run tw-mock test --update-snapshots --filter "<case>"`. |
 | `returns` | For a `call` step: the callee's outputs by name (`returns: { roundId: R-1 }`); each is written to the target of its output mapping. Without it the targets are not changed. |
 | `steps` | Several steps in order: `- script: …`, `- gateway: …`, `- call: …`. The case stops at the first error. |
 | `each` | `{ <local name>: [values] }`: one case per value; several keys give every combination. |
@@ -283,7 +306,8 @@ Coverage: 5/6 scripts, 2/4 gateway flows (run with --report for details; 1 file 
 | `local` | `tw.local` has these values (partial, with matchers). |
 | `path` | The last gateway went to this target node or flow (both names are accepted); a list: every gateway, in order. |
 | `throws` | A script threw this BPM error (`tw.system.throwError`): `code` and a part of `message`. |
-| `error` | A script failed with an error whose message contains this text. |
+| `error` | A script failed with an error whose message contains this text (a fatal error's too). |
+| `fatal` | The case stopped with an error that stops the script on BAW, where try/catch does not catch it: `true`, or a part of its message (`fatal: "Type mismatch"`). |
 | `logs` | Each item matches at least one `log.*` call: `{ level: info, $contains: "text" }` or `{ level, message }`. |
 | `warnings` | `none`: no warning at all (a rename, an undeclared local, …); a list: each item matches a warning. |
 | `calls` | `{ Get Customer: { count: 1, inputs: { id: c1 } } }`: how many calls, and inputs at least one call had. |
@@ -429,7 +453,7 @@ The export must be available to the job; it is ignored by git by default because
 
 ```sh
 # A test file per service and BPD (default: the tests folder of tw-mock.config.json).
-tw-mock scaffold                                  # the one .twx in exports/
+tw-mock scaffold                                  # every .twx in exports/ (or give them: tw-mock scaffold exports/*.twx)
 tw-mock scaffold exports/App.twx --service "Price Order" --process "Order BPD" --dry-run
 tw-mock scaffold exports/App.twx --out tests/toolkits-too --include-toolkits --force
 tw-mock scaffold --add-missing --dry-run          # what a new export adds to the files you have
@@ -464,14 +488,14 @@ Run 'tw-mock scaffold --help' for the options.
 | `--service <name>`, `--process <name>` | Only these services or BPDs (a name or an id; each repeatable). An unknown name is an error with the closest names. |
 | `--include-toolkits` | Also the services and BPDs of the packed toolkits (`tw-mock test` finds a toolkit's object when the export has none of that name or id). |
 | `--force` | Overwrite the files that exist (without it they are kept and listed). |
-| `--add-missing` | Append to the files that exist the cases they lack, keep every line of them, and report cases whose step no longer exists; write files for new objects. Not with `--force`. |
+| `--add-missing` | Append to the files that exist the cases they lack, keep every line of them, and report cases whose step no longer exists; write files for new objects. A file without `twx:` gets the line (with a comment) when one export holds its object. Not with `--force`. |
 | `--max-chains <n>` | At most n chain cases per service or BPD (default 20); the summary says how many were not written. |
 | `--dry-run` | Write nothing; list what would be written. |
 | `--no-header-date` | No date in the first line of each file (the output is then the same for the same export). |
 
-When the export is not the one `.twx` in the `exports` folder, each file names it with `twx:` (relative to the file). Client-side human services and services or BPDs with nothing to run are skipped and counted; an object for which no case runs as written (a gateway whose conditions do not compile, say) gets no file, and the summary says why.
+Each file names its export with `twx:` (relative to the file), so a second export in the `exports` folder leaves every file running. `tw-mock scaffold` without a file takes every `.twx` there (or the ones given); when two exports would write a file of the same name, each gets its export's name (`quote-order.order-app-v2.tw.yaml`), except a file that is there and names that export. A test file without `twx:` runs on the one export in the folder, or, with several, the one that has its service or process; with none or several of those, it says so. Client-side human services and services or BPDs with nothing to run are skipped and counted; an object for which no case runs as written (a gateway whose conditions do not compile, say) gets no file, and the summary says why.
 
-`check` runs two checks, both by default (`--es5` or `--lint` picks one): **strict ES5** (what BAW's Rhino engine may not take) and **lint**, mistakes that run without an error but do not work. One lint rule so far: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a JavaScript array or object literal, found within one script when the variable or property path (`a`, `x.users`, `tw.local.users`) was last given `[]` or `{}`:
+`check` runs two checks, both by default (`--es5` or `--lint` picks one): **strict ES5** (what BAW's Rhino engine may not take) and **lint**, mistakes that run without an error but do not work. Two lint rules. `twlist-on-native`: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a JavaScript array or object literal, found within one script when the variable or property path (`a`, `x.users`, `tw.local.users`) was last given `[]` or `{}`:
 
 ```text
 OrderApp.twx
@@ -482,6 +506,10 @@ OrderApp.twx
 OrderApp.twx: 1 problem in 1 of 33 scripts
   note: 1 empty script, nothing to check: service "Send Digest" > "Timer fired"
 ```
+
+`epv-value`: an EPV value (`tw.epv.<epv>.<name>`) used in arithmetic, a comparison or as a condition without `Number()` or `String()`. On BAW it is an object (see "Rhino vs V8"), so `tw.epv.Limits.max + 1` concatenates and `if (tw.epv.Flags.enabled)` is always true: "EPV values are objects on BAW; wrap with Number()/String(): tw.epv.Limits.max is text: + concatenates ("7" + 1 is "71") [epv-value]".
+
+`undeclared-local`: a `tw.local.<name>` that the object does not declare (as an input, an output or a private variable), read or written in a script, a gateway condition, a pre- or post-assignment, a default or a call's input or output mapping. On BAW 23.0.2 it stops the script (measured): "tw.local.lnes is read but not declared in process "Dispatch Order": on BAW this stops the script (UndeclaredVariableRuntimeException) [undeclared-local]". Each name once per script, at its first use; a computed name (`tw.local[name]`) is not checked, nor an object whose variables twx-kit does not read (the note says so). `scaffold` never gives such a name as an input: the file says so in a comment under `local:`, and the cases that read it run and stop as on BAW. A test that gives it on purpose runs, with a warning shown without `--verbose`.
 
 A clean export is one line: `✓ OrderApp.twx: 33 scripts checked, no problems.` The line of each problem is quoted on the terminal only (`--json` holds no script text). Empty script tasks are a note, not a problem. Exit code: 0 clean, 1 problems found (ES5 or lint), 2 usage or read error. `tw-mock test` warns at run time too, once per case, when a script reads `listLength` of a value that is not a list (it is `undefined` there, as on BAW). `extract` refuses a folder that is not empty unless `--force` is given. `init` changes no existing file except by appending missing lines to `.gitignore`; with `--track-exports` it does not ignore `*.twx` (exports can contain business data: only in a private repository, if CI needs them).
 
@@ -582,23 +610,56 @@ runScript(plain, 'tw.local.count = tw.local.items.listLength;');
 
 Nothing is written to the console: `log.info`, `log.debug`, `log.warn` and `log.error` are collected in `result.logs`.
 
+## Measured against BAW 23.0.2
+
+tw-mock's behaviour is measured, not guessed: the golden tests ran **140 synthetic probes and 10 gateway cases** on a BAW 23.0.2 server and in tw-mock, and compare them on every test run. Every result is the same, or a known difference with its reason: what still differs and why is in the table [Rhino vs V8](#rhino-vs-v8). What was not measured is lenient and says so ("assumed, lenient").
+
+**Other BAW versions are not measured.** If you run another version, run the golden app on it and share the results: [test/golden/README.md](test/golden/README.md) says how (the probes are synthetic: no data of yours is in them).
+
+## Limits
+
+- **No coach UI**: coaches, client-side scripts and the user interface are not run; only server-side scripts, assignments and gateway conditions.
+- **External systems are mocks**: a service a script calls returns what the test's stub says; no database, no REST or SOAP call, no BAW server is reached.
+- **Not a whole flow yet**: steps run one at a time or as a list of steps; a call node's input mappings are evaluated, the callee does not run.
+- **The sandbox is not a security boundary**: scripts run in `node:vm` ([Not a security sandbox](#not-a-security-sandbox)).
+
 ## Rhino vs V8
 
-BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tests (`test/golden/`) ran the same synthetic probes on BAW 23.0.2 and in tw-mock; what still differs (8.6.6 and other versions are not measured):
+BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tests (`test/golden/`) ran the same synthetic probes on BAW 23.0.2 and in tw-mock (8.6.6 and other versions are not measured).
+
+### What tw-mock does as BAW does
+
+Measured on BAW 23.0.2 and mocked: a test that runs in tw-mock fails where the script would fail on BAW.
+
+| Topic | On BAW 23.0.2, and in tw-mock |
+| --- | --- |
+| Fatal errors | The script stops; its try/catch does not catch the error (an error boundary event with "Catch all errors" does). tw-mock ends the case even when the script catches it: "fatal on BAW: <BAW class>: <message>"; a test expects it with `expect: { fatal: true }`. |
+| An undeclared `tw.local` name, read, written or tested with `in` | Fatal (`UndeclaredVariableRuntimeException`). |
+| for-in over `tw.local` | Fatal (Rhino asks for `__iterator__`, an undeclared variable). `Object.keys` and `JSON.stringify` of `tw.local` are not measured: tw-mock lists the variables, with a warning. |
+| A field a business object does not declare, read or written | Fatal (`TeamWorksException: Property … is not declared`). |
+| A value of another type in a business object field or a list element (`2.7` to Integer, `5` to a String list) | Fatal (`TeamWorksException: Type mismatch`), no rounding; `"12"` to Integer converts. |
+| Writing `listLength` of a list | Fatal (`TeamWorksRuntimeException: The object is created as an array`). Use `removeIndex`, or assign a new list. Writing `.length` is not measured: tw-mock sets the length, with a warning. |
+| An unknown `tw.object.<Type>` | Fatal (`TeamWorksJavaScriptException: Unknown IBM Business …`; measured with `typeof tw.object.NotAType`). After `listOf`, in a toolkit namespace, or `'X' in tw.object`: not measured, lenient with a warning. `tw.object.listOf.toolkit.TWSYS.String()` and `tw.object.toolkit.<ACR>.<Type>()`, as Process Designer writes defaults, are the type by its name. |
+| An empty gateway condition | Fatal (`NullJavaScriptException`); BAW does not fall back to the default flow. |
+| A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"1.5"` to Decimal, `"false"` to Boolean `false`); a measured mismatch is a catchable error (`JavaException` on BAW, `TwMockTypeMismatchError` in tw-mock: `7.9` to Integer, `0` to Boolean, `12` to String, text to Date). What was not measured (a boolean to String, `" 12 "` to Integer, `"TRUE"` to Boolean …) is converted or kept, with a warning. |
+| A JavaScript array assigned to a list variable or field | Becomes a list. |
+| EPV values (`tw.epv.<epv>.<name>`) | A `TWEpvVariable` object: `String()` gives the text, `eInt + 1` is `"71"`, `eDec * 2` is `2.5`, `=== 'text'` is false, `eBool == true` is false, `eNone == null` is false, always truthy. `tw-mock check` warns where a script computes with one (`epv-value`): wrap it with `Number(…)` or `String(…)`. |
+| Enumerating a business object or a list (for-in, `Object.keys`, `in`, `hasOwnProperty`) | Nothing (tw-mock's snapshots and expectations still see the fields). |
+| `JSON.stringify` of a business object, of a Map | Null fields left out, the others in BAW's order (a Java `HashMap`'s); a Map gives `{}`. |
+| A list past its end | Reading gives `null` (at −1 too); writing fills the gap with `null`. |
+| `'x' in tw.local` for a declared variable without a value | `false`. |
+| `tw.object.Date` | Has `format`, `parse` and `formatDate` (Java `SimpleDateFormat` letters; beyond `format('yyyy')` assumed). |
+| `tw.object.Map` | Has `isEmpty`. |
+| `tw.system.process` in a service flow | `undefined` (pass `system: { process: … }` to stand for a call from a process; scaffold writes it for a script that reads it). |
+| Service gateway conditions | Tested in the order of the gateway's condition table (`conditionOrder`, read from an export of the golden app); the first that holds wins, the others are not evaluated. |
+
+**The rule:** what was measured is done exactly; what was not is lenient (converted where the conversion is plain, else kept) with a warning that says "assumed, lenient", so that a test does not fail where BAW may not (`ASSUMED_LENIENT` in `test/golden/knownDifferences.ts` lists them). An object is checked against its inputs, outputs and private variables together (a BPD with private variables only is checked too); only an object whose variables twx-kit does not read (none of any kind, no BPMN2 model, or a classic declaration its BPMN2 model lacks) is not checked for undeclared names, and its cases and `tw-mock check` say so ("signature not readable, undeclared-name check off"). `tw-mock test` shows the "assumed, lenient" warnings and this note without `--verbose`. Conversions are measured in a service flow; a BPD is assumed to convert alike.
+
+### What still differs
 
 | Topic | On BAW 23.0.2 | In tw-mock | What to do |
 | --- | --- | --- | --- |
-| An undeclared `tw.local` name, read or written | The script stops (`UndeclaredVariableRuntimeException`); try/catch does not catch it | `undefined`, the write is kept, no warning | Declare every variable. tw-mock will warn (not yet). |
-| for-in over `tw.local` | The script stops (Rhino asks for `__iterator__`, an undeclared variable) | Lists the variables that hold a value | Do not enumerate `tw.local`. |
-| A value of another type (`2.7` to an Integer field, `5` to a String list) | The script stops (`TeamWorksException: Type mismatch`); no rounding | The value is kept as given | Convert first (`Math.round`, `String(…)`). |
-| A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"false"` to Boolean `false`); otherwise a catchable `JavaException` (`Type mismatch`) | The value is kept as given | Convert first. |
-| A field a business object does not declare, writing `list.length`, an unknown `tw.object` type | The script stops | `undefined` / the write is kept / a catchable `TwMockError` | Use declared fields and `listLength`. |
-| A fatal script error (the three rows above) and an error boundary event | try/catch does not catch it; an error boundary event with "Catch all errors" on the script task does, and `tw.system.error` is a `TWDElement` with the error's XML | Scripts run one at a time; no error boundary yet | Do not rely on try/catch for these errors; handle them with an error boundary event. |
-| EPV values (`tw.epv.<epv>.<name>`) | A `TWEpvVariable` object: `String()` gives the text, `eInt + 1` is `"71"`, `=== 'text'` is false, `eBool == true` is false | The typed value (`7`, `true`, `null`) | Convert explicitly: `Number(…)`, `String(…) === 'true'`. |
-| Enumerating a business object or a list (for-in, `Object.keys`, `in`) | Nothing; `JSON.stringify` leaves null fields out, a Map gives `{}` | The fields, the indexes, the entries | Do not enumerate BAW objects. |
-| Reading past the end of a list | `null` (writing past the end fills with `null`) | `undefined` | Check `listLength`. |
-| An empty gateway condition | The gateway stops (`NullJavaScriptException`) | A `TwMockError` | Give every non-default flow a condition. |
-| `tw.system.process` in a service flow | `undefined` | An object (`instanceId` `"1"`) | Do not use it in a service flow. |
+| A fatal error and an error boundary event | An error boundary event with "Catch all errors" on the task catches it, and `tw.system.error` is a `TWDElement` with the error's XML | Scripts run one at a time; the case ends (no flow runs yet) | Handle these errors with an error boundary event, not try/catch. |
 | `const` reassigned | Compiles; the assignment is silently ignored | Compiles; the assignment throws a `TypeError` | Use `var` (strict ES5). |
 | Syntax beyond ES5 | Accepts arrow functions, template literals, tagged templates, array destructuring, shorthand methods, `const`, a trailing comma in a call, `for each`, E4X; rejects `let`, classes, object destructuring, default and rest parameters, spread, for-of, `?.`, `??`, `**`, generators, async and the rest | Runs all of ES2022; `for each` and E4X do not compile | Write ES5: `tw-mock check` reports every feature beyond it and says which ones BAW 23.0.2 accepts. |
 | `"use strict"` | Ignored | Strict mode | Do not rely on it. |
@@ -608,11 +669,13 @@ BAW runs server scripts in Rhino; tw-mock runs them in Node's V8. The golden tes
 | `java.*`, `Packages`, `JavaImporter`, `uneval` | Available | Out of scope (`TwMockNotMockedError`, or undefined) | Keep Java out of scripts you test. |
 | `typeof tw.object.Order` | `"object"` | `"function"` | Do not test it. |
 | `String(list)` | BAW's XML (`<variable type="String[]">…`) | `"a,b"` | Do not rely on it; use `listToNativeArray()`. |
+| A list's Array methods (`push`, `map`, `join`) | `undefined` | `TwMockNotMockedError` when read, to say so in a test | Use `insertIntoList`, `listToNativeArray()`. |
+| `tw.system` members | `executeServiceByName`, `currentProcessInstanceID`, `user`; no `throwError` | Only what a test passes; `throwError` exists | Pass what a script reads (`system:`). |
 | `Object.prototype.toString` of a business object | `[object TWObject]` | `[object Object]`: **intentional mock difference** (a test compares a business object with a plain object) | Do not test it. |
-| `tw.object.Date`, a JavaScript `Date` assigned to a Date variable | A `TWDate` (`[object TWDate]`, not `instanceof Date`) | A JavaScript `Date`: **intentional mock difference** | Use the methods both have (`getTime`, …). |
+| `tw.object.Date`, a JavaScript `Date` assigned to a Date variable | A `TWDate` (`[object TWDate]`, not `instanceof Date`, no `toISOString`) | A JavaScript `Date` with TWDate's methods: **intentional mock difference** (JSON and snapshots need `toISOString`) | Use the methods both have (`getTime`, `format`, …). |
 | Errors | `JavaException` (`java.lang.IndexOutOfBoundsException`), Rhino messages | `TwMockError`, V8 messages | Test that a script throws, not the message. |
 
-Measured the same on both: variables without a default (`undefined`, inputs too), defaults (spaces kept, lists, business objects), new business object fields (`null`), list bounds (`insertIntoList` / `removeIndex` outside throw), `list.length` read, `listToNativeArray` (a copy), `tw.object.Map` (`get` of a missing key is `null`, keys keep their type), environment variables, numbers, `==` / `===` on variables, `JSON` and the ES5 built-ins, and every gateway case measured (condition order, truthiness, a default flow with a condition). The probes that may stop the script ran one per pass in a flow with an error boundary event (`test/golden/ROUND2.md`). The full list, and what is still to be mocked, is in [docs/design.md](docs/design.md#open-run-time-questions-verify-on-a-baw-server).
+Measured the same on both: variables without a default (`undefined`, inputs too), defaults (spaces kept, lists, business objects), new business object fields (`null`), list bounds (`insertIntoList` / `removeIndex` outside throw), `list.length` read, `listToNativeArray` (a copy), `tw.object.Map` (`get` of a missing key is `null`, keys keep their type), environment variables, numbers, `==` / `===` on variables, `JSON` and the ES5 built-ins, and every gateway case measured (condition order, truthiness, a default flow with a condition). The probes that may stop the script ran one per pass in a flow with an error boundary event (`test/golden/ROUND2.md`). The full list is in [docs/design.md](docs/design.md#open-run-time-questions-verify-on-a-baw-server).
 
 ## Not a security sandbox
 
@@ -620,4 +683,4 @@ Scripts run in `node:vm`, which is **not a security boundary**: a script can rea
 
 ## License
 
-Apache-2.0. The `tw-mock` bundle includes `yaml` (ISC), acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT).
+Apache-2.0. The `tw-mock` bundle includes `yaml` (ISC), acorn (MIT), jszip (MIT or GPL-3.0) and fast-xml-parser (MIT), with their dependencies: `THIRD_PARTY_NOTICES.txt` (written next to the bundle by the build, and on each release) lists them all with their licence texts.
