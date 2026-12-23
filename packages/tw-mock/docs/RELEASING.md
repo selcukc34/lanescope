@@ -1,6 +1,6 @@
 # Releasing tw-mock
 
-A tw-mock release is **one file**, `tw-mock.cjs` (Node.js 22 or later (Node 20 is end-of-life; it still works but is not recommended); twx-kit and every dependency bundled), on a GitHub Release of this repository, and a **Docker image** `ghcr.io/selcukc34/tw-mock` on Node.js 24 (`node:24-alpine`, pinned by digest in `docker/Dockerfile`; Dependabot proposes new digests). CI runs the tw-mock tests on Node.js 20, 22 and 24. tw-mock is **not published to npm** (`private: true`).
+A tw-mock release is **one file**, `tw-mock.cjs` (Node.js 22 or later; twx-kit and every dependency bundled), on a GitHub Release of this repository, and a **Docker image** `ghcr.io/selcukc34/tw-mock` on Node.js 24 (`node:24-alpine`, pinned by digest in `docker/Dockerfile`; Dependabot proposes new digests). CI runs the tw-mock tests on Node.js 22 and 24. tw-mock is **not published to npm** (`private: true`).
 
 | What | Where | Made by |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ In the repository settings (Settings > Environments), create the environment **`
 ## Each release
 
 1. **Prepare** (a pull request): set the version in `packages/tw-mock/package.json` (and `src/version.ts`; a test keeps them the same), give the CHANGELOG heading the date (`## X.Y.Z - YYYY-MM-DD`, no "unreleased"), and merge.
-2. **Dry run**: Actions > Release tw-mock > Run workflow, version `X.Y.Z`, mode `dry-run`. It checks the version and the CHANGELOG, runs CI, builds on Node 20, checks `--version`, writes the SHA-256 and the notes, and keeps the files as the workflow artifact `tw-mock-release`. Nothing is released.
+2. **Dry run**: Actions > Release tw-mock > Run workflow, version `X.Y.Z`, mode `dry-run`. It checks the version and the CHANGELOG, runs CI, builds on Node 24, checks `--version`, writes the SHA-256 and the notes, and keeps the files as the workflow artifact `tw-mock-release`. Nothing is released.
 3. **Tag**, on the merged commit of main:
 
    ```sh

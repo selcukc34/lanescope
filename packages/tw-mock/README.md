@@ -24,7 +24,7 @@ When a test breaks:
 
 ## A 5-minute start
 
-Get `tw-mock.cjs` (Node.js 22 or later (Node 20 is end-of-life; it still works but is not recommended)) from a [release](#installation), export the process app from Process Designer (a `.twx` file), then:
+Get `tw-mock.cjs` (Node.js 22 or later) from a [release](#installation), export the process app from Process Designer (a `.twx` file), then:
 
 ```sh
 tw-mock init                         # exports/, tests/, tw-mock.config.json, .gitignore lines
@@ -177,7 +177,7 @@ A reader that only has its own case reads `(no case)` or its line; a call reads 
 
 ## Installation
 
-tw-mock is **one file**, `tw-mock.cjs`, for Node.js 22 or later (Node 20 is end-of-life; it still works but is not recommended) (twx-kit and every dependency are inside). It is not published to npm.
+tw-mock is **one file**, `tw-mock.cjs`, for Node.js 22 or later (twx-kit and every dependency are inside). It is not published to npm.
 
 **From a GitHub release** (tag `tw-mock-vX.Y.Z`): download `tw-mock.cjs` and `tw-mock.cjs.sha256`, then
 

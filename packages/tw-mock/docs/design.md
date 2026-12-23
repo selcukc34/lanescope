@@ -420,7 +420,7 @@ The data flow is simple on purpose, so that a finding is almost never wrong: wit
 
 ## Command line
 
-`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 20+, with twx-kit, acorn, yaml, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI), and `dist/THIRD_PARTY_NOTICES.txt` beside it (the bundled npm packages and their licence texts, made from esbuild's metafile by `scripts/notices.mjs`). Released as a GitHub Release asset and a Docker image, never to npm: [RELEASING.md](RELEASING.md).
+`dist/tw-mock.cjs` (bin `tw-mock`): one CommonJS file for Node 22+, with twx-kit, acorn, yaml, jszip and fast-xml-parser bundled (esbuild, as twx-diff's CLI), and `dist/THIRD_PARTY_NOTICES.txt` beside it (the bundled npm packages and their licence texts, made from esbuild's metafile by `scripts/notices.mjs`). Released as a GitHub Release asset and a Docker image, never to npm: [RELEASING.md](RELEASING.md).
 
 | Command | What |
 | --- | --- |

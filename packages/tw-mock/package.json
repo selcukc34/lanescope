@@ -20,7 +20,7 @@
     "tw-mock": "./dist/tw-mock.cjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node esbuild.mjs",

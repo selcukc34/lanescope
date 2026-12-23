@@ -1,7 +1,7 @@
 name: Release tw-mock
 
 # A tw-mock release (see packages/tw-mock/docs/RELEASING.md): a GitHub Release
-# tagged tw-mock-vX.Y.Z with one file, tw-mock.cjs (Node.js 20 or later; twx-kit
+# tagged tw-mock-vX.Y.Z with one file, tw-mock.cjs (Node.js 22 or later, built on Node.js 24; twx-kit
 # and every dependency inside), its SHA-256 and THIRD_PARTY_NOTICES.txt; the
 # notes are the version's section of packages/tw-mock/CHANGELOG.md. Not
 # published to npm. The Docker image is docker-tw-mock.yml, run by hand after.
@@ -96,10 +96,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js 20 (the oldest the file supports)
+      # The file runs on Node.js 22 or later (engines); CI's tw-mock-node job
+      # tests it on 22 and 24.
+      - name: Set up Node.js 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install

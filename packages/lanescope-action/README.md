@@ -120,7 +120,7 @@ A `.twx` stored with **Git LFS** is a pointer in git. When `git lfs` is installe
 - Network: the GitHub REST API (`GITHUB_API_URL`) and git to `GITHUB_SERVER_URL`, nothing else; the reports load nothing.
 - twx-kit's limits apply unchanged (file size, entries, entry size, total size, so a zip bomb stops; a DOCTYPE in `package.xml` is refused).
 - A pull request lists at most 3,000 files through the API; changes past that are not seen.
-- Node.js 20 or later on the runner's PATH (GitHub-hosted runners have it); otherwise the action sets up Node.js 24 with `actions/setup-node`.
+- Node.js 22 or later on the runner's PATH (GitHub-hosted runners have it); otherwise the action sets up Node.js 24 with `actions/setup-node`.
 
 ## Architecture
 
