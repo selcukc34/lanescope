@@ -282,15 +282,26 @@ describe('tw-mock test', () => {
     expect(out).toContain('tests/a.tw.yaml\n  ✗ line 1:1: exports/Missing.twx: no such file (twx: is relative to the test file).\n');
   });
 
+  it('a file without twx: and several exports runs on the one export that has its object', async () => {
+    writeFileSync(path.join(dir, 'exports', 'Other.twx'), await syntheticTwxBytes({}));
+    // Quote Order is only in OrderApp.twx; Price Order is in both.
+    write('tests/quote.tw.yaml', 'service: Quote Order', 'cases:', '  - name: negative amount throws', '    local: { amount: -1 }', '    script: Validate', '    expect:', '      throws: { code: INVALID_AMOUNT }');
+    write('tests/missing.tw.yaml', 'service: Not There', 'cases:', '  - name: x', '    script: x');
+    const { code, out } = await run();
+    expect(out).toContain('tests/quote.tw.yaml (service "Quote Order")\n  ✓ negative amount throws\n');
+    expect(out).toContain('tests/missing.tw.yaml\n  ✗ 2 exports in exports/ (OrderApp.twx, Other.twx) and none has service "Not There": give twx: <file> in the test file.\n');
+    expect(code).toBe(2);
+  });
+
   it('exit 2 without an export, with two exports, without tests; tw-mock.config.json names the folders', async () => {
     write('tests/a.tw.yaml', ...PRICE);
     writeFileSync(path.join(dir, 'exports', 'Second.twx'), twxBytes);
     let r = await run();
     expect(r.code).toBe(2);
-    expect(r.out).toContain('2 exports in exports/ (OrderApp.twx, Second.twx): give twx: <file> in the test file.');
+    expect(r.out).toContain('2 exports in exports/ have service "Price Order" (OrderApp.twx, Second.twx): give twx: <file> in the test file.');
     rmSync(path.join(dir, 'exports'), { recursive: true });
     r = await run();
-    expect(r.out).toContain('no export: give twx: <file> in the test file, or put the one .twx in exports/.');
+    expect(r.out).toContain('no export: give twx: <file> in the test file, or put the .twx in exports/.');
 
     mkdirSync(path.join(dir, 'twx'));
     writeFileSync(path.join(dir, 'twx', 'App.twx'), twxBytes);

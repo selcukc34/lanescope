@@ -3,7 +3,9 @@
 //   paths        files or folders; none: the "tests" folder of
 //                tw-mock.config.json (else ./tests), every *.tw.yaml below
 //   the export   "twx:" in the file (relative to it); else the one .twx in the
-//                "exports" folder of tw-mock.config.json (else ./exports)
+//                "exports" folder of tw-mock.config.json (else ./exports), or
+//                with several there the one that holds the file's service or
+//                process (exportChoice.ts)
 //
 // Each export is opened once. Each case runs on a tw of its own; a case that
 // fails does not stop the others. Output: the cases by file (✓ / ✗ / ○
@@ -22,6 +24,7 @@ import * as path from 'node:path';
 import { loadTwx, SIGNATURE_NOT_READABLE, type TwMockApp } from './app';
 import { ASSUMED_LENIENT } from './convert';
 import { coverageOf, totalCoverage } from './coverage';
+import { chooseExport, exportsIn } from './exportChoice';
 import { TwMockError } from './errors';
 import { expandCases, runScenario, type CaseResult, type RanStep, type ScenarioResult } from './scenario';
 import { parseSnapshotFile, renderSnapshotFile, type CaseSnapshot } from './snapshot';
@@ -122,7 +125,13 @@ export async function runTests(options: TestOptions, io: TestIo): Promise<number
     }
     let twxPath: string;
     try {
-      twxPath = run.parsed.twx !== undefined ? path.resolve(path.dirname(file), run.parsed.twx) : findExport(config, cwd);
+      twxPath =
+        run.parsed.twx !== undefined
+          ? path.resolve(path.dirname(file), run.parsed.twx)
+          : await chooseExport(run.parsed.scenario, exportsIn(path.resolve(cwd, config.exports)), config.exports, (f) => {
+              if (!apps.has(f)) apps.set(f, loadTwx(f));
+              return apps.get(f) as Promise<TwMockApp>;
+            });
       run.twx = rel(cwd, twxPath);
     } catch (err) {
       run.problems.push({ ...twxAt(run.parsed), message: messageOf(err) });
@@ -240,13 +249,6 @@ function walk(dir: string): string[] {
     });
 }
 
-function findExport(config: Config, cwd: string): string {
-  const dir = path.resolve(cwd, config.exports);
-  const found = existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.twx')) : [];
-  if (found.length === 1) return path.join(dir, found[0]);
-  if (found.length === 0) throw new TwMockError(`no export: give twx: <file> in the test file, or put the one .twx in ${config.exports}/.`);
-  throw new TwMockError(`${found.length} exports in ${config.exports}/ (${found.sort().join(', ')}): give twx: <file> in the test file.`);
-}
 
 /** <folder of the test>/__snapshots__/<name without .tw.yaml>.snap.yaml */
 export function snapshotPathOf(testFile: string): string {

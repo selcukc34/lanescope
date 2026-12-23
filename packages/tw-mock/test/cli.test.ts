@@ -150,12 +150,12 @@ describe('tw-mock check', () => {
     expect(extracted.code).toBe(0);
     writeFileSync(path.join(dir, 'exports', 'a.twx'), await syntheticTwxBytes({}));
     expect((await run('check')).out).toBe(`✓ a.twx: 3 scripts checked, no problems.\n${UNSIGNED}✓ b.twx: 3 scripts checked, no problems.\n${UNSIGNED}✓ Total: 6 scripts checked, no problems.\n`);
-    for (const command of ['scaffold', 'extract']) {
-      expect(await run(command)).toMatchObject({
-        code: 2,
-        err: `tw-mock: 2 exports in exports/ (a.twx, b.twx): give one (tw-mock ${command} exports/a.twx).\nRun 'tw-mock ${command} --help' for the options.\n`,
-      });
-    }
+    expect(await run('extract')).toMatchObject({
+      code: 2,
+      err: "tw-mock: 2 exports in exports/ (a.twx, b.twx): give one (tw-mock extract exports/a.twx).\nRun 'tw-mock extract --help' for the options.\n",
+    });
+    // scaffold takes every export in the folder.
+    expect((await run('scaffold', '--dry-run')).code).toBe(0);
   });
 
   it('writes JSON without script text with --json', async () => {
@@ -196,7 +196,7 @@ describe('tw-mock check', () => {
   it('prints the help of one command with <command> --help, and a usage error in one line', async () => {
     const help = await run('scaffold', '--help');
     expect(help.code).toBe(0);
-    expect(help.out.startsWith('Usage: tw-mock scaffold [options]\n\n  scaffold [twx]')).toBe(true);
+    expect(help.out.startsWith('Usage: tw-mock scaffold [options]\n\n  scaffold [twx...]')).toBe(true);
     expect(help.out).toContain('--no-header-date');
     expect(help.out).not.toContain('--update-snapshots');
     expect((await run('help', 'test')).out).toContain('--update-snapshots');

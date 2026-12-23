@@ -3,7 +3,7 @@
 //   tw-mock check [twx...] [--es5] [--lint] [--include-client-side] [--include-toolkits] [--json]
 //   tw-mock extract [twx] [--out <dir>] [--force]
 //   tw-mock init [dir] [--track-exports]
-//   tw-mock scaffold [twx] [--out <dir>] [--service <name>...] [--process <name>...]
+//   tw-mock scaffold [twx...] [--out <dir>] [--service <name>...] [--process <name>...]
 //                    [--include-toolkits] [--force | --add-missing] [--max-chains <n>]
 //                    [--dry-run] [--no-header-date]
 //   tw-mock test [paths...] [--filter <text>] [--json] [--junit <file>]
@@ -20,15 +20,17 @@
 // nothing is written to a file but by extract, init, scaffold and test (its
 // results file, --junit, --report, snapshots).
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import { loadTwx, type TwMockApp } from './app';
 import { sourceLineOf, type CheckProblem, type CheckResult } from './check';
 import { TwMockError } from './errors';
 import { extractScripts } from './extract';
 import { initProject } from './init';
-import { safeSegment } from './paths';
-import { DEFAULT_MAX_CHAINS, existingFileFinder, planScaffold, readExistingTests, writeScaffold, type ScaffoldPlan, type WriteScaffoldResult } from './scaffold';
+import { chooseExport, exportsIn } from './exportChoice';
+import { kebabName, safeSegment } from './paths';
+import { DEFAULT_MAX_CHAINS, existingFileFinder, planScaffold, readExistingTests, writeScaffold, type ExistingTestFile, type ScaffoldPlan, type WriteScaffoldResult } from './scaffold';
+import { parseScenarioYaml } from './yamlScenario';
 import { readConfig, runTests } from './testCommand';
 import { VERSION } from './version';
 
@@ -62,8 +64,10 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   init: `  init [dir]               Prepare a project: .gitignore, exports/, tests/, tw-mock.config.json.
       --track-exports         do not ignore *.twx (private repositories only)
 `,
-  scaffold: `  scaffold [twx]           Write a YAML test file per service and BPD that runs as written.
-                           Without a file: the one .twx in the exports folder.
+  scaffold: `  scaffold [twx...]        Write a YAML test file per service and BPD that runs as written.
+                           Without a file: every .twx in the exports folder. Each file names
+                           its export (twx:); a name two exports would write gets the export's
+                           name (quote-order.order-app-v2.tw.yaml).
       --out <dir>             the folder (default: the tests folder of tw-mock.config.json)
       --service <name>        only this service (repeatable; a name or an id)
       --process <name>        only this BPD (repeatable; a name or an id)
@@ -294,38 +298,109 @@ function init(args: readonly string[], io: CliIo, cwd: string): number {
 
 async function scaffold(args: readonly string[], io: CliIo, cwd: string): Promise<number> {
   const { set, values, lists, positional } = parseArgs('scaffold', args, ['--include-toolkits', '--force', '--dry-run', '--no-header-date', '--add-missing'], ['--out', '--service', '--process', '--max-chains']);
-  if (positional.length > 1) throw new UsageError('give one export (.twx), not several.', 'scaffold');
   if (set.has('--force') && set.has('--dry-run')) throw new UsageError('give --force or --dry-run, not both.', 'scaffold');
   if (set.has('--force') && set.has('--add-missing')) throw new UsageError('give --force (write every file again) or --add-missing (append what a file lacks), not both.', 'scaffold');
   const maxText = values.get('--max-chains');
   const maxChains = maxText === undefined ? DEFAULT_MAX_CHAINS : Number(maxText);
   if (!Number.isInteger(maxChains) || maxChains < 0) throw new UsageError(`--max-chains takes a whole number (0 or more), not ${JSON.stringify(maxText)}.`, 'scaffold');
-  const file = positional[0] ?? defaultExports(cwd, 'scaffold', false)[0];
+  // Every export given, else every one in the exports folder.
+  const files = [...new Set(positional.length > 0 ? positional : defaultExports(cwd, 'scaffold', true))];
   const config = readConfig(cwd);
-  const twxPath = path.resolve(cwd, file);
-  const app = await open(file, cwd, true);
   const label = values.get('--out') ?? config.tests;
   const out = path.resolve(cwd, label);
-  // The export a test finds on its own: the one .twx in the exports folder. Any other is named in each file.
-  const exportsDir = path.resolve(cwd, config.exports);
-  const found = existsSync(exportsDir) && statSync(exportsDir).isDirectory() ? readdirSync(exportsDir).filter((n) => n.toLowerCase().endsWith('.twx')) : [];
-  const implicit = found.length === 1 && path.join(exportsDir, found[0]) === twxPath;
-  const twxFor = implicit ? undefined : (file: string) => path.relative(path.dirname(path.join(out, file)), twxPath).split(path.sep).join('/');
   const existing = set.has('--add-missing') ? readExistingTests(out) : undefined;
-  const plan = planScaffold(app, {
-    maxChains,
-    ...(existing ? { existing: existingFileFinder(existing.files) } : {}),
-    services: lists.get('--service') ?? [],
-    processes: lists.get('--process') ?? [],
-    includeToolkits: set.has('--include-toolkits'),
-    source: path.basename(file),
-    date: set.has('--no-header-date') ? false : undefined,
-    ...(twxFor ? { twxFor } : {}),
-  });
+  const apps = new Map<string, Promise<TwMockApp>>();
+  const load = (twxPath: string) => {
+    if (!apps.has(twxPath)) apps.set(twxPath, loadTwx(twxPath, { toolkits: true }));
+    return apps.get(twxPath) as Promise<TwMockApp>;
+  };
+  const exportsFolder = exportsIn(path.resolve(cwd, config.exports));
+  const planned: Array<{ file: string; twxPath: string; plan: ScaffoldPlan }> = [];
+  for (const file of files) {
+    const twxPath = path.resolve(cwd, file);
+    const app = await load(twxPath);
+    // Every file names its export (relative to the file): a second export in the folder never leaves it without one.
+    const twxFor = (test: string) => path.relative(path.dirname(path.join(out, test)), twxPath).split(path.sep).join('/');
+    // --add-missing: only the files of this export (by their twx:, else the export the test would choose).
+    const own = existing ? await filesOf(existing.files, twxPath, out, exportsFolder, config.exports, load) : undefined;
+    const plan = planScaffold(app, {
+      maxChains,
+      ...(own ? { existing: existingFileFinder(own) } : {}),
+      services: lists.get('--service') ?? [],
+      processes: lists.get('--process') ?? [],
+      includeToolkits: set.has('--include-toolkits'),
+      source: path.basename(file),
+      date: set.has('--no-header-date') ? false : undefined,
+      twxFor,
+    });
+    planned.push({ file, twxPath, plan });
+  }
+  if (planned.length > 1) separateNames(planned, out);
   const dryRun = set.has('--dry-run');
-  const result = writeScaffold(plan, out, { force: set.has('--force'), dryRun });
-  io.stdout(renderScaffold(plan, result, rel(cwd, out), path.basename(file), dryRun, existing?.unreadable ?? []));
+  const texts: string[] = [];
+  for (const { file, plan } of planned) {
+    const result = writeScaffold(plan, out, { force: set.has('--force'), dryRun });
+    texts.push(renderScaffold(plan, result, rel(cwd, out), path.basename(file), dryRun, planned.length === 1 ? (existing?.unreadable ?? []) : []));
+  }
+  if (planned.length > 1) for (const u of existing?.unreadable ?? []) texts.push(`could not read ${rel(cwd, out)}/${u.file}: ${u.message} (nothing added to it)\n`);
+  io.stdout(texts.join('\n'));
   return 0;
+}
+
+/** The existing test files of one export: those whose twx: is that export, or without twx: the files tw-mock test would run on it. */
+async function filesOf(
+  files: readonly ExistingTestFile[],
+  twxPath: string,
+  out: string,
+  exportsFolder: readonly string[],
+  label: string,
+  load: (file: string) => Promise<TwMockApp>,
+): Promise<ExistingTestFile[]> {
+  const own: ExistingTestFile[] = [];
+  for (const f of files) {
+    const twx = f.parsed.twx;
+    if (twx !== undefined) {
+      if (path.resolve(path.dirname(path.join(out, f.file)), twx) === twxPath) own.push(f);
+      continue;
+    }
+    try {
+      if ((await chooseExport(f.parsed.scenario, exportsFolder, label, load)) === twxPath) own.push(f);
+    } catch {
+      // No export or several: not this export's file.
+    }
+  }
+  return own;
+}
+
+/**
+ * Several exports that would write a file of the same name: each gets the
+ * export's name before .tw.yaml ("quote-order.order-app-v2.tw.yaml"), but
+ * one whose file is there already and names that export in twx: keeps it.
+ */
+function separateNames(planned: ReadonlyArray<{ twxPath: string; plan: ScaffoldPlan }>, out: string): void {
+  const count = new Map<string, number>();
+  for (const { plan } of planned) for (const f of plan.files) if (f.mode !== 'add') count.set(f.file.toLowerCase(), (count.get(f.file.toLowerCase()) ?? 0) + 1);
+  for (const { twxPath, plan } of planned) {
+    const slug = kebabName(path.basename(twxPath).replace(/\.twx$/i, '')) || 'export';
+    for (const f of plan.files) {
+      if (f.mode === 'add' || (count.get(f.file.toLowerCase()) ?? 0) < 2) continue;
+      const there = path.join(out, f.file);
+      if (existsSync(there) && twxOf(there, out, f.file) === twxPath) continue;
+      f.file = f.file.replace(/\.tw\.yaml$/i, `.${slug}.tw.yaml`);
+      // The older names stand for the file of the other export.
+      delete f.legacyFiles;
+    }
+  }
+}
+
+/** The export a test file names in twx: (a full path), or undefined. */
+function twxOf(full: string, out: string, file: string): string | undefined {
+  try {
+    const twx = parseScenarioYaml(readFileSync(full, 'utf8'), file).twx;
+    return twx === undefined ? undefined : path.resolve(path.dirname(path.join(out, file)), twx);
+  } catch {
+    return undefined;
+  }
 }
 
 function rel(cwd: string, file: string): string {

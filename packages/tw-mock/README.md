@@ -222,7 +222,7 @@ A test file names a service (or a BPD) and lists cases. Each case sets the input
 
 ```yaml
 # tests/price-order.tw.yaml
-twx: ../exports/OrderApp.twx        # optional: without it, the one .twx in exports/
+twx: ../exports/OrderApp.twx        # scaffold writes it; without it: the one .twx in exports/, or the one that has this service
 service: Price Order                # or process: <BPD>; { name: …, id: … } warns about a rename
 defaults:                           # every case starts from these (deep-merged)
   environment: test                 # development, test, staging, production or "2093.1"
@@ -453,7 +453,7 @@ The export must be available to the job; it is ignored by git by default because
 
 ```sh
 # A test file per service and BPD (default: the tests folder of tw-mock.config.json).
-tw-mock scaffold                                  # the one .twx in exports/
+tw-mock scaffold                                  # every .twx in exports/ (or give them: tw-mock scaffold exports/*.twx)
 tw-mock scaffold exports/App.twx --service "Price Order" --process "Order BPD" --dry-run
 tw-mock scaffold exports/App.twx --out tests/toolkits-too --include-toolkits --force
 tw-mock scaffold --add-missing --dry-run          # what a new export adds to the files you have
@@ -493,7 +493,7 @@ Run 'tw-mock scaffold --help' for the options.
 | `--dry-run` | Write nothing; list what would be written. |
 | `--no-header-date` | No date in the first line of each file (the output is then the same for the same export). |
 
-When the export is not the one `.twx` in the `exports` folder, each file names it with `twx:` (relative to the file). Client-side human services and services or BPDs with nothing to run are skipped and counted; an object for which no case runs as written (a gateway whose conditions do not compile, say) gets no file, and the summary says why.
+Each file names its export with `twx:` (relative to the file), so a second export in the `exports` folder leaves every file running. `tw-mock scaffold` without a file takes every `.twx` there (or the ones given); when two exports would write a file of the same name, each gets its export's name (`quote-order.order-app-v2.tw.yaml`), except a file that is there and names that export. A test file without `twx:` runs on the one export in the folder, or, with several, the one that has its service or process; with none or several of those, it says so. Client-side human services and services or BPDs with nothing to run are skipped and counted; an object for which no case runs as written (a gateway whose conditions do not compile, say) gets no file, and the summary says why.
 
 `check` runs two checks, both by default (`--es5` or `--lint` picks one): **strict ES5** (what BAW's Rhino engine may not take) and **lint**, mistakes that run without an error but do not work. Two lint rules. `twlist-on-native`: a TWList member (`listLength`, `insertIntoList`, `removeIndex`, `listToNativeArray`) used on a JavaScript array or object literal, found within one script when the variable or property path (`a`, `x.users`, `tw.local.users`) was last given `[]` or `{}`:
 
