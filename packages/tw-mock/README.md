@@ -637,7 +637,7 @@ Measured on BAW 23.0.2 and mocked: a test that runs in tw-mock fails where the s
 | A field a business object does not declare, read or written | Fatal (`TeamWorksException: Property … is not declared`). |
 | A value of another type in a business object field or a list element (`2.7` to Integer, `5` to a String list) | Fatal (`TeamWorksException: Type mismatch`), no rounding; `"12"` to Integer converts. |
 | Writing `listLength` of a list | Fatal (`TeamWorksRuntimeException: The object is created as an array`). Use `removeIndex`, or assign a new list. Writing `.length` is not measured: tw-mock sets the length, with a warning. |
-| An unknown `tw.object.<Type>` | Fatal (`TeamWorksJavaScriptException: Unknown IBM Business …`). |
+| An unknown `tw.object.<Type>` | Fatal (`TeamWorksJavaScriptException: Unknown IBM Business …`; measured with `typeof tw.object.NotAType`). After `listOf`, in a toolkit namespace, or `'X' in tw.object`: not measured, lenient with a warning. `tw.object.listOf.toolkit.TWSYS.String()` and `tw.object.toolkit.<ACR>.<Type>()`, as Process Designer writes defaults, are the type by its name. |
 | An empty gateway condition | Fatal (`NullJavaScriptException`); BAW does not fall back to the default flow. |
 | A value of another type to a typed `tw.local` variable | Converted when it can be (`"12"` to Integer `12`, `"1.5"` to Decimal, `"false"` to Boolean `false`); a measured mismatch is a catchable error (`JavaException` on BAW, `TwMockTypeMismatchError` in tw-mock: `7.9` to Integer, `0` to Boolean, `12` to String, text to Date). What was not measured (a boolean to String, `" 12 "` to Integer, `"TRUE"` to Boolean …) is converted or kept, with a warning. |
 | A JavaScript array assigned to a list variable or field | Becomes a list. |

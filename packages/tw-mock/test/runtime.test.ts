@@ -154,7 +154,35 @@ describe('tw.object', () => {
   it('names a type it does not know, with the closest names', () => {
     const tw = createTw({ businessObjects: [CRATE] });
     expect(() => runScript(tw, 'new tw.object.Crat();')).toThrow('tw.object.Crat is not defined in this export or its toolkits. Closest names: Crate.');
-    expect(() => runScript(tw, 'new tw.object.listOf.Box();')).toThrow('tw.object.listOf.Box is not defined in this export or its toolkits.');
+    // Not measured after listOf: lenient, with a warning.
+    runScript(tw, 'var l = new tw.object.listOf.Box(); l.insertIntoList(0, 5); tw.local.n = l.listLength; tw.local.has = "Box" in tw.object;');
+    expect(tw.local).toMatchObject({ n: 1, has: false });
+    expect(twWarnings(tw).join('\n')).toContain('A script used tw.object.listOf.Box, a type this export and its toolkits do not define: not measured on BAW (typeof tw.object.<unknown type> stops the script there); tw-mock makes a list without an element type (assumed, lenient).');
+    expect(twWarnings(tw).join('\n')).toContain("'Box' in tw.object");
+  });
+
+  it('a toolkit type by its acronym, as Process Designer writes defaults: tw.object.listOf.toolkit.TWSYS.String, tw.object.toolkit.<ACR>.<Type>', () => {
+    const tw = createTw({ businessObjects: [CRATE] });
+    runScript(
+      tw,
+      [
+        'var tags = new tw.object.listOf.toolkit.TWSYS.String();',
+        'tags[0] = "a";',
+        'var c = new tw.object.toolkit.KIT.Crate();',
+        'var cs = new tw.object.listOf.toolkit.KIT.Crate();',
+        'cs[0] = c;',
+        'tw.local.r = [tags.listLength, tags[0], cs.listLength, typeof tw.object.toolkit.KIT];',
+      ].join('\n'),
+    );
+    expect(tw.local.r).toEqual([1, 'a', 1, 'object']);
+    expect(twWarnings(tw).join('\n')).not.toContain('assumed, lenient');
+    // The element type is checked as for listOf.String (measured: a number in a String list is fatal).
+    expect(() => runScript(tw, 'var t = new tw.object.listOf.toolkit.TWSYS.String(); t[0] = 5;')).toThrow(/Type mismatch/);
+    // An unknown type there: not measured, a plain object with a warning.
+    const u = createTw();
+    runScript(u, 'tw.local.o = new tw.object.toolkit.KIT.Nope();');
+    expect(u.local.o).toEqual({});
+    expect(twWarnings(u).join('\n')).toContain('tw.object.toolkit.KIT.Nope');
   });
 
   it('mocks Date, Map and NameValuePair; other System Data types throw', () => {

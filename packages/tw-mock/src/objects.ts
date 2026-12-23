@@ -17,6 +17,16 @@
 //   other System Data types         TwMockNotMockedError (XML, String, ...)
 //   any other name                  fatal on BAW (TeamWorksJavaScriptException:
 //                                   Unknown IBM Business …), with the closest names
+//                                   (measured: typeof tw.object.NotAType)
+//   tw.object.toolkit.<ACR>.<Type>, tw.object.listOf.toolkit.<ACR>.<Type>
+//                                   the type of a toolkit by its acronym, as
+//                                   Process Designer writes variable defaults
+//                                   (listOf.toolkit.TWSYS.String; ran on BAW
+//                                   23.0.2); resolved by the type's name
+//
+// Not measured, so lenient with a warning (assumed, lenient): an unknown
+// type after listOf or in a toolkit's namespace (an untyped list, a plain
+// object), and 'X' in tw.object (true for a type tw-mock knows).
 //
 // A business object as a script sees it (measured on BAW 23.0.2, golden
 // tests): no enumerable fields (for-in and Object.keys visit nothing, the in
@@ -30,7 +40,7 @@
 // expectations) sees every field, in declaration order.
 
 import { SYSTEM_DATA_TYPES, type TwxBusinessObject, type TwxRef } from 'twx-kit';
-import { convertTo, warnConversion } from './convert';
+import { ASSUMED_LENIENT, convertTo, warnConversion } from './convert';
 import { BAW_ERRORS, TwMockError, TwMockFatalError, TwMockNotMockedError } from './errors';
 import { closestNames } from './identity';
 import { createList, type ListHost } from './list';
@@ -285,19 +295,65 @@ export function objectNamespace(host: ObjectHost): Record<string, unknown> {
     };
     return unknownType('tw.object', name);
   };
+  // Not measured on BAW: lenient, with a warning (once per path).
+  const assumed = (path: string, does: string) =>
+    host.warnOnce(`tw.object:${path}`, `A script used ${path}, a type this export and its toolkits do not define: not measured on BAW (typeof tw.object.<unknown type> stops the script there); tw-mock ${does} ${ASSUMED_LENIENT}.`);
+  const listConstructor = (path: string, name: string) => {
+    if (known(name)) return function TwListOf() {
+      return createList([], host, name);
+    };
+    return function TwListOf() {
+      assumed(path, 'makes a list without an element type');
+      return createList([], host);
+    };
+  };
+  // tw.object.toolkit.<ACR> and tw.object.listOf.toolkit.<ACR>: the acronym is not checked; the type is found by its name.
+  const toolkitNamespace = (path: string, typeAt: (path: string, name: string) => unknown) =>
+    new Proxy(
+      {},
+      {
+        get(_t, acronym) {
+          checkFatal();
+          if (typeof acronym === 'symbol' || PROBES.has(acronym)) return undefined;
+          return new Proxy(
+            {},
+            {
+              get(_u, name) {
+                checkFatal();
+                if (typeof name === 'symbol' || PROBES.has(name)) return undefined;
+                return typeAt(`${path}.${acronym}.${name}`, name);
+              },
+              has: (_u, name) => typeof name === 'string' && known(name),
+            },
+          );
+        },
+      },
+    );
+  const toolkitType = (path: string, name: string): unknown => {
+    if (known(name)) return constructorOf(name);
+    return function TwUnknownType() {
+      assumed(path, 'makes a plain object');
+      return {};
+    };
+  };
   const listOf = new Proxy(
     {},
     {
       get(_t, prop) {
         checkFatal();
         if (typeof prop === 'symbol' || PROBES.has(prop)) return undefined;
-        if (!known(prop)) unknownType('tw.object.listOf', prop);
-        return function TwListOf() {
-          return createList([], host, prop);
-        };
+        if (prop === 'toolkit') return listToolkits;
+        if (!known(prop)) {
+          if (!inScript()) unknownType('tw.object.listOf', prop);
+          assumed(`tw.object.listOf.${prop}`, 'makes a list without an element type');
+        }
+        return listConstructor(`tw.object.listOf.${prop}`, prop);
       },
+      has: (_t, prop) => typeof prop === 'string' && (known(prop) || prop === 'toolkit'),
     },
   );
+  const listToolkits = toolkitNamespace('tw.object.listOf.toolkit', listConstructor);
+  const toolkits = toolkitNamespace('tw.object.toolkit', toolkitType);
   return new Proxy(
     {},
     {
@@ -305,7 +361,15 @@ export function objectNamespace(host: ObjectHost): Record<string, unknown> {
         checkFatal();
         if (typeof prop === 'symbol' || PROBES.has(prop)) return undefined;
         if (prop === 'listOf') return listOf;
+        if (prop === 'toolkit') return toolkits;
         return constructorOf(prop);
+      },
+      // 'X' in tw.object: not measured; true for a type tw-mock knows.
+      has(_t, prop) {
+        if (typeof prop !== 'string') return false;
+        const yes = known(prop) || prop === 'listOf' || prop === 'toolkit';
+        if (!yes && inScript()) assumed(`'${prop}' in tw.object`, 'answers false');
+        return yes;
       },
     },
   );

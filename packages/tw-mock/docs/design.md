@@ -169,7 +169,8 @@ Only what the test passes in `options.system`, deep-merged over a small default 
 | `new tw.object.Map()` | `put`, `get` (`null` for a missing key, observed), `containsKey`, `remove`, `size`, `keyArray`, `valueArray`, `isEmpty`; keys keep their type (`get('1')` does not find the key `1`, observed). `[object tw_object_Map]`, as on BAW. `JSON.stringify` of a Map in a script is `{}`, as on BAW (tw-mock's own code sees the entries). |
 | `new tw.object.NameValuePair()` | `{ name, value }`, unless the export or a toolkit defines it. |
 | Other System Data types (`String`, `Integer`, `Decimal`, `Boolean`, `Time`, `ANY`, `XMLElement`, `XMLDocument`, `XMLNodeList`, `Record`) | `TwMockNotMockedError`. |
-| Any other name | Fatal in a script, as on BAW (`TeamWorksJavaScriptException: Unknown IBM Business …`), with `tw.object.X is not defined in this export or its toolkits` and the closest names; a `TwMockError` outside a script. |
+| `tw.object.toolkit.<ACR>.<Type>`, `tw.object.listOf.toolkit.<ACR>.<Type>` | The type by its name (the acronym is not checked): the form Process Designer writes defaults in (`new tw.object.listOf.toolkit.TWSYS.String()`), which ran on BAW 23.0.2 in the golden app. |
+| Any other name | Fatal in a script, as on BAW (`TeamWorksJavaScriptException: Unknown IBM Business …`; measured: `typeof tw.object.NotAType`), with `tw.object.X is not defined in this export or its toolkits` and the closest names; a `TwMockError` outside a script. Not measured, so lenient with a warning: an unknown type after `listOf` (a list without an element type) or in a toolkit namespace (a plain object), and `'X' in tw.object` (true for a type tw-mock knows). |
 
 System Data names win over business objects of the same name (the System Data toolkit defines them as business objects).
 
