@@ -266,7 +266,7 @@
     "bpmn-js": "18.33.1",
     "bpmn-moddle": "^10.4.0",
     "elkjs": "^0.12.2",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "jszip": "^3.10.2",
     "lanescope-core": "0.0.0",
     "twx-diff": "0.0.0",
